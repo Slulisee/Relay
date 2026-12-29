@@ -655,6 +655,12 @@ monitor|Monitor|écoute|monitor
 Board {0}|Board {0}|Tableau {0}|Tablero {0}
 Edit {0}|{0} bearbeiten|Modifier {0}|Editar {0}
 Play {0}|{0} abspielen|Lire {0}|Reproducir {0}
+Select {0}|{0} auswählen|Sélectionner {0}|Seleccionar {0}
+Deselect {0}|Auswahl von {0} aufheben|Désélectionner {0}|Deseleccionar {0}
+Selected|Ausgewählt|Sélectionné|Seleccionado
+Not selected|Nicht ausgewählt|Non sélectionné|Sin seleccionar
+Open pad menu|Pad-Menü öffnen|Ouvrir le menu du pad|Abrir el menú del pad
+No signal|Kein Signal|Aucun signal|Sin señal
 Preview on {0}|Auf {0} vorhören|Écouter sur {0}|Escuchar en {0}
 Compare on {0}|Auf {0} vergleichen|Comparer sur {0}|Comparar en {0}";
             yield return @"{0} cues|{0} Einsätze|{0} repères|{0} eventos

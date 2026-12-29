@@ -238,7 +238,13 @@ namespace Relay
             Add(panel,Note(Live.Note,Mint));
             Add(panel,Pair(copy,Btn("Signal check",OpenSignal,"wave")));
             if(messages.Count==0)Add(panel,Note("No recent messages."));
-            foreach(string message in messages.ToList())Add(panel,Note(message,Muted,13));
+            foreach(string message in messages.ToList()){
+                // The timestamp is metadata. Translate the message by itself
+                // so opening history also follows a runtime language switch.
+                int split=message.IndexOf("   ",StringComparison.Ordinal);
+                var text=Loc.Raw(split<0?Loc.Text(message):message.Substring(0,split+3)+Loc.Text(message.Substring(split+3)),13,Muted);
+                text.TextWrapping=TextWrapping.Wrap;text.LineHeight=13*1.45;Add(panel,text);
+            }
         }
     }
 }

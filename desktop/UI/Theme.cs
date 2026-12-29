@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
@@ -62,6 +63,16 @@ namespace Relay
         public static void Name(DependencyObject el, string label)
         {
             if(!String.IsNullOrEmpty(label)) Loc.Set(el,AutomationProperties.NameProperty,label);
+        }
+        public static void LiveRegion(UIElement target)
+        {
+            AutomationProperties.SetLiveSetting(target,AutomationLiveSetting.Polite);
+        }
+        // Raise semantic changes only. Do not speak every timer or meter tick.
+        public static void Announce(UIElement target)
+        {
+            if(target.IsVisible&&AutomationPeer.ListenerExists(AutomationEvents.LiveRegionChanged))
+                UIElementAutomationPeer.CreatePeerForElement(target)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
         }
         public static TextBlock T(string s="", double size=14, string color=Ink, bool bold=false)
         {

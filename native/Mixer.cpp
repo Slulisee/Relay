@@ -174,7 +174,7 @@ void Mixer::cleanup()noexcept {
     while(queue.pop(c))if(c.op==Op::Trigger||c.op==Op::Seek||c.op==Op::Solo)c.play.releaseClip();
     history.configure(0);mix.cancel();mix.scrub();sr=0;voice=nullptr;
     settings={};duckTarget=db(-settings.duckDb);
-    metrics.left=0;metrics.right=0;metrics.a1=0;metrics.b1=0;metrics.rate=0;metrics.frames=0;
+    metrics.left=0;metrics.right=0;metrics.a1=0;metrics.b1=0;metrics.correlation=0;metrics.rate=0;metrics.frames=0;
 }
 void Mixer::changeFlags(uint64_t set,uint64_t clear,bool invalidate)noexcept {
     auto s=status.load();
@@ -413,13 +413,20 @@ void Mixer::consume(uint64_t state)noexcept {
             if(c.voiceSerial!=voiceSerial.load())break;
             if(c.adjustVoice&&(effect.id!=c.voice.id||silenceUntilReady.load()))break;
             if(!c.voice.id || (state&Live&&settings.channel)){
-                if(c.voice.id)rack.set(c.voice.rack,sr,c.voice.id!=effect.id||c.voice.lock!=effect.lock);
+                // A failed selection can freeze the previous rack and packets.
+                // A retry can reuse the same ID. The worker's global status may
+                // already say ready, so use the audio client's own pause latch.
+                const bool resume=!c.adjustVoice&&(silenceUntilReady.load()||voice->neuralPaused());
+                if(c.voice.id)rack.set(c.voice.rack,sr,resume||c.voice.id!=effect.id||c.voice.lock!=effect.lock);
                 else rack.reset();
                 effect=c.voice;
                 voice->setNeuralLock(effect.lock);
                 voice->setStudio(effect.studio,effect.formant);
                 if(!effect.id||effect.id==25)voice->reset();
-                else voice->set(effect.id,effect.amount,effect.pitch,effect.tone,effect.room,!c.adjustVoice);
+                else {
+                    if(resume)voice->reset();
+                    voice->set(effect.id,effect.amount,effect.pitch,effect.tone,effect.room,!c.adjustVoice);
+                }
                 if(c.adjustVoice)break;
                 auto serial=silenceUntilReady.load();
                 if(serial<=c.voiceSerial)silenceUntilReady.compare_exchange_strong(serial,0);
@@ -674,7 +681,9 @@ void Mixer::render(Block& b,uint64_t state)noexcept {
         left=std::max(left,std::abs(x));right=std::max(right,std::abs(y));
         ll+=x*x;rr+=y*y;lr+=x*y;
         float m=choose(x,y,settings.channel);
-        if(locked)m=0;
+        // A locked, paused worker must not leave new speech in a rack delay
+        // before the voice source, or in the voice's pitch history.
+        if(locked||(strict&&voice->neuralPaused()))m=0;
         else if(useRack)m=rack.process(m,[&](float v)noexcept{return effect.id==25?v:voice->process(v);},strict);
         else if(fx&&effect.id!=25)m=clean(voice->process(m));
         float detect=fx||center?std::abs(m):std::max(std::abs(x),std::abs(y));

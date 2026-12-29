@@ -12,7 +12,7 @@ namespace Relay
 {
     public partial class Controller
     {
-        async Task BeginPressure()
+        async Task BeginPressure(int firstId=5000)
         {
             if(!Fake)throw new Exception("Simulation required");
             Settings.Channel=1;Settings.DuckDb=6;Settings.Monitor=true;
@@ -23,8 +23,8 @@ namespace Relay
             await engine.Send("VOICE",1,1,0,.5,.5);
             for(int i=0;i<16;++i){
                 var p=media.Generate(i,"Probe",700+i);
-                await loader.Send("LOAD",5000+i,p.File);
-                await engine.Send("PLAY",5000+i,60000+i,0,1,.2,0,0,0,3,6,0,2);
+                await loader.Send("LOAD",firstId+i,p.File);
+                await engine.Send("PLAY",firstId+i,60000+i,0,1,.2,0,0,0,3,6,0,2);
             }
         }
         internal async Task MeasureStability(string name,int seconds)

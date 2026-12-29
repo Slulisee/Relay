@@ -28,11 +28,46 @@ namespace Relay
         static void Open(string root){
             c=new Controller();c.Notify+=s=>Console.WriteLine("notice | "+s);c.Initialize(root,true);
         }
+        static void CheckLibraryMemory(string home){
+            var ids=new Storage.SearchIds();
+            int[] yes={int.MinValue,-1,0,1,63,64,127,1023,32768,65535,65536,65599,int.MaxValue};
+            foreach(int id in yes){ids.Add(id);ids.Add(id);}
+            var expected=new HashSet<int>(yes);
+            Check(yes.All(ids.Contains)&&Enumerable.Range(-3,70000).All(i=>ids.Contains(i)==expected.Contains(i)),
+                "dense search page and sparse fallback agree at word and page boundaries");
+            string path=Path.Combine(home,"sharing.db");
+            var a=new Pad{Id=1,Board="Stage",Hash=new string('a',64),Peaks=new float[320],Transcript="Unique 日本語"};
+            a.Peaks[42]=.125f;
+            var b=a.Clone();b.Id=2;b.Name="Other trim";b.Start=.05;
+            var d=a.Clone();d.Id=3;d.Peaks=(float[])a.Peaks.Clone();d.Peaks[319]=.25f;
+            var alt=a.Clone();alt.Id=4;alt.Peaks=new float[]{0,.25f};
+            var large=a.Clone();large.Id=5;large.Peaks=new float[321];large.Peaks[320]=.875f;
+            using(var db=new Storage(path)){
+                db.Tx(()=>{foreach(var p in new[]{a,b,d,alt,large})db.Put(p);});
+                var legacy=db.Load().OrderBy(x=>x.Id).ToArray();
+                Check(legacy[0].Peaks==legacy[1].Peaks&&legacy[0].Peaks!=legacy[2].Peaks,
+                    "uncached rows reuse only identical shapes");
+                db.EnablePadView();
+                var rows=db.Load().OrderBy(x=>x.Id).ToArray();
+                Check(db.CachedRows==5&&rows[0].Peaks==rows[1].Peaks&&rows[0]!=rows[1]&&rows[1].Start==.05&&
+                    object.ReferenceEquals(rows[0].Transcript,rows[1].Transcript)&&rows[2].Peaks[319]==.25f&&
+                    rows[0].Peaks[319]==0&&rows[3].Peaks.Length==2&&rows[4].Peaks[320]==.875f,
+                    "warm rows preserve trim, Unicode and distinct final bins or lengths under the same media id");
+                Media.Analyse(rows[0],Enumerable.Repeat(.1f,640).ToArray());
+                Check(rows[1].Peaks[42]==.125f&&rows[0].Peaks[42]==1,
+                    "new analysis detaches the waveform without changing another pad");
+                db.Tx(()=>db.Put(rows[0]));
+                var again=db.Load().OrderBy(x=>x.Id).ToArray();
+                Check(again[0].Peaks[42]==1&&again[1].Peaks[42]==.125f&&again[2].Peaks[319]==.25f,
+                    "re-opening after a single edit preserves other shapes");
+            }
+        }
         static async Task Run(){
             string home=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"fixture-"+Guid.NewGuid().ToString("N"));
             string folder=Path.Combine(home,"Profile"),backup=Path.Combine(home,"known-good.zip");
             Environment.SetEnvironmentVariable("RELAY_DATA",folder);
             Open(folder);string old=c.Pads[0].Name;
+            CheckLibraryMemory(home);
             await c.BackupLibrary(backup);
             string hash=Media.Digest(backup);
             var field=typeof(Controller).GetField("db",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic);

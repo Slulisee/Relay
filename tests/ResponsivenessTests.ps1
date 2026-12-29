@@ -1,7 +1,8 @@
 [CmdletBinding()]
-param([string]$Configuration='Release',[switch]$Offline,[switch]$Saturated,[ValidateSet("bench","seed","warm","legacy","faults")][string]$Mode="bench",[ValidatePattern("^[a-zA-Z0-9-]+$")][string]$Label="current")
+param([string]$Configuration='Release',[switch]$Offline,[switch]$Saturated,[switch]$Pressure,[ValidateSet("bench","seed","warm","legacy","faults")][string]$Mode="bench",[ValidatePattern("^[a-zA-Z0-9-]+$")][string]$Label="current")
 $ErrorActionPreference='Stop'
 if ($Configuration -notin @('Test','Debug','Release','RelWithDebInfo')) { throw 'Expected a native build configuration.' }
+if ($Pressure -and ($Offline -or $Mode -in @('seed','faults'))) { throw 'Pressure requires a running synthetic engine.' }
 $root=(Get-Item (Join-Path $PSScriptRoot '..')).FullName
 $destination=Join-Path $root 'build\responsiveness-tests'
 $null=New-Item -ItemType Directory -Force -Path $destination
@@ -14,7 +15,7 @@ $deps=@('WPF\PresentationFramework','WPF\PresentationCore','WPF\WindowsBase','WP
 $refs=foreach ($dll in $deps){"/r:$fx\$dll.dll"}
 $src=Get-ChildItem (Join-Path $root 'desktop') -Filter '*.cs' -File -Recurse
 $exe=Join-Path $destination 'ResponsivenessTests.exe'
-& $csc /nologo /target:exe /platform:x64 /langversion:7.3 /codepage:65001 /optimize+ /main:Relay.ResponsivenessTests "/out:$exe" @refs $src.FullName (Join-Path $PSScriptRoot 'ResponsivenessTests.cs')
+& $csc /nologo /target:exe /platform:x64 /langversion:7.3 /codepage:65001 /optimize+ /main:Relay.ResponsivenessTests "/out:$exe" @refs $src.FullName (Join-Path $PSScriptRoot 'ResponsivenessTests.cs') (Join-Path $PSScriptRoot 'StabilityTests.cs')
 if ($LASTEXITCODE -ne 0) {throw "Responsiveness test compilation failed ($LASTEXITCODE)."}
 
 if ($Mode -eq 'faults') {
@@ -30,8 +31,8 @@ if ($Mode -ne 'warm') {
     if ($LASTEXITCODE -ne 0) {throw "Responsiveness seed failed ($LASTEXITCODE)."}
 }
 if ($Mode -ne 'seed') {
-    $run=if ($Offline) {'offline'} else {'simulated'}
-    $pressure=if($Saturated){'saturated'}else{'normal'}
-    & $exe $run $Label $pressure
+    $run=if ($Pressure) {'pressure'} elseif ($Offline) {'offline'} else {'simulated'}
+    $pace=if($Saturated){'saturated'}else{'normal'}
+    & $exe $run $Label $pace
     if ($LASTEXITCODE -ne 0) {throw "Responsiveness tests failed ($LASTEXITCODE)."}
 }

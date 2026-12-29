@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
@@ -148,6 +149,7 @@ namespace Relay
             transport=Box(main,Sheet,0,0);transport.Padding=new Thickness(25,11,25,13);
             Ui.Dock(chrome,transport,System.Windows.Controls.Dock.Bottom);
             noticeBtn=Btn("",OpenActivity,null,Clear,Muted,"Activity and recent messages");
+            Ui.LiveRegion(noticeBtn);Ui.LiveRegion(status);
             noticeBtn.HorizontalContentAlignment=HorizontalAlignment.Stretch;noticeBtn.Height=34;noticeBtn.Content=notice;
             routeBar=Box(noticeBtn,Bg,0,0);routeBar.Padding=new Thickness(26,0,24,1);
             Ui.Dock(chrome,routeBar,System.Windows.Controls.Dock.Bottom);
@@ -188,10 +190,20 @@ namespace Relay
             messages.Insert(0,DateTime.Now.ToString("HH:mm:ss")+"   "+text);
             if(messages.Count>80)messages.RemoveAt(80);
             notice.Text=text.Replace("\r"," ").Replace("\n","  ");Loc.Tip(notice,text);notice.Foreground=B(Gold);
+            NameActivity();
+            if(compact){
+                AutomationProperties.SetName(status,status.Text+" · "+notice.Text);
+                Ui.Announce(status);
+            }else Ui.Announce(noticeBtn);
             dismiss.Stop();dismiss.Start();
+        }
+        void NameActivity()
+        {
+            AutomationProperties.SetName(noticeBtn,Loc.Text("Activity and recent messages")+" · "+notice.Text);
         }
         void NoteStatus()
         {
+            status.ClearValue(AutomationProperties.NameProperty);
             var s=Live;
             string msg=s.Note??"";
             if(s.Muted)msg="App mute is active. For privacy, use your mixer master or hardware mute.";
@@ -202,11 +214,14 @@ namespace Relay
             else if(s.Armed&&String.IsNullOrWhiteSpace(msg))msg="Pads send to "+Send+". Use the headphones button for a private "+Monitor+" preview.";
             else if(!s.Armed&&String.IsNullOrWhiteSpace(msg))msg="Original mic passes through. Enable "+Send+" to perform.";
             notice.Text=msg;Loc.Tip(notice,msg);notice.Foreground=B(s.Muted||s.Recording||app.CheckingMix?Red:Muted);
+            NameActivity();
         }
         static string VoiceName(int i){return i>=0&&i<Controller.Voices.Length?Controller.Voices[i]:"Clean";}
         void UpdateStatus(bool force)
         {
             var s=Live;
+            bool reportRoute=wasArmed!=s.Armed||wasMuted!=s.Muted||wasAttached!=s.Attached||
+                previousVoice!=s.Voice||wasRecording!=(s.Recording||s.Loopback);
             if(force||wasArmed!=s.Armed||wasMuted!=s.Muted||wasAttached!=s.Attached||wasStandalone!=S.Standalone||wasSimulation!=s.Simulated||previousVoice!=s.Voice)
             {
                 bool wasLive=wasArmed;
@@ -240,6 +255,7 @@ namespace Relay
             {
                 wasListen=S.Listen;wasMonitor=S.Monitor;
                 Look(listen,"Listen","mic",S.Listen?LilacDim:Tile,S.Listen?Lilac:Muted);
+                Ui.Name(listen,"Listen · "+(S.Listen?"On":"Off"));
                 Look(monitor,S.Monitor?"Monitor on":"Monitor off","phones",S.Monitor?LilacDim:Tile,S.Monitor?Lilac:Muted);
             }
             if(force||(s.Recording||s.Loopback)!=wasRecording)
@@ -251,11 +267,12 @@ namespace Relay
             if(force||s.Busy!=wasBusy){wasBusy=s.Busy;Loc.Tip(add,s.Busy?"Library tasks in progress":"Import files or drop a folder"); }
             if(force||previousNote!=s.Note||s.Recording||s.Muted)
             {
-                previousNote=s.Note;if(!dismiss.IsEnabled)NoteStatus();
+                previousNote=s.Note;if(!dismiss.IsEnabled)NoteStatus();else NameActivity();
             }
             if(force)
             {
                 Look(pin,"","pin",Topmost?MintDim:Clear,Topmost?Mint:Muted);
+                Ui.Name(pin,"Always on top · "+(Topmost?"On":"Off"));
                 Look(miniBtn,"",compact?"board":"compact",Clear,Muted);
                 Look(hotkeys,"","tune",S.GlobalKeys?MintDim:Tile,S.GlobalKeys?Mint:Muted);
             }
@@ -265,6 +282,7 @@ namespace Relay
                 detail.Text=!s.Attached?"Import or edit offline":(s.Simulated?"Simulation   ·   ":"")+(s.Rate/1000.0).ToString("0.#",Inv)+" kHz   ·   "+s.Frames+" frames   ·   "+(s.Frames*1000.0/Math.Max(1,s.Rate)).ToString("0.00",Inv)+" ms period";
             }
             UpdateTransport();
+            if(reportRoute){status.ClearValue(AutomationProperties.NameProperty);Ui.Announce(status);}
             UpdateTiles();
         }
         void UpdateTransport()
@@ -297,6 +315,7 @@ namespace Relay
         }
         void ToggleCompact()
         {
+            status.ClearValue(AutomationProperties.NameProperty);
             compact=!compact;
             if(compact)
             {

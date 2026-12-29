@@ -57,6 +57,14 @@ Relay 0.6 asks the .NET runtime to release unused COM wrappers on the UI thread 
 
 The input regression test sends 65 edits in a single burst, injects a nested edit and cancellation during cleanup, simulates a cleanup error, routes composition events and Escape, exercises text undo and redo, scrolls to a partial row and navigates to the last result. Run C also verifies that closing the window during cleanup cannot restart a pending timer. These are synthetic WPF events. Physical keyboard layouts and language-specific input method software still need hands-on testing.
 
+## Search during a performance
+
+Use `-Pressure` with the [responsiveness test](../tests/ResponsivenessTests.ps1) to connect the desktop to its own simulator. The test plays 16 stereo loops, applies Dispatch, ducking and headphone monitoring, draws the same 100 queries at both speeds, and verifies that emergency mute ends the sounds. Each memory reading is the sum of desktop and engine private bytes at a checkpoint. This is a short test, separate from the five-minute CPU average, tray idle target, eight-hour stability test and game frame time.
+
+On the shared-asset fixture, the initial 0.6.1 run used 320.78 MiB with playback running and 358.51 MiB after the two passes. The first 0.6.2 development run used 204.50 and 216.14 MiB at those points. Initial idle memory after the offscreen board draw went from 269.09 to 155.36 MiB. That last value still exceeds 120 MiB. Results depend on OS caching and other activity.
+
+On load, Relay reuses a waveform only when the asset, array length and every byte agree. The 50,000-pad fixture has eight distinct audio assets. An edit that analyzes new audio gets its own buffer. The pool is bounded, belongs to one open and keeps no names alive across sessions. A compact set of matching IDs reduces the cost of broad indexed searches. Sparse IDs outside the first 65,536 positions use a separate set. A collection with 50,000 distinct recordings will have fewer opportunities to share data.
+
 ## Reproduce
 
 Use the repository root in PowerShell with Visual Studio Build Tools and a matching native test or release build. The harness creates its own fixtures under `build\responsiveness-tests`. It never points the controller at the active library. Allow space for a roughly 560 MiB database plus transient SQLite files per fixture.

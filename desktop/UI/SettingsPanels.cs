@@ -79,6 +79,8 @@ namespace Relay
             var levels=Columns(18,-1,22,18,-1);Put(levels,T("L",12,Muted));Put(levels,l,1);Put(levels,T("R",12,Muted),3);Put(levels,r,4);
             Add(panel,levels,14);
             var calText=Note(app.MonoUnsafe?InputCalibration.PhaseWarning:InputCalibration.Intro,app.MonoUnsafe?Gold:Muted);
+            Ui.LiveRegion(calText);
+            bool prompted=false;
             var cal=Btn("Check microphone",null,"mic");
             var clock=new Stopwatch();InputCalibration check=null;long lastReading=0;
             cal.Click+=(o,e)=>{
@@ -88,6 +90,7 @@ namespace Relay
                 if(Live.Muted){Message(InputCalibration.Unmute);return;}
                 check=new InputCalibration();lastReading=app.InputSample;calText.Foreground=B(Muted);
                 clock.Restart();cal.IsEnabled=false;calText.Text="Stay quiet for 2 seconds…";
+                prompted=false;Ui.Announce(calText);
             };
             Add(panel,calText);Add(panel,Pair(cal,Btn("Check B1",OpenRouteCheck,"link")));
             Add(panel,Btn("Speech reference",()=>{
@@ -128,7 +131,7 @@ namespace Relay
                 if(inputRevision!=app.InputRevision){
                     inputRevision=app.InputRevision;clock.Reset();cal.IsEnabled=true;
                     channel=S.Channel;center=S.Center;channelSelected=false;drawChannel();
-                    calText.Text=InputCalibration.Changed;calText.Foreground=B(Gold);
+                    calText.Text=InputCalibration.Changed;calText.Foreground=B(Gold);Ui.Announce(calText);
                 }
                 string msg=(st.Simulated?"SIMULATION  ·  ":"")+(st.Note??st.Phase);
                 if(msg!=statusBefore){statusBefore=msg;statusText.Text=msg;}
@@ -141,10 +144,10 @@ namespace Relay
                 if(metrics.Text!=info)metrics.Text=info;
                 l.Sample(st.Left);r.Sample(st.Right);
                 if(!clock.IsRunning)return;
-                if(!st.Attached){clock.Reset();cal.IsEnabled=true;calText.Text="Disconnected. Reconnect and start again.";return;}
+                if(!st.Attached){clock.Reset();cal.IsEnabled=true;calText.Text="Disconnected. Reconnect and start again.";Ui.Announce(calText);return;}
                 long ms=clock.ElapsedMilliseconds;
                 if(st.Muted||windows!=S.Standalone||windows&&(mic!=S.MicDevice||cue!=S.MonitorDevice||output!=S.OutputDevice)){
-                    clock.Reset();cal.IsEnabled=true;calText.Text=InputCalibration.Changed;return;
+                    clock.Reset();cal.IsEnabled=true;calText.Text=InputCalibration.Changed;Ui.Announce(calText);return;
                 }
                 if(ms<InputCalibration.Duration){
                     if(lastReading!=app.InputSample){
@@ -154,12 +157,14 @@ namespace Relay
                     bool quiet=ms<InputCalibration.Quiet;
                     double remaining=((quiet?InputCalibration.Quiet:InputCalibration.Duration)-ms)/1000d;
                     calText.Text=(quiet?"Stay quiet":"Speak normally")+"   ·   "+remaining.ToString("0.0",Inv)+" s";
+                    if(!quiet&&!prompted){prompted=true;Ui.Announce(calText);}
                 }else{
                     clock.Stop();cal.IsEnabled=true;
                     var verdict=check.Finish();
                     app.RecordMicAssessment(verdict);
                     calText.Text=app.MonoUnsafe?InputCalibration.PhaseWarning:InputCalibration.Describe(verdict);
                     calText.Foreground=B(app.MonoUnsafe||verdict==InputVerdict.Ambiguous||verdict==InputVerdict.Insufficient?Gold:Mint);
+                    Ui.Announce(calText);
                     drawChannel();
                 }
             };
@@ -176,10 +181,36 @@ namespace Relay
             Add(panel,Pair(Btn("MIDI & gamepad",()=>OpenControls()),Btn("Scenes",OpenScenes,"board")));
             Add(panel,Pair(Btn("Setlists",OpenSetlists,"loop"),Btn("OBS Studio",OpenObs,"link")));
             Section(panel,"Sound levels");
+            // These controls must remain reachable with the shortcut strip
+            // hidden or too narrow, including to switch mic monitoring off.
+            Action sync=null;
+            var mic=Btn("Listen",()=>{ToggleListen();sync();},"mic",Tile,Muted,"Monitor the microphone locally");
+            var pads=Btn("Monitor",()=>{ToggleMonitor();sync();},"phones",Tile,Muted,"Hear live pads on your monitor");
+            var local=Pair(mic,pads);Add(panel,local);
+            bool? previousListen=null,previousMonitor=null;
+            sync=()=>{
+                bool visible=!Ui.Visible(voiceArea)||!Ui.Visible(listen)||!Ui.Visible(monitor);
+                if(Ui.Visible(local)!=visible)Ui.Show(local,visible);
+                if(!visible)return;
+                if(previousListen!=S.Listen){
+                    previousListen=S.Listen;
+                    Look(mic,"Listen · "+(S.Listen?"On":"Off"),"mic",S.Listen?LilacDim:Tile,S.Listen?Lilac:Muted);
+                }
+                if(previousMonitor!=S.Monitor){
+                    previousMonitor=S.Monitor;
+                    Look(pads,S.Monitor?"Monitor on":"Monitor off","phones",S.Monitor?LilacDim:Tile,S.Monitor?Lilac:Muted);
+                }
+            };
+            DependencyPropertyChangedEventHandler visibilityChanged=(s,e)=>sync();
+            listen.IsVisibleChanged+=visibilityChanged;
+            panelTick=sync;sync();
             var update=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromMilliseconds(85)};
             Action change=()=>{update.Stop();update.Start();};
             update.Tick+=(s,e)=>{update.Stop();app.ApplySettings();};
-            panelCleanup=()=>{if(update.IsEnabled){update.Stop();app.ApplySettings();}};
+            panelCleanup=()=>{
+                listen.IsVisibleChanged-=visibilityChanged;
+                if(update.IsEnabled){update.Stop();app.ApplySettings();}
+            };
             Add(panel,Tune("Live pads · "+Send,-48,12,S.LiveDb,.5,Db,x=>{S.LiveDb=x;change();}));
             Add(panel,Tune("Local headphones · "+Monitor,-60,6,S.LocalDb,.5,Db,x=>{S.LocalDb=x;change();},Lilac));
             Add(panel,Tune("Duck sounds under speech",0,24,S.DuckDb,.5,Db,x=>{S.DuckDb=x;change();}));

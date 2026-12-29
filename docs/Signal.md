@@ -4,6 +4,8 @@ Open **Audio setup → Signal check** or **Activity → Signal check**. Connect 
 
 ## Read the signal
 
+If Relay loses its route, the live meters and playing indicators clear. Check the connection status before interpreting zero as silence. Your original microphone may still reach Potato. The timing counters keep the history of the interruption. On a working route, muting the live output still allows input and headphone meters to move.
+
 - **L / R** show the peaks reaching Relay. If one side stays silent when you speak, use **Check microphone** to select the speaking channel.
 - **B1 / A1** show levels at the engine. With Windows audio these positions become **OUT / MON**. A moving meter cannot establish that the receiver chose the correct input.
 - **Limiter** shows gain applied to Relay's modified mix. Zero dB means unity. A large reduction suggests lowering your sound or voice level.

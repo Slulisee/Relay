@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
@@ -313,8 +314,6 @@ namespace Relay
             string subtle=print?black:Muted;
             bool recolor=c.TypeColor!=subtle;
             c.Paper=paper;c.TypeColor=subtle;c.Outline.Background=B(paper);
-            Loc.Tip(c.Body,p.Name+"  ·  "+p.Mode+"  ·  "+p.Board+(p.Missing?"  ·  Missing source":""));
-            Ui.Name(c.Body,"Play "+p.Name+" · "+p.Mode);
             c.Key.Text=p.Missing?"Missing":!String.IsNullOrEmpty(p.Key)?p.Key:(index+1).ToString("00",Inv);
             c.Name.Foreground=c.Key.Foreground=B(black);
             c.Duration.Foreground=B(subtle);
@@ -338,8 +337,8 @@ namespace Relay
                 else c.Surface.Children.Add(new Border{Background=B(p.Color),Height=5,VerticalAlignment=VerticalAlignment.Center});
             }
             if(recolor)Look(c.Edit,"","more",Clear,subtle);
-            string editLabel="Edit "+p.Name;
-            Loc.Tip(c.Edit,editLabel);Ui.Name(c.Edit,editLabel);
+            string editLabel=Loc.ActionLabel("Edit {0}",p.Name);
+            Loc.RawAction(c.Edit,editLabel,editLabel);
         }
         Card BuildCard(Pad p,int index)
         {
@@ -429,12 +428,19 @@ namespace Relay
                 var c=pair.Value;if(c.Pad==null)continue;
                 bool playing=app.IsPlaying(c.Pad), preview=app.IsPreview(c.Pad);
                 bool picked=selecting&&marked.Contains(c.Pad.Id);
-                int state=(playing?1:0)+(preview?2:0)+(picked?4:0);
+                int state=(playing?1:0)+(preview?2:0)+(picked?4:0)+(selecting?8:0);
                 if(c.State!=state)
                 {
-                    c.State=state;var p=c.Pad;string tint=p.Missing?Red:p.Color;
+                    c.State=state;var p=c.Pad;
+                    string action=Loc.ActionLabel(selecting?(picked?"Deselect {0}":"Select {0}"):"Play {0}",p.Name);
+                    string mode=Loc.Text(p.Mode);
+                    string selection=selecting?Loc.Text(picked?"Selected":"Not selected"):"";
+                    string name=selecting?action+" · "+selection:action+" · "+mode;
+                    string tip=(selecting?name:p.Name+"  ·  "+mode)+"  ·  "+p.Board+(p.Missing?"  ·  "+Loc.Text("Missing source"):"");
+                    Loc.RawAction(c.Body,name,tip);
+                    if(selecting||AutomationProperties.GetItemStatus(c.Body)!="")AutomationProperties.SetItemStatus(c.Body,selection);
                     c.Outline.BorderBrush=B(picked?Gold:playing?Mint:preview?Lilac:c.Paper==Sheet?Line:c.Paper);
-                    c.Body.Background=B(picked?"#33909090":playing?"#33757575":preview?"#33868686":Clear);
+                    c.Body.Background=B(SystemParameters.HighContrast?Clear:picked?"#33909090":playing?"#33757575":preview?"#33868686":Clear);
                     c.Position.Background=B(playing?Mint:Lilac);
                     string icon=preview?"stop":"phones",color=preview?Lilac:c.TypeColor;
                     if(c.CueIcon!=icon||c.CueInk!=color){
@@ -442,8 +448,8 @@ namespace Relay
                         Look(c.Cue,"",icon,preview?LilacDim:Clear,color);
                     }
                     c.Name.Text=(picked?"✓  ":"")+(playing?"▶  ":preview?"◉  ":"")+p.Name;
-                    string cueLabel=preview?"Stop preview":"Private preview · "+p.Name+" · "+Monitor;
-                    Loc.Tip(c.Cue,cueLabel);Ui.Name(c.Cue,cueLabel);
+                    string cueLabel=Loc.Text(preview?"Stop preview":"Private preview")+" · "+p.Name+" · "+Loc.Text(Monitor);
+                    Loc.RawAction(c.Cue,cueLabel,cueLabel);
                 }
                 double t=S.QuietMotion||(!playing&&!preview)?0:Math.Max(0,Math.Min(1,app.Progress(c.Pad)));
                 if(c.Percent!=t){c.Percent=t;c.Position.Width=Math.Max(0,(c.Root.Width-3)*t);}
@@ -499,6 +505,9 @@ namespace Relay
                 e.Handled=true;return;
             }
             if(Keyboard.FocusedElement is PasswordBox)return;
+            // Text editors own local shortcuts while typing. The search box
+            // alone has documented Down/Enter navigation into the board.
+            if(Keyboard.FocusedElement is TextBoxBase&&!find.IsKeyboardFocusWithin)return;
             if(e.Key==Key.F1&&Keyboard.Modifiers==ModifierKeys.None){OpenGuide();e.Handled=true;return;}
             if(Keyboard.Modifiers==ModifierKeys.Control&&e.Key==Key.K)
             {
@@ -510,7 +519,14 @@ namespace Relay
             {if(!e.IsRepeat)ToggleCompact();e.Handled=true;return;}
             if(find.IsKeyboardFocusWithin&&(e.Key==Key.Down||e.Key==Key.Enter))
             {
-                filtering.Stop();RefreshBoard(true);FocusIndex(0);e.Handled=true;return;
+                filtering.Stop();RefreshBoard(true);
+                if(hits.Count>0){
+                    // A narrow window replaces the board with the drawer.
+                    // Complete panel cleanup before scheduling a result focus.
+                    if(openPanel!=null&&!viewport.IsVisible)ClosePanel();
+                    FocusIndex(0);
+                }
+                e.Handled=true;return;
             }
             if(Keyboard.FocusedElement is TextBoxBase||Keyboard.FocusedElement is Slider)return;
             if(Keyboard.Modifiers==ModifierKeys.Control)
@@ -523,6 +539,10 @@ namespace Relay
             if(!viewport.IsKeyboardFocusWithin)return;
             Card c;
             if(!cells.TryGetValue(selected,out c)||c.Pad==null||!c.Body.IsKeyboardFocusWithin)return;
+            if((e.Key==Key.F10||e.Key==Key.System&&e.SystemKey==Key.F10)&&Keyboard.Modifiers==ModifierKeys.Shift){
+                if(!e.IsRepeat)PadMenu(c,c.Body,false);
+                e.Handled=true;return;
+            }
             int delta=0;
             switch(e.Key)
             {

@@ -1,5 +1,6 @@
 using System;
 using System.Windows;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
@@ -33,6 +34,25 @@ namespace Relay
                 Cursor=Cursors.SizeWE;
                 Loc.Tip(this,"Drag the edges to trim. Scroll to zoom, hold Shift and scroll to pan. Left / right adjust the start, Shift adjusts the end.");
                 Name(this,"Waveform selection. Arrow keys move the start. Shift with an arrow moves the end.");
+                LiveRegion(this);
+            }
+        }
+        protected override AutomationPeer OnCreateAutomationPeer()
+        {
+            // Decorative thumbnails are already represented by their pad.
+            return trim?new TrimPeer(this):null;
+        }
+        sealed class TrimPeer:FrameworkElementAutomationPeer
+        {
+            internal TrimPeer(Waveform wave):base(wave){}
+            protected override string GetClassNameCore(){return "Waveform";}
+            protected override AutomationControlType GetAutomationControlTypeCore(){return AutomationControlType.Custom;}
+            protected override string GetNameCore(){return base.GetNameCore()+" "+GetItemStatusCore();}
+            protected override string GetItemStatusCore()
+            {
+                var wave=(Waveform)Owner;
+                return Loc.Text("Start in seconds")+" "+wave.Low.ToString("0.#####",Inv)+" · "+
+                    Loc.Text("End in seconds")+" "+wave.High.ToString("0.#####",Inv);
             }
         }
         public void Set(double start,double end, bool notify=false)
@@ -125,6 +145,7 @@ namespace Relay
             double delta=(e.Key==Key.Right?1:-1)*(Keyboard.Modifiers.HasFlag(ModifierKeys.Control)?.001:.01);
             if(Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))Set(low,high+delta,true);
             else Set(Math.Min(high-.01,low+delta),high,true);
+            Announce(this);
             e.Handled=true;
         }
     }
@@ -132,16 +153,31 @@ namespace Relay
     sealed class LevelMeter : FrameworkElement
     {
         readonly Brush color;
-        double level;
+        double level,signal;
         public LevelMeter(string name, string color=Mint)
         {
             Name(this,name);this.color=B(color);Height=9;MinWidth=38;VerticalAlignment=VerticalAlignment.Center;
         }
         public void Sample(double linear)
         {
+            signal=linear;
             double v=linear>0?Math.Max(0,Math.Min(1,(20*Math.Log10(linear)+54)/54)):0;
             if(v<level && v>0) v=Math.Max(v,level-.045);
             if(Math.Abs(v-level)>.002||v==0&&level!=0){level=v;InvalidateVisual();}
+        }
+        protected override AutomationPeer OnCreateAutomationPeer(){return new MeterPeer(this);}
+        // Samples remain numeric until a reader requests the current level.
+        sealed class MeterPeer:FrameworkElementAutomationPeer
+        {
+            internal MeterPeer(LevelMeter meter):base(meter){}
+            protected override string GetClassNameCore(){return "LevelMeter";}
+            protected override AutomationControlType GetAutomationControlTypeCore(){return AutomationControlType.Text;}
+            protected override string GetNameCore(){return base.GetNameCore()+" · "+GetItemStatusCore();}
+            protected override string GetItemStatusCore()
+            {
+                double value=((LevelMeter)Owner).signal;
+                return value>0&&!Double.IsInfinity(value)?(20*Math.Log10(value)).ToString("0.#",Inv)+" dBFS":Loc.Text("No signal");
+            }
         }
         protected override void OnRender(DrawingContext dc)
         {

@@ -415,8 +415,14 @@ public:
         studio=enabled;
         formant=clamp(clean(semitones),-6.f,6.f);
     }
+    bool neuralPaused() const noexcept {return neuralColor.stalled();}
     void setNeuralLock(bool lock) noexcept {
-        if(lockNeural!=lock) {lockNeural=lock;buffer->reserveVoice.reset();}
+        if(lockNeural==lock)return;
+        lockNeural=lock;
+        // An explicit switch to fallback after loss starts with fresh pitch
+        // and filter history. Preserve the pause until a deliberate retry.
+        if(neuralPaused())install(true);
+        else buffer->reserveVoice.reset();
     }
     void prepare(int sampleRate) noexcept {
         sr=float(sampleRate>=32000 && sampleRate<=96000 ? sampleRate:48000);

@@ -103,7 +103,10 @@ namespace Relay
             }
             var leftCol=Columns(-1,9,-1,9,106);Put(leftCol,Labeled("Start · sec",Field(start)));Put(leftCol,Labeled("End · sec",Field(end)),2);
             var zoomButton=Btn("1×",()=>wave.Magnify(wave.Zoom>=16?1:wave.Zoom*2));Loc.Tip(zoomButton,"Zoom in or reset. Scroll over the waveform to zoom, Shift + scroll to pan.");
-            wave.ZoomChanged+=z=>zoomButton.Content=z.ToString("0.#",Inv)+"×";
+            wave.ZoomChanged+=z=>{
+                var label=z.ToString("0.#",Inv)+"×";
+                zoomButton.Content=label;Ui.Name(zoomButton,label);
+            };
             Put(leftCol,Col(Label("Zoom"),zoomButton),4);Add(content,leftCol,2);
             var silence=Btn("Trim silence",null);var snap=Btn("Snap",()=>{
                 try {wave.Set(Snap(draft,wave.Low),Snap(draft,wave.High),true);}

@@ -316,6 +316,79 @@ namespace Relay
             Press(Key.Escape);
             Check(cells[0].Body.IsKeyboardFocused,"Immediate replacement still remembers original pad");
         }
+        void CheckAccessibleBoard(){
+            Width=900;Settle();
+            settingsBtn.Focus();Press(Key.Enter);find.Focus();
+            var input=(IValueProvider)Peer(find).GetPattern(PatternInterface.Value);
+            input.SetValue("___not_a_pad___");Settle();Press(Key.Down);
+            Check(openPanel!=null&&find.IsKeyboardFocused&&hits.Count==0,"Empty search keeps narrow panel and search focus");
+            input.SetValue("Airlock");Settle();Press(Key.Down);
+            Check(openPanel==null&&viewport.IsVisible&&hits.Count==1&&cells[0].Body.IsKeyboardFocused,"Narrow search reveals result and focuses its action");
+            find.Focus();input.SetValue("");Width=1152;Settle();
+            var body=cells[0].Body;
+            Invoke(selectPads);body.Focus();
+            Check(ReadName(body).StartsWith("Select ")&&Peer(body).GetItemStatus()=="Not selected","Selection mode changes automation action before marking");
+            Press(Key.Enter);
+            Check(marked.Count==1&&ReadName(body).StartsWith("Deselect ")&&Peer(body).GetItemStatus()=="Selected"&&
+                AutomationProperties.GetLiveSetting(selectedLabel)==AutomationLiveSetting.Polite,"Selected sound exposes state and live count");
+            Invoke(body);
+            Check(marked.Count==0&&Peer(body).GetItemStatus()=="Not selected"&&app.Disconnected(),"Invoke deselects without routing sound");
+            Press(Key.Escape);
+            Check(!selecting&&ReadName(body).StartsWith("Play ")&&String.IsNullOrEmpty(Peer(body).GetItemStatus()),"Leaving selection restores play action and clears state");
+            body.Focus();Press(Key.F2);
+            var wave=Descend<Waveform>(openPanel).Single();
+            wave.Focus();string before=ReadName(wave);Press(Key.Right);
+            Check(wave.IsKeyboardFocused&&ReadName(wave)!=before&&Peer(wave).GetItemStatus().Contains("Start in seconds 0.01"),
+                "Keyboard trim exposes precise endpoints through an automation peer");
+            var zoom=Descend<Button>(openPanel).First(b=>ReadName(b)=="1×");Invoke(zoom);
+            Check(ReadName(zoom)=="2×"&&zoom.Content.ToString()==ReadName(zoom),"Zoom label follows displayed scale");
+            Press(Key.Escape);
+            left.Sample(.5);
+            Check(ReadName(left).Contains("Left mic")&&Peer(left).GetItemStatus()=="-6 dBFS"&&
+                new[]{left,right,sendMeter,cueMeter}.All(x=>Peer(x)!=null),"Four meters expose current values on demand");
+            left.Sample(0);
+            Check(Peer(left).GetItemStatus()=="No signal","Meter clears when signal ends");
+            Check(AutomationProperties.GetLiveSetting(status)==AutomationLiveSetting.Polite&&
+                AutomationProperties.GetLiveSetting(noticeBtn)==AutomationLiveSetting.Polite,"Transport and notices provide polite live regions");
+        }
+        void CheckLocalizedActions(){
+            string[] labels={"Deselect ","Auswahl von ","Désélectionner ","Deseleccionar "};
+            int i=-1;
+            foreach(var language in new[]{"en","de","fr","es"}){
+                ++i;S.Language=language;Loc.Select(this,language);RefreshBoard(true);Settle();
+                var c=cells[0];
+                var literal=c.Pad.Clone();literal.Name="Save · Preview";
+                BindCard(c,literal,0);UpdateTiles();
+                Check(new[]{c.Body,c.Cue,c.Edit}.All(b=>ReadName(b).Contains(literal.Name))&&c.Name.Text==literal.Name,
+                    "Names containing UI words and separators survive localization · "+language);
+                SelectionMode(true);Mark(0,false);
+                Check(ReadName(c.Body).StartsWith(labels[i])&&ReadName(c.Body).Contains(literal.Name),"Localized selection action · "+language);
+                SelectionMode(false);
+                const string warning="Choose the microphone channel before using a voice.";
+                Message(warning);
+                string text=Loc.Text(warning);
+                Check(ReadName(noticeBtn).Contains(text),"Notice exposes its localized content · "+language);
+                OpenActivity();Settle();
+                Check(Descend<TextBlock>(openPanel).Any(x=>x.Text.EndsWith(text)),"Activity translates timestamped entries · "+language);
+                ClosePanel();Settle();
+            }
+            S.Language="en";Loc.Select(this,"en");RefreshBoard(true);Settle();
+        }
+        void CheckMonitoring(){
+            bool original=S.Monitor;
+            S.QuickVoices=false;Layout();Settle();OpenSettings();Settle();
+            var options=Descend<Button>(openPanel).Where(x=>x.IsVisible).ToList();
+            var pads=options.FirstOrDefault(b=>ReadName(b)==(original?"Monitor on":"Monitor off"));
+            Check(!voiceArea.IsVisible&&pads!=null&&options.Any(b=>ReadName(b)=="Listen · Off"),
+                "Hidden shortcuts leave monitor and mic controls in Preferences");
+            if(pads!=null){
+                Invoke(pads);
+                Check(S.Monitor!=original&&ReadName(pads)==(original?"Monitor off":"Monitor on"),"Preferences monitor announces changes");
+                Invoke(pads);
+            }
+            ClosePanel();S.QuickVoices=true;Layout();Settle();
+            Check(S.Monitor==original&&voiceArea.IsVisible&&ReadName(listen)=="Listen · Off","Shortcut monitoring state restored");
+        }
         void CheckQuiet(){
             OpenAppearance();Settle();
             Audit(openPanel,"Appearance");
@@ -336,7 +409,7 @@ namespace Relay
             Settle();
             Log("Board size "+chrome.ActualWidth+" x "+chrome.ActualHeight);
             Check(app.Disconnected()&&hits.Count==8,"Starter library, no audio links or processes");
-            CheckTraversal();CheckResults();CheckTransitions();CheckQuiet();
+            CheckTraversal();CheckResults();CheckTransitions();CheckAccessibleBoard();CheckLocalizedActions();CheckMonitoring();CheckQuiet();
             Check(app.Disconnected()&&!S.GlobalKeys,"No connections, hotkeys or queued playback");
         }
     }

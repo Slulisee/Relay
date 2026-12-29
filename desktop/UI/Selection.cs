@@ -19,6 +19,7 @@ namespace Relay
         void BuildSelectionBar()
         {
             selectedLabel=T("Select pads",14,Gold,true);
+            Ui.LiveRegion(selectedLabel);
             bulkEdit=Btn("Edit batch",BulkEditor,"edit",GoldDim,Gold);
             var actions=Row(Btn("All",MarkAll),Space(Btn("Clear",()=>{marked.Clear();anchor=-1;SelectionStatus();}),6),
                 Space(bulkEdit,6),Space(Btn("Done",()=>SelectionMode(false),"check"),6));
@@ -36,9 +37,11 @@ namespace Relay
         }
         void SelectionStatus()
         {
+            string prior=selectedLabel.Text;
             selectedLabel.Text=marked.Count==0?"Select pads · live clicks off":marked.Count+" selected";
             bulkEdit.IsEnabled=marked.Count>0;
             UpdateTiles();
+            if(selecting&&prior!=selectedLabel.Text)Ui.Announce(selectedLabel);
         }
         void MarkAll()
         {
@@ -136,6 +139,7 @@ namespace Relay
             string[,] shortcuts={
                 {"Ctrl+K","Search all boards"},{"Down","Focus the first search result"},{"Arrow keys","Move between pads"},
                 {"Space","Preview the focused pad"},{"Enter","Perform or select the focused pad"},{"F2","Edit the focused pad"},
+                {"Shift+F10","Open pad menu"},
                 {"Ctrl+O / Ctrl+V","Import files / paste copied files"},{"Ctrl+click","Select multiple pads"},
                 {"Shift+click","Select a range"},{"Ctrl+A","Select search results"},{"Ctrl+Z","Undo a library change"},
                 {"Ctrl+J","Now playing"},{"Ctrl+M","Toggle the compact board"},{"Esc","Close a panel, selection or preview"},{"F1","Open this guide"}

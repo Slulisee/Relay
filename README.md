@@ -4,13 +4,13 @@
 
 A free Windows soundboard and live voice changer. Preview a clip in your headphones, perform it through your chat mic, and get back to a clean voice with one key. No account, subscription or cloud processing.
 
-**[Download the Windows x64 preview](https://github.com/Slulisee/Relay/releases/tag/v0.6.1)** · [Installation and handbook](docs/Handbook.md) · [What's been tested](docs/Testing.md) · [MIT license](LICENSE)
+**[Download the Windows x64 preview](https://github.com/Slulisee/Relay/releases/tag/v0.6.2)** · [Installation and handbook](docs/Handbook.md) · [What's been tested](docs/Testing.md) · [MIT license](LICENSE)
 
 ![Relay's eight starter pads in the Paper theme, rendered in the offline test harness](docs/images/board.png)
 
 ## First sound in headphones
 
-1. Get **RelaySetup.exe** from [Releases](https://github.com/Slulisee/Relay/releases/tag/v0.6.1) and choose **Install Relay**. The installer follows Windows and has a four-language selector. The preview is unsigned. Checksums and a portable ZIP are included with the release.
+1. Get **RelaySetup.exe** from [Releases](https://github.com/Slulisee/Relay/releases/tag/v0.6.2) and choose **Install Relay**. The installer follows Windows and has a four-language selector. The preview is unsigned. Checksums and a portable ZIP are included with the release.
 2. Open **Audio setup → Windows audio**. Choose headphones for the monitor and leave the broadcast output empty. Click **Connect** in the panel.
 3. Click the **headphones** on Glass ping. You should hear a short cue locally. Use **Enable Local** to play the board without a broadcast device.
 
@@ -26,7 +26,15 @@ A free Windows soundboard and live voice changer. Preview a clip in your headpho
 
 Run **Check microphone**, select the correct voice channel and apply the route. Enable the output only when ready. An ordinary pad press now sends audio. The headphones button remains local. **Stop sounds** stops clips, **Clean** removes voice processing. Use a hardware or mixer master mute for privacy because the original Potato mic can return on disconnect.
 
-## New in 0.6.1
+## New in 0.6.2
+
+**Update before retrying a learned voice.** In 0.6.1, a delay placed before the voice could replay a short piece of audio received while the voice worker was down. Relay now drops that history on recovery. Use a hardware or mixer master mute whenever you need silence. [How to recover](docs/Voices.md#recover-after-a-paused-voice).
+
+**Use the board from the keyboard.** Shift+F10 opens the focused pad's menu. In selection mode, Enter selects or deselects. Screen readers can query the selection, trim points, zoom and meters. With the voice strip hidden, open **Preferences → Sound levels** for Listen and Monitor.
+
+**Load a larger library.** Identical waveform data can be shared across edits. [Tests with 50,000 pads](docs/Performance.md#search-during-a-performance) now exercise live loops, Dispatch, drawing and mute together. [Signal check](docs/Signal.md) clears old levels after losing a verified route.
+
+## Microphone setup and recovery
 
 **Find a quiet microphone.** Open **Audio setup → [Check B1](docs/RouteCheck.md)** to see the Windows input level and mute state. A Windows setting can lower what reaches chat even when the Potato master reads 0 dB. **Check microphone** now identifies a mirrored pair and warns about inputs that cancel each other.
 

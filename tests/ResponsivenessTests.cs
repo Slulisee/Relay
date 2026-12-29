@@ -130,6 +130,11 @@ namespace Relay
                     var window=new MainWindow(app);
                     window.FirstDraw();
                     Console.WriteLine("First WPF board drawn at "+Elapsed());
+                    if(args[0]=="pressure"){
+                        app.Hidden=true;app.Start();
+                        await app.ReferenceWorkload(window);
+                        result=0;return;
+                    }
                     if(args[0]=="simulated"){
                         app.Start();await Until(()=>app.State.Phase=="ready"&&app.State.Simulated,"Simulated engine");
                         Console.WriteLine("Simulation ready at "+Elapsed());
@@ -159,6 +164,42 @@ namespace Relay
 
     public partial class Controller
     {
+        void TakeReading(string stage){
+            using(var owner=Process.GetCurrentProcess()){
+                audio.Refresh();owner.Refresh();
+                var engineMiB=audio.PrivateMemorySize64/1048576d;
+                var uiMiB=owner.PrivateMemorySize64/1048576d;
+                Console.WriteLine(String.Format(CultureInfo.InvariantCulture,"{0} t={1:F0} ms UI={2:F2} engine={3:F2} combined={4:F2} managed={5:F2} MiB loaded={6}",stage,ResponsivenessTests.Ms,uiMiB,engineMiB,uiMiB+engineMiB,GC.GetTotalMemory(false)/1048576d,loaded.Count));
+            }
+        }
+        internal async Task ReferenceWorkload(MainWindow ui){
+            for(int i=0;i<350&&State.Phase!="ready";i++)await Task.Delay(20);
+            ResponsivenessTests.Require(Fake&&State.Simulated&&State.Phase=="ready"&&Pads.Count==50000,"Expected 50k isolated simulation. "+State.Note);
+            await Task.Delay(1200);
+            TakeReading("Idle");
+            await BeginPressure(60000);
+            await Task.Delay(1650);
+            TakeReading("Active");
+            Console.WriteLine("Distinct waveform buffers "+Pads.Select(p=>p.Peaks).Distinct().Count());
+            ResponsivenessTests.Require(State.Playing==16&&State.Armed&&State.Voice==1,"Lost reference work");
+            Hidden=false;
+            await ui.MeasureQueries(false);
+            TakeReading("Search");
+            await ui.MeasureQueries(true);
+            TakeReading("Saturated");
+            await Task.Delay(1000);
+            TakeReading("After");
+            var m=SignalHealth.Parse(await engine.Send("HEALTH"));
+            var s=await engine.Send("STATUS");
+            Console.WriteLine("active={0} voice={1} blocks={2} p99={3} p999={4} peak={5} misses={6} drops={7} overflows={8}",s[11],s[12],m.Blocks,m.P99,m.P999,s[22],m.Misses,m.Drops,m.Overflows);
+            ResponsivenessTests.Require(s[11]=="16"&&s[12]=="1"&&s[5]=="1"&&m.Blocks>300,"Reference work interrupted");
+            await emergency.Send("MUTE",1);
+            await Task.Delay(130);
+            s=await engine.Send("STATUS");
+            ResponsivenessTests.Require(s[5]=="0"&&s[6]=="1"&&s[11]=="0","Mute failed");
+            Console.WriteLine("PASS 50,000 rows, 16 loops, 200 queries, Dispatch, mute");
+            ResponsivenessTests.Require(!m.Late&&!m.NearBudget,"Callback budget exceeded");
+        }
         internal bool PinnedReady(){return loaded.ContainsKey(1);}
         internal int ReadHits()=>db.CachedRows;
         internal bool IsRebuilding()=>db.Warming;

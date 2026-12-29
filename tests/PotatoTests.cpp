@@ -189,19 +189,39 @@ void tests(){
     row=status();REQUIRE(row[5]=="0"&&row[23]=="0"&&row[29]=="2"&&row[30]=="0");
     send("DETACH");
     cout<<"PASS B1 boost and EQ telemetry, lock, suspend, recording cleanup, no automatic rearm"<<endl;
+    auto inactiveMeters=[&]{
+        const auto r=status(),health=fields(send("HEALTH"));
+        for(int i:{7,8,9,10,11,12,13,18})REQUIRE(r.at(i)=="0");
+        REQUIRE(r.at(16).empty()&&r.at(26)=="1"&&r.at(27).empty());
+        REQUIRE(health.at(9)=="1"&&health.at(12)=="0");
+    };
     for(auto condition:{Extra,StripMute,B1Mute,A1Mute,Mode,SwappedA1,Missing,Identity,Disconnected,Format,End,ClockStopped}){
         state=Normal;send("ATTACH");send("ARM\t1");send("REPLAY\t5");
+        if(condition==ClockStopped){
+            // No subsequent callback is available to publish a cleared snapshot.
+            send("VOICE\t3\t1\t0\t.5\t.5");
+            until([&]{return status()[12]=="3";});
+        }
         state=condition;
         int ms=until([&]{return status()[1]=="fault";},2200);
         row=status();
         REQUIRE(row[5]=="0"&&row[23]=="0");
+        inactiveMeters();
         cout<<"PASS "<<row[2]<<" in "<<ms<<" ms"<<endl;
         state=Normal;send("ARM\t1",false);REQUIRE(status()[1]=="fault");send("DETACH");REQUIRE(!running);
     }
-    state=Normal;send("ATTACH");send("ARM\t1");send("MUTE\t1");until([]{return silenced.load();});
+    inactiveMeters();
+    state=Normal;send("ATTACH");
+    until([&]{return stof(status()[9])>.04f;});
+    send("ARM\t1");send("MUTE\t1");until([]{return silenced.load();});
+    row=status();
+    REQUIRE(row[6]=="1"&&row[9]=="0"&&stof(row[7])>.04f&&stof(row[8])>.04f&&stof(row[10])>.001f);
+    REQUIRE(stof(row[18])>.99f&&stof(fields(send("HEALTH"))[12])>.99f);
     state=Extra;until([&]{return status()[1]=="fault";});Sleep(30);
+    inactiveMeters();
     REQUIRE(silenced.load()&&status()[6]=="1");send("ARM\t1",false);
     state=Normal;send("MUTE\t0");until([]{return dry.load();});REQUIRE(status()[5]=="0");send("DETACH");
+    cout<<"PASS stale meters cleared on invalidation and clock loss, restored on reconnect, valid input and A1 retained on explicit mute"<<endl;
     cout<<"PASS eight-plane mute held through topology drift, dry recovery disarmed"<<endl;
     send("ATTACH");state=StopFailed;
     auto failure=c->execute("DETACH");state=Normal;

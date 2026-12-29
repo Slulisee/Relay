@@ -1,6 +1,6 @@
 # Build, tests and remaining work
 
-Relay 0.6.1 is a **Windows x64 preview**. Use these results as examples from specific runs. It has separate simulated-host and hardware tests. No test in the default build opens a real audio callback or arms a real microphone.
+Relay 0.6.2 is a **Windows x64 preview**. Use these results as examples from specific runs. It has separate simulated-host and hardware tests. No test in the default build opens a real audio callback or arms a real microphone.
 
 ## Build from a checkout
 
@@ -24,6 +24,23 @@ The last command opens a separate simulation library and synthetic host. Exit th
 The extensions suite runs 50 [OBS checks](../tests/ObsTests.cs) against a fake WebSocket server on loopback. It requires Node.js 22+ and free loopback port 47632. The VST3 build and packaging retrieve pinned interface headers on first use and check a fixed SHA-256 digest. The Stream Deck packaging command installs a pinned Elgato CLI under build. For the optional Windows ML comparison see [voice test requirements](Voices.md). FFmpeg with libopus and a Windows desktop speech recognizer enable the optional codec and dictation checks.
 
 Packaging creates `dist\RelaySetup.exe`, a portable ZIP and SHA256SUMS.txt. The Stream Deck plugin is separate and included in the hashes if built first. Build the installer from a clean checkout. The installer refuses a staging payload whose file list disagrees with its allowlist.
+
+## 0.6.2 worker recovery and controls
+
+The [native regression](../native/tests/VoicePrivacyTests.inl) interrupts a synthetic learned voice. It checks both rack orders, held audio in the pitch processor, explicit fallback, a pending selection, and a continuously playing pad. The [package trial](../tests/PackageRetry.py) checks the engine and worker extracted from the release. It verifies the archive against the hash you supply, starts a private synthetic host and interrupts only its own temporary worker. Use a trusted package and release checksum. The test never opens a microphone.
+
+~~~powershell
+$archive = '.\dist\Relay-Windows-x64.zip'
+$sum = ((Get-Content .\dist\SHA256SUMS.txt | Where-Object { $_ -match '  Relay-Windows-x64\.zip$' }) -split ' ')[0]
+python .\tests\PackageRetry.py ([Security.Principal.WindowsIdentity]::GetCurrent().User.Value) $archive $sum
+.\tests\KeyboardTests.ps1
+.\tests\StorageFaultTests.ps1
+.\tests\ResponsivenessTests.ps1 -Label performance -Pressure
+~~~
+
+The synthetic input is 200 Hz. During the outage only, a 125 Hz modulator before Echo creates 75 and 325 Hz components. The program checks for silence during the pause and the return of a healthy carrier. In the first recovery window the larger component must stay below 2% of the fresh carrier. The original 0.6.1 package failed this test. The separate native trial uses silent input after the retry to isolate residual audio.
+
+The keyboard suite exercises narrow layouts, explicit selection state, names in four languages, trim and level controls, keyboard focus and status notifications through Windows automation. This checks what the app exposes. Listening with Narrator or NVDA remains a separate trial. The Potato test uses a fixture to verify that an invalid route clears old levels and playback positions. It leaves the installed mixer alone.
 
 ## 0.6.1 microphone, focus and recovery
 

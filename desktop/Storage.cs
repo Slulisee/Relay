@@ -215,7 +215,44 @@ namespace Relay
                 int r=sqlite3_step(st);if(r!=101)Check(r);
             }finally{sqlite3_finalize(st);}
         }
-        Pad ReadView(IntPtr st,int id){
+        // Scope sharing to one open. A library with unique assets must not
+        // accumulate a second unbounded index or pin names for the process.
+        sealed class LoadPool
+        {
+            readonly Dictionary<string,string> labels=new Dictionary<string,string>(StringComparer.Ordinal);
+            readonly Dictionary<string,float[]> shapes=new Dictionary<string,float[]>(StringComparer.Ordinal);
+            readonly byte[] compare=new byte[320*4];
+            string Share(string value){
+                if(String.IsNullOrEmpty(value)||value.Length>128)return value;
+                string existing;
+                if(labels.TryGetValue(value,out existing))return existing;
+                if(labels.Count<4096)labels.Add(value,value);
+                return value;
+            }
+            internal void Metadata(Pad p){
+                p.Board=Share(p.Board);p.Tags=Share(p.Tags);p.Group=Share(p.Group);
+                p.Hash=Share(p.Hash);p.Mode=Share(p.Mode);p.Color=Share(p.Color);
+                p.Transcript=Share(p.Transcript);
+            }
+            internal float[] Peaks(string asset,byte[] source,int offset,int size,float[] decoded=null){
+                if(size==0)return Array.Empty<float>();
+                bool share=size<=compare.Length&&!String.IsNullOrEmpty(asset)&&asset.Length<=128;
+                float[] old;
+                // Two analyses of one asset can have different peaks. Compare
+                // each byte, including the sign of zero, before reusing data.
+                if(share&&shapes.TryGetValue(asset,out old)&&old.Length==size/4){
+                    Buffer.BlockCopy(old,0,compare,0,size);
+                    int i=0;
+                    while(i<size&&source[offset+i]==compare[i])i++;
+                    if(i==size)return old;
+                }
+                var result=decoded??new float[size/4];
+                if(decoded==null)Buffer.BlockCopy(source,offset,result,0,size);
+                if(share&&shapes.Count<4096)shapes[asset]=result;
+                return result;
+            }
+        }
+        Pad ReadView(IntPtr st,int id,LoadPool pool){
             int count=sqlite3_column_bytes(st,1);
             if(count<32||count>512*1024)return null;
             scratch.Position=0;scratch.SetLength(count);
@@ -236,7 +273,8 @@ namespace Relay
             };
             int n=r.ReadInt32();
             if(n<0||n>32768||n%4!=0||scratch.Position+n!=count-4)return null;
-            p.Peaks=new float[n/4];Buffer.BlockCopy(bytes,(int)scratch.Position,p.Peaks,0,n);
+            pool.Metadata(p);
+            p.Peaks=pool.Peaks(p.Hash,bytes,(int)scratch.Position,n);
             return p;
         }
         internal int CachedRows{get;private set;}
@@ -259,6 +297,7 @@ namespace Relay
             var ids=Order(Read("order"));
             view=Installed();viewSchema=Sql("PRAGMA schema_version")[0];CachedRows=0;
             var byId=new Dictionary<int,Pad>(ids.Length);
+            var pool=new LoadPool();
             refill=new Queue<Pad>();changed.Clear();
             if(view){
                 IntPtr st;
@@ -268,7 +307,7 @@ namespace Relay
                     while((r=sqlite3_step(st))==100){
                         int id=sqlite3_column_int(st,0);
                         Pad p=null;
-                        try{p=ReadView(st,id);}catch(Exception e)when(e is IOException||e is FormatException||e is ArgumentException){}
+                        try{p=ReadView(st,id,pool);}catch(Exception e)when(e is IOException||e is FormatException||e is ArgumentException){}
                         if(p!=null)byId.Add(id,p);
                     }
                     if(r!=101)Check(r);
@@ -301,6 +340,13 @@ namespace Relay
                 else for(int i=0;i<rows.Count;i++)parsed[i]=ReadLegacy(rows[i]);
                 for(int i=0;i<parsed.Length;i++){
                     if(parsed[i]==null||parsed[i].Id!=group[i])throw new InvalidDataException("Invalid pad record.");
+                    var row=parsed[i];
+                    pool.Metadata(row);
+                    if(row.Peaks!=null&&row.Peaks.Length<=320){
+                        int size=row.Peaks.Length*4;
+                        Buffer.BlockCopy(row.Peaks,0,peakBuffer,0,size);
+                        row.Peaks=pool.Peaks(row.Hash,peakBuffer,0,size,row.Peaks);
+                    }
                     byId.Add(parsed[i].Id,parsed[i]);
                     // Idle rebuild must not persist a later, as-yet-unsaved play count.
                     refill.Enqueue(parsed[i].Clone());
@@ -346,14 +392,28 @@ namespace Relay
             Sql("DELETE FROM pads WHERE id=?",id.ToString());
             if(Fts)Sql("DELETE FROM terms WHERE rowid=?",id.ToString());
         }
-        public HashSet<int> Find(string term){
+        // A broad term can match the entire board. One 8 KiB page holds
+        // 65,536 consecutive ids. Keep unusual and sparse ids out of that page.
+        internal sealed class SearchIds
+        {
+            readonly ulong[] first=new ulong[1024];
+            HashSet<int> extra;
+            internal void Add(int id){
+                if((uint)id<65536)first[id>>6]|=1UL<<(id&63);
+                else (extra??(extra=new HashSet<int>())).Add(id);
+            }
+            internal bool Contains(int id){
+                return (uint)id<65536?(first[id>>6]&(1UL<<(id&63)))!=0:extra!=null&&extra.Contains(id);
+            }
+        }
+        public SearchIds Find(string term){
             if(!Fts||!indexComplete||term.Length<3||term.Any(char.IsSurrogate))return null;
             IntPtr st;
             try{
                 Check(sqlite3_prepare16_v2(db,"SELECT rowid FROM terms WHERE terms MATCH ?",-1,out st,IntPtr.Zero));
                 try{
                     Check(sqlite3_bind_text16(st,1,"\""+term.Replace("\"","\"\"")+"\"",-1,new IntPtr(-1)));
-                    int r;var ids=new HashSet<int>();
+                    int r;var ids=new SearchIds();
                     while((r=sqlite3_step(st))==100)ids.Add(sqlite3_column_int(st,0));
                     if(r!=101)Check(r);
                     return ids;

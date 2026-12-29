@@ -20,6 +20,12 @@ void mixExportFlushed();
 namespace {
 using std::string;
 constexpr size_t MaxCache=128ULL*1024*1024;
+// Invalidation can be caused by a stopped audio clock. In that case there
+// is no last callback to publish silence. A verified but muted route still
+// meters the input and A1, and its actual B1 samples are zeroed by the mixer.
+bool currentTelemetry(const Mixer& mixer,uint64_t flags)noexcept{
+    return has(flags,Online|Route)&&mixer.fault.load()==NoFault;
+}
 void require(bool b,const char* why){if(!b)throw std::runtime_error(why);}
 std::string inputBinding(std::string key,bool windows){
     require(!key.empty(),"No verified microphone identity");
@@ -374,19 +380,21 @@ std::string Controller::execute(std::string line){
 std::string Controller::status()const{
     const auto& m=mixer.metrics;
     auto flags=mixer.status.load();
+    const bool current=currentTelemetry(mixer,flags);
     std::ostringstream result;
     result<<std::setprecision(7)<<"OK\t"<<phase<<'\t'<<field(note)<<'\t'<<m.rate.load()<<'\t'<<m.frames.load()
-        <<'\t'<<bool(flags&Live)<<'\t'<<bool(flags&Mute)<<'\t'<<m.left.load()<<'\t'<<m.right.load()
-        <<'\t'<<m.b1.load()<<'\t'<<m.a1.load()<<'\t'<<m.count.load()<<'\t'<<m.voice.load()<<'\t'<<m.preview.load()
+        <<'\t'<<bool(flags&Live)<<'\t'<<bool(flags&Mute)<<'\t'<<(current?m.left.load():0)<<'\t'<<(current?m.right.load():0)
+        <<'\t'<<(current?m.b1.load():0)<<'\t'<<(current?m.a1.load():0)<<'\t'<<(current?m.count.load():0)
+        <<'\t'<<(current?m.voice.load():0)<<'\t'<<(current&&m.preview.load())
         <<'\t'<<m.misses.load()<<'\t'<<m.lastUs.load()<<'\t';
     bool first=true;
-    for(auto& t:m.tokens){auto token=t.load();if(!token)break;if(!first)result<<',';first=false;result<<token;}
-    result<<'\t'<<neuralStatus()<<'\t'<<m.correlation.load()<<'\t'<<m.drops.load()<<'\t'<<m.overflows.load()
+    if(current)for(auto& t:m.tokens){auto token=t.load();if(!token)break;if(!first)result<<',';first=false;result<<token;}
+    result<<'\t'<<neuralStatus()<<'\t'<<(current?m.correlation.load():0)<<'\t'<<m.drops.load()<<'\t'<<m.overflows.load()
           <<'\t'<<m.callbacks.load()<<'\t'<<m.peakUs.load()<<'\t'<<mixer.history.mode()
-          <<'\t'<<(mixer.silenceUntilReady.load()!=0)<<'\t'<<streamer.streams()<<'\t'<<m.guardGain.load();
+          <<'\t'<<(mixer.silenceUntilReady.load()!=0)<<'\t'<<streamer.streams()<<'\t'<<(current?m.guardGain.load():1);
     result<<'\t';
     const int rate=m.rate.load();
-    if(supported(rate)){
+    if(current&&supported(rate)){
         auto source=[rate](int frames){return (int64_t(frames)*48000+rate/2)/rate;};
         TransportItem row;
         for(int i=0;mixer.readItem(i,row);++i){
@@ -402,11 +410,12 @@ std::string Controller::status()const{
 std::string Controller::health()const{
     const auto& m=mixer.metrics;
     const auto times=m.timing.summarize();
+    const bool current=currentTelemetry(mixer,mixer.status.load());
     std::ostringstream out;
     out<<"OK\t1\t"<<times.total<<'\t'<<times.median<<'\t'<<times.p99<<'\t'<<times.p999
        <<'\t'<<m.misses.load()-initialMisses<<'\t'<<m.drops.load()-initialDrops<<'\t'<<m.overflows.load()-initialOverflows
-       <<'\t'<<std::setprecision(7)<<m.guardGain.load()<<'\t'<<route.masterDb<<'\t'<<(windowsMode?-1:route.equalizer)
-       <<'\t'<<m.correlation.load()<<'\t'<<m.rate.load()<<'\t'<<m.frames.load();
+       <<'\t'<<std::setprecision(7)<<(current?m.guardGain.load():1)<<'\t'<<route.masterDb<<'\t'<<(windowsMode?-1:route.equalizer)
+       <<'\t'<<(current?m.correlation.load():0)<<'\t'<<m.rate.load()<<'\t'<<m.frames.load();
     return out.str();
 }
 std::string Controller::inspect(){

@@ -60,6 +60,19 @@ namespace Relay
             Set(element,FrameworkElement.ToolTipProperty,value);
             Set(element,AutomationProperties.HelpTextProperty,value);
         }
+        // Card actions combine translated commands with arbitrary user text.
+        // Translate only the template so even names like "Save · Preview" survive.
+        // Cards rebind on a language change. Do not translate the result again.
+        internal static string ActionLabel(string template,string value)
+        {
+            return Text(template).Replace("{0}",value);
+        }
+        internal static void RawAction(FrameworkElement element,string name,string tip)
+        {
+            AutomationProperties.SetName(element,name);
+            AutomationProperties.SetHelpText(element,tip);
+            element.ToolTip=tip;
+        }
         static void Refresh(DependencyObject target)
         {
             if(target is Caption)target.CoerceValue(TextBlock.TextProperty);

@@ -20,7 +20,9 @@ namespace Relay
         public int OtherPads; // 0 mix, 1 mute during playback, 2 stop when triggered
         public int MaxCopies=2, Uses;
         public long LastUsed;
-        public float[] Peaks=new float[0];
+        // A published waveform is shared by clones and identical library rows.
+        // Analysis always assigns a new buffer before it writes a single peak.
+        public float[] Peaks=Array.Empty<float>();
         public int SceneVoice=-1, Artwork=-1;
         public string Transcript="";
         public Pad Clone(){return (Pad)MemberwiseClone();}

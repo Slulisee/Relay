@@ -2,6 +2,16 @@
 
 Relay has Clean, 20 fixed DSP effects, three learned colors, one active personal timbre and a [customizable voice rack](Rack.md). The live path runs on the CPU. The optional CUDA provider is available for offline comparisons in Voice lab. Voice processing affects your selected microphone. The soundboard mixes afterwards, so a radio effect leaves clips intact.
 
+## Recover after a paused voice
+
+If a learned voice stops responding, **Voice lock** silences its speech while the engine is still running. Independent pads can continue. If you need total silence, mute at your hardware or the mixer master. A disconnected Potato insert can pass the original microphone.
+
+1. Leave the call or mute in the receiving app. Keep the existing route connected.
+2. Select the learned voice again to restart it. Moving a slider leaves a paused worker paused.
+3. Check the mix in headphones before returning to the call. Choosing **Clean** deliberately restores your original voice.
+
+Update from 0.6.1 before using this workflow. A pre-voice delay could retain input during a failure and play it on retry. Version 0.6.2 clears this history and starts fallback pitch processing from fresh input.
+
 ## Start with a voice
 
 For a private recording test first, open [Listen as caller](Caller.md) on any pad. Choose a voice, render it and compare it with the original on your headphone monitor while live output is disarmed.
