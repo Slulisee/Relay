@@ -1,0 +1,57 @@
+#pragma once
+#include "Vm.h"
+#include <condition_variable>
+#include <deque>
+#include <future>
+#include <mutex>
+#include <unordered_map>
+#ifdef RELAY_STANDALONE
+#include "standalone/Standalone.h"
+#endif
+
+namespace relay {
+struct CacheItem {
+    std::unique_ptr<Clip> clip;
+    uint64_t touched=0;
+};
+class Controller {
+    using Args=std::vector<std::string>;
+    Mixer mixer;
+    Streamer streamer;
+    Vm vm;
+#ifdef RELAY_STANDALONE
+    Standalone windowsAudio;
+#endif
+    bool windowsMode=false,attached=false,locked=false,simulated=false;
+    std::string phase="offline",note="Connect to inspect your route";
+    RouteCheck route;
+    Options settings;
+    std::atomic<int> selectedChannel{0};
+    uint64_t stamp=0,lastCallback=0,lastTick=0;
+    std::unordered_map<int,CacheItem> cache;
+    std::vector<std::unique_ptr<Clip>> retired;
+    std::mutex guard,workerGuard,loaderGuard;
+    std::deque<std::packaged_task<std::string()>> tasks;
+    std::condition_variable waiting;
+    bool ending=false,quitting=false;
+    std::thread thread;
+    void loop();
+    std::string dispatch(const Args&,std::unique_ptr<Clip>&,uint64_t);
+    std::string status()const;
+    std::string close();
+    std::string open();
+    std::string inspect();
+    void poll(bool force=false);
+    void invalidate(const std::string&);
+    void discard(int id);
+    std::string add(int,std::unique_ptr<Clip>);
+public:
+    explicit Controller(bool fake=false);
+    ~Controller();
+    std::string execute(std::string line);
+    uint64_t count()const{return mixer.metrics.callbacks.load();}
+    uint64_t failures()const{return mixer.metrics.misses.load();}
+    uint64_t maximum()const{return mixer.metrics.peakUs.load();}
+    uint64_t average()const{return mixer.metrics.totalUs.load()/std::max<uint64_t>(1,count());}
+};
+}

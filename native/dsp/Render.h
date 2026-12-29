@@ -1,0 +1,57 @@
+// Optional offline renderer for the "Listen as caller" panel.
+// Interprocess format is 48 kHz mono IEEE float on stdin and stdout.
+#pragma once
+#include "Voice.h"
+#include "Model.h"
+#include "ProfileFiles.h"
+#include <io.h>
+#include <fcntl.h>
+#include <cstdio>
+#include <cstdlib>
+
+namespace relay::neural {
+inline int render(int argc,wchar_t**argv) {
+    if(argc!=7)return 2;
+    wchar_t* end=nullptr;
+    auto id=std::wcstol(argv[2],&end,10);
+    if(end==argv[2]||*end||id<0||id>=Voice::presetCount)return 2;
+    float args[4]{};
+    for(int i=0;i<4;++i) {
+        args[i]=std::wcstof(argv[i+3],&end);
+        if(end==argv[i+3]||*end||!std::isfinite(args[i])||
+           (i==1?std::abs(args[i])>12.f:(args[i]<0.f||args[i]>1.f)))return 2;
+    }
+    const auto amount=args[0],pitch=args[1],tone=args[2],room=args[3];
+    if(_setmode(_fileno(stdin),_O_BINARY)==-1||_setmode(_fileno(stdout),_O_BINARY)==-1)return 3;
+    Profile profile;
+    if(id==24&&!read(activeLocation(),profile)) {
+        std::fputs("Train or import My timbre first.\n",stderr);
+        return 4;
+    }
+    Voice voice;
+    voice.prepare(48000);
+    voice.set(id>=21?0:int(id),amount,pitch,tone,room);
+    Spectral model;
+    model.prepare(48000);
+    constexpr int hop=256;
+    int block=0,frames=0,written=0;
+    for(;;) {
+        float samples[hop]{};
+        const auto rd=std::fread(samples,1,sizeof(samples),stdin);
+        if(rd%4 || std::ferror(stdin))return 5;
+        frames+=int(rd/4);
+        if(frames>16777216)return 6;
+        if(!rd && frames<=written)break;
+        for(float& x:samples)x=voice.process(x);
+        if(id>=21) {
+            model.run(samples,samples,int(id)-21,amount,tone,room,&profile);
+            if(++block<=3)continue;
+        }
+        const int n=(std::min)(frames-written,hop);
+        if(n<=0)break;
+        if(std::fwrite(samples,sizeof(float),std::size_t(n),stdout)!=std::size_t(n))return 7;
+        written+=n;
+    }
+    return frames>0&&written==frames&&std::fflush(stdout)==0 ? 0:8;
+}
+}

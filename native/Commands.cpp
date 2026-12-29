@@ -1,0 +1,500 @@
+#include "Commands.h"
+#include "dsp/Neural.h"
+#include <objbase.h>
+#include <charconv>
+#include <chrono>
+#include <filesystem>
+#include <sstream>
+#include <iomanip>
+#include <numbers>
+#include <stdexcept>
+using namespace std::chrono_literals;
+namespace relay {
+namespace {
+using std::string;
+constexpr size_t MaxCache=128ULL*1024*1024;
+void require(bool b,const char* why){if(!b)throw std::runtime_error(why);}
+template<typename T> T num(const string& s,T low,T high){
+    T v{};
+    auto end=s.data()+s.size();
+    auto result=std::from_chars(s.data(),end,v);
+    require(result.ec==std::errc{}&&result.ptr==end&&v>=low&&v<=high,"Invalid or out-of-range parameter");
+    return v;
+}
+int id(const string&s){return num(s,1,INT_MAX);}
+bool flag(const string&s){return num(s,0,1)!=0;}
+std::wstring checkedPath(const string& value,const wchar_t* ext){
+    auto path=wide(value);
+    require(path.size()>=6&&path.size()<32000&&path[1]==L':'&&
+        (path[2]==L'\\'||path[2]==L'/')&&path.find(L':',2)==std::wstring::npos,
+        "Expected an absolute local path");
+    std::wstring drive=path.substr(0,2)+L"\\";
+    auto type=GetDriveTypeW(drive.c_str());
+    require(type==DRIVE_FIXED||type==DRIVE_REMOVABLE||type==DRIVE_RAMDISK,"Expected a local drive");
+    require(!_wcsicmp(std::filesystem::path(path).extension().c_str(),ext),"Unexpected file extension");
+    return path;
+}
+struct File {
+    HANDLE value=INVALID_HANDLE_VALUE;
+    ~File(){if(value!=INVALID_HANDLE_VALUE)CloseHandle(value);}
+};
+// File offsets always use the declared 48 kHz stereo source timeline. The
+// windowed-sinc resampler computes absolute positions, so trims and loops do
+// not accumulate rounding error across asynchronous page boundaries.
+struct Kernel {
+    static constexpr int phases=320,taps=32;
+    std::array<std::array<float,taps>,phases> table{};
+    explicit Kernel(int rate) {
+        const double cutoff=std::min(1.0,rate/48000.0);
+        for(int p=0;p<phases;p++){
+            double total=0;
+            for(int k=0;k<taps;k++){
+                double d=(k-15)-double(p)/phases;
+                double x=std::numbers::pi*d;
+                double h=(d==0?cutoff:std::sin(x*cutoff)/x)*(.5+.5*std::cos(x/16));
+                table[p][k]=float(h);total+=h;
+            }
+            for(auto& t:table[p])t/=float(total);
+        }
+    }
+};
+class DiskSource final : public Source {
+    File file;
+    int rate=0,original=0,total=0;
+    bool fetch(int first,int count,float* dst){
+        LARGE_INTEGER offset{};offset.QuadPart=int64_t(first)*8;
+        DWORD bytes=DWORD(count)*8,n=0;
+        if(!SetFilePointerEx(file.value,offset,nullptr,FILE_BEGIN)||
+             !ReadFile(file.value,dst,bytes,&n,nullptr)||n!=bytes)return false;
+        for(int i=0;i<2*count;i++)if(!(std::abs(dst[i])<=32))return false;
+        return true;
+    }
+public:
+    DiskSource(const string& path,int sr):rate(sr){
+        auto name=checkedPath(path,L".f32");
+        file.value=CreateFileW(name.c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_DELETE,nullptr,
+                         OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL|FILE_FLAG_RANDOM_ACCESS,nullptr);
+        LARGE_INTEGER bytes{};
+        require(file.value!=INVALID_HANDLE_VALUE&&GetFileType(file.value)==FILE_TYPE_DISK&&
+            GetFileSizeEx(file.value,&bytes),"Prepared clip unavailable");
+        require(bytes.QuadPart>0&&bytes.QuadPart%8==0&&bytes.QuadPart<=4LL*3600*48000*8,
+                "Prepared clip must be 48 kHz stereo float32 up to 4 hours");
+        original=int(bytes.QuadPart/8);
+        total=int((int64_t(original)*rate+24000)/48000);
+    }
+    int frames()const noexcept override{return total;}
+    bool read(int start,int count,float* out)override{
+        if(start<0||count<=0||count>total-start)return false;
+        if(rate==48000)return fetch(start,count,out);
+        static const Kernel down(44100),up(96000);
+        const auto& kernel=rate==44100?down:up;
+        const int from=std::max(0,int(int64_t(start)*48000/rate)-16);
+        const int to=std::min(original,int(int64_t(start+count)*48000/rate)+19);
+        thread_local std::vector<float> src;
+        src.resize(size_t(to-from)*2);
+        if(!fetch(from,to-from,src.data()))return false;
+        for(int i=0;i<count;i++){
+            int64_t phase=(int64_t(start+i)*48000*Kernel::phases+rate/2)/rate;
+            int offset=int(phase/Kernel::phases)-15-from;
+            const auto& coefs=kernel.table[size_t(phase%Kernel::phases)];
+            float l=0,r=0;
+            for(int k=0;k<Kernel::taps;k++){
+                const size_t j=2*size_t(std::clamp(offset+k,0,to-from-1));
+                l+=coefs[k]*src[j];r+=coefs[k]*src[j+1];
+            }
+            out[2*i]=l;out[2*i+1]=r;
+        }
+        return true;
+    }
+};
+std::unique_ptr<Clip> loadPcm(const string& path,int rate,int start){
+    auto src=std::make_shared<DiskSource>(path,rate);
+    auto clip=std::make_unique<Clip>();
+    clip->rate=rate;
+    auto frames=src->frames();
+    if(frames>8*rate){
+        clip->stream=src;
+        clip->headStart=int((int64_t(start)*rate+24000)/48000);
+        require(clip->headStart<frames,"Invalid start of clip");
+        frames=std::min(rate/4,frames-clip->headStart);
+    }
+    clip->pcm.resize(size_t(frames)*2);
+    require(src->read(clip->headStart,frames,clip->pcm.data()),"Invalid prepared audio or truncated data");
+    return clip;
+}
+void saveWav(const string& path,int rate,const std::vector<float>& values){
+    auto dest=checkedPath(path,L".wav");
+    require(!values.empty(),"No audio recorded yet");
+    uint32_t size=uint32_t(values.size()*2);
+    std::array<uint32_t,11> header{0x46464952,36+size,0x45564157,0x20746d66,16,
+        0x00020001,uint32_t(rate),uint32_t(rate*4),0x00100004,0x61746164,size};
+    std::vector<short> pcm(values.size());
+    for(size_t i=0;i<values.size();i++)pcm[i]=short(std::lround(32767.f*std::clamp(values[i],-1.f,1.f)));
+    File out{CreateFileW(dest.c_str(),GENERIC_WRITE|DELETE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr)};
+    require(out.value!=INVALID_HANDLE_VALUE,"Choose a new writable WAV path");
+    DWORD written=0;
+    if(!WriteFile(out.value,header.data(),44,&written,nullptr)||written!=44||
+       !WriteFile(out.value,pcm.data(),size,&written,nullptr)||written!=size||!FlushFileBuffers(out.value)){
+        FILE_DISPOSITION_INFO remove{TRUE};
+        SetFileInformationByHandle(out.value,FileDispositionInfo,&remove,sizeof remove);
+        throw std::runtime_error("Cannot finish WAV file");
+    }
+}
+}
+Controller::Controller(bool fake):vm(mixer,fake),
+#ifdef RELAY_STANDALONE
+    windowsAudio(mixer),
+#endif
+    simulated(fake) {
+    if(fake)note="SIMULATION - synthetic signal only";
+    thread=std::thread([this]{loop();});
+}
+Controller::~Controller(){
+    {std::lock_guard lock(guard);ending=true;}
+    waiting.notify_all();
+    if(thread.joinable())thread.join();
+    // In a failed unregister scenario process teardown is preferable to a
+    // dangling callback reading storage after its owner is destroyed.
+    if(vm.isOpen())ExitProcess(8);
+    mixer.cleanup();
+}
+void Controller::loop(){
+    auto hr=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
+    auto nextPoll=std::chrono::steady_clock::now()+20ms;
+    for(;;){
+        std::packaged_task<std::string()> task;
+        {
+            std::unique_lock lock(guard);
+            if(attached)waiting.wait_until(lock,nextPoll,[&]{return ending||!tasks.empty();});
+            else waiting.wait(lock,[&]{return ending||!tasks.empty();});
+            if(tasks.empty()&&ending)break;
+            if(!tasks.empty()){task=std::move(tasks.front());tasks.pop_front();}
+        }
+        auto now=std::chrono::steady_clock::now();
+        if(attached&&now>=nextPoll){
+            try {poll();}catch(...){invalidate("Route check failed");}
+            nextPoll=now+20ms;
+        }
+        if(task.valid())task();
+    }
+    close();
+    if(SUCCEEDED(hr))CoUninitialize();
+}
+std::string Controller::execute(std::string line){
+    try{
+        if(line.starts_with("\xEF\xBB\xBF"))line.erase(0,3);
+        if(line.ends_with('\r'))line.pop_back();
+        require(!line.empty()&&line.size()<=65535,"Bad command length");
+        for(unsigned char c:line)require(c>=32||c=='\t',"Invalid control character");
+        Args args;
+        for(size_t from=0;;){
+            size_t end=line.find('\t',from);
+            args.push_back(line.substr(from,end-from));
+            require(args.size()<=32,"Too many parameters");
+            if(end==string::npos)break;
+            from=end+1;
+        }
+        std::unique_ptr<Clip> incoming;
+        auto& op=args[0];
+        const auto snapshot=mixer.status.load();
+        if(op=="LOAD"&&(args.size()==3||args.size()==4)){
+            std::lock_guard lock(loaderGuard);
+            id(args[1]);
+            auto rate=mixer.metrics.rate.load();
+            incoming=loadPcm(args[2],supported(rate)?rate:48000,args.size()==4?num(args[3],0,691200000):0);
+        }
+        uint64_t serial=0;
+        if(op=="VOICE"){
+            require(args.size()==6||args.size()==7,"Expected ID, amount, pitch, tone, room and optional voice lock");
+            auto voice=num(args[1],0,24);
+            num(args[2],0.f,1.f);num(args[3],-12.f,12.f);num(args[4],0.f,1.f);num(args[5],0.f,1.f);
+            bool failQuiet=args.size()==6||flag(args[6]);
+            require(!voice||(has(snapshot,Live|Route|Online)&&!(snapshot&Mute)),"Arm B1 before selecting a voice");
+            require(!voice||selectedChannel.load()!=0,"Confirm a microphone channel first");
+            serial=++mixer.voiceSerial;
+            if(voice>=21){
+                std::lock_guard lock(workerGuard);
+                require(serial==mixer.voiceSerial.load(),"Voice request superseded");
+                if(failQuiet&&(mixer.metrics.voice.load()!=voice||neuralStatus()!=1))mixer.silenceUntilReady=serial;
+                bool ok=ensureNeuralWorker(mixer.metrics.rate,mixer.metrics.frames,voice);
+                if(epoch(snapshot)!=epoch(mixer.status)){
+                    auto previous=serial;mixer.silenceUntilReady.compare_exchange_strong(previous,0);
+                    return "ERR\tRoute changed while preparing voice";
+                }
+                if(!ok&&failQuiet&&serial==mixer.voiceSerial.load())mixer.silenceUntilReady=serial;
+                require(ok,voice==24?"Train or restore a valid local voice profile first":"Neural worker unavailable");
+            }
+        }
+        if((op=="SAVE"&&args.size()==3)||(op=="CAPTURE"&&args.size()==3&&args[1]=="END")){
+            auto mode=mixer.history.mode();
+            const auto recording=op=="CAPTURE";
+            require(mode&&recording==(mode==History::recording),"Enable replay or start recording first");
+            auto rate=mixer.metrics.rate.load();
+            require(has(snapshot,Route|Online)&&!(snapshot&Mute),"No recordable mic");
+            auto samples=mixer.history.snapshot(recording?30:num(args[1],1,30),rate);
+            require(epoch(snapshot)==epoch(mixer.status),"Recording invalidated by a route change");
+            saveWav(args[2],rate,samples);
+            if(recording)mixer.history.configure(0);
+            return "OK";
+        }
+        std::packaged_task<std::string()> task([&]{
+            require(!serial||serial==mixer.voiceSerial.load(),"Voice request superseded");
+            return dispatch(args,incoming,serial);
+        });
+        auto result=task.get_future();
+        {std::lock_guard lock(guard);require(!ending,"Engine closing");tasks.push_back(std::move(task));}
+        waiting.notify_one();
+        return result.get();
+    }catch(const std::exception& e){return "ERR\t"+field(e.what());}
+}
+std::string Controller::status()const{
+    const auto& m=mixer.metrics;
+    auto flags=mixer.status.load();
+    std::ostringstream result;
+    result<<std::setprecision(7)<<"OK\t"<<phase<<'\t'<<field(note)<<'\t'<<m.rate.load()<<'\t'<<m.frames.load()
+        <<'\t'<<bool(flags&Live)<<'\t'<<bool(flags&Mute)<<'\t'<<m.left.load()<<'\t'<<m.right.load()
+        <<'\t'<<m.b1.load()<<'\t'<<m.a1.load()<<'\t'<<m.count.load()<<'\t'<<m.voice.load()<<'\t'<<m.preview.load()
+        <<'\t'<<m.misses.load()<<'\t'<<m.lastUs.load()<<'\t';
+    bool first=true;
+    for(auto& t:m.tokens){auto token=t.load();if(!token)break;if(!first)result<<',';first=false;result<<token;}
+    result<<'\t'<<neuralStatus()<<'\t'<<m.correlation.load()<<'\t'<<m.drops.load()<<'\t'<<m.overflows.load()
+          <<'\t'<<m.callbacks.load()<<'\t'<<m.peakUs.load()<<'\t'<<mixer.history.mode()
+          <<'\t'<<(mixer.silenceUntilReady.load()!=0)<<'\t'<<streamer.streams()<<'\t'<<m.guardGain.load();
+    return result.str();
+}
+std::string Controller::inspect(){
+    if(attached){poll(true);return phase=="attached"?"OK":"ERR\t"+note;}
+#ifdef RELAY_STANDALONE
+    if(windowsMode){phase="ready";note="Windows audio - choose mic and headphones";return "OK";}
+#endif
+    auto result=vm.inspect();
+    if(result!="OK"){phase="offline";note=result.substr(4);return result;}
+    route=vm.poll(true);
+    note=route.note;
+    phase=route.verified?"ready":"fault";
+    return route.verified?"OK":"ERR\t"+note;
+}
+std::string Controller::open(){
+    if(attached)return phase=="attached"?"OK":"ERR\tDisconnect and retry";
+    require(!locked,"Unlock Windows before connecting");
+    auto check=inspect();if(check!="OK")return check;
+    mixer.fault=NoFault;
+    mixer.enabled=false;
+    mixer.changeFlags(0,FlagMask,true);
+    auto result=
+#ifdef RELAY_STANDALONE
+        windowsMode?windowsAudio.attach():
+#endif
+        vm.attach();
+    if(result!="OK"){
+        phase="fault";note=result.substr(4);
+        if(!vm.isOpen())mixer.cleanup();
+        return result;
+    }
+    attached=true;
+    phase="attached";
+    lastCallback=mixer.metrics.callbacks.load();lastTick=GetTickCount64();
+    poll(true);
+    if(phase!="attached"){auto msg=note;close();note=msg;phase="fault";return "ERR\t"+note;}
+    mixer.changeFlags(Online|Route|Headphones,Live|Mute,true);
+    mixer.enabled=true;
+    Command options;options.op=Op::SetOptions;options.options=settings;mixer.send(options);
+    return "OK";
+}
+std::string Controller::close(){
+    mixer.changeFlags(0,Online|Live|Route|Headphones,true);
+    mixer.enabled=false;
+    auto result=
+#ifdef RELAY_STANDALONE
+        windowsMode?windowsAudio.detach():
+#endif
+        vm.close();
+    if(result!="OK"){phase="fault";note=result.substr(4);return result;}
+    attached=false;
+    mixer.cleanup();
+    mixer.changeFlags(0,FlagMask,true);
+    phase="offline";
+    note=simulated?"SIMULATION - disconnected":"Disconnected";
+    return "OK";
+}
+void Controller::invalidate(const std::string& reason){
+    if(phase!="fault")mixer.changeFlags(0,Online|Route|Live|Headphones,true);
+    phase="fault";note=reason+" - Disconnect and reconnect";
+}
+void Controller::poll(bool force){
+    if(!attached||phase=="fault")return;
+    if(mixer.fault.load()!=NoFault){
+        const auto why=mixer.fault.load()==InvalidLayout?"Unexpected layout":mixer.fault.load()==FormatChanged?
+            "Audio format changed":"Audio stream lost";
+        // Never detach a latched mute behind the user's back.
+        if(!(mixer.status.load()&Mute))close();
+        invalidate(why);return;
+    }
+    auto count=mixer.metrics.callbacks.load(),tick=GetTickCount64();
+    if(lastCallback!=count){lastCallback=count;lastTick=tick;}
+    if(tick-lastTick>1000){invalidate("Audio clock stopped");return;}
+#ifdef RELAY_STANDALONE
+    if(windowsMode){
+        if(!windowsAudio.healthy())invalidate("Windows audio stopped");
+        else note=windowsAudio.note();
+        return;
+    }
+#endif
+    auto check=vm.poll(force);
+    if(!check.verified){invalidate(check.note);return;}
+    if(!route.identities.empty()&&route.identities!=check.identities){invalidate("Audio device identity changed");return;}
+    note=check.note;
+    route=check;
+}
+void Controller::discard(int key){
+    auto it=cache.find(key);
+    if(it==cache.end())return;
+    if(it->second.clip->refs.load())retired.push_back(std::move(it->second.clip));
+    cache.erase(it);
+}
+std::string Controller::add(int key,std::unique_ptr<Clip> c){
+    int rate=mixer.metrics.rate.load();
+    require(c&&(!rate||c->rate==rate),"Audio rate changed. Reload this pad.");
+    std::erase_if(retired,[](auto& p){return !p->refs.load();});
+    size_t total=c->pcm.size()*4;
+    for(auto& p:retired)total+=p->pcm.size()*4;
+    for(auto& [k,v]:cache)if(k!=key||v.clip->refs.load())total+=v.clip->pcm.size()*4;
+    while(total>MaxCache||cache.size()>=50000){
+        auto victim=cache.end();
+        for(auto it=cache.begin();it!=cache.end();++it)if(it->first!=key&&!it->second.clip->refs.load()&&
+              (victim==cache.end()||it->second.touched<victim->second.touched))victim=it;
+        require(victim!=cache.end(),"Active clips fill the audio cache");
+        total-=victim->second.clip->pcm.size()*4;
+        cache.erase(victim);
+    }
+    discard(key);cache[key]={std::move(c),++stamp};
+    return "OK";
+}
+std::string Controller::dispatch(const Args& a,std::unique_ptr<Clip>& incoming,uint64_t serial){
+    auto& op=a[0];
+    const auto arity=[&](size_t n){require(a.size()==n,"Incorrect number of parameters");};
+    if(op=="STATUS"){arity(1);return status();}
+    if(op=="QUIT"){arity(1);auto r=close();if(r=="OK")quitting=true;return r;}
+    require(!quitting,"Engine closing");
+    if(op=="LOCK"||op=="UNLOCK"){
+        locked=op=="LOCK";
+        if(locked){mixer.changeFlags(0,Live,true);mixer.stopSounds();}
+        return "OK";
+    }
+    if(op=="INSPECT"){arity(1);return inspect();}
+    if(op=="ATTACH"){arity(1);return open();}
+    if(op=="DETACH"){arity(1);return close();}
+#ifdef RELAY_STANDALONE
+    if(op=="BACKEND"){
+        arity(2);
+        require(!attached&&!vm.isOpen(),"Disconnect before changing backend");
+        require(a[1]=="VM"||a[1]=="WASAPI","Expected VM or WASAPI");
+        require(!simulated||a[1]=="VM","WASAPI unavailable in fake mode");
+        if(vm.close()!="OK")return "ERR\tClose failed";
+        windowsMode=a[1]=="WASAPI";
+        phase="offline";
+        note=windowsMode?"Windows audio - disconnected":simulated?"SIMULATION - disconnected":"Potato - disconnected";
+        return "OK";
+    }
+    if(op=="WASAPI"){require(!simulated,"WASAPI unavailable in fake mode");return windowsAudio.command(a);}
+#endif
+    if(op=="STOP"){arity(1);mixer.stopSounds();return "OK";}
+    if(op=="MUTE"){
+        arity(2);auto on=flag(a[1]);
+        require(attached,"No active route");
+        require(!locked||on,"Unlock Windows before unmuting");
+        mixer.changeFlags(on?uint64_t(Mute):0ULL,Live|Mute,true);
+        return "OK";
+    }
+    if(op=="ARM"){
+        arity(2);
+        if(!flag(a[1])){mixer.changeFlags(0,Live,true);return "OK";}
+        poll(true);
+        require(attached&&phase=="attached"&&!locked&&!mixer.fault,"Check the route first");
+        require(!(mixer.status.load()&Mute),"Unmute B1 first");
+        mixer.changeFlags(Live,0,false);return "OK";
+    }
+    if(op=="LOAD"){require(a.size()==3||a.size()==4,"Expected clip ID, .f32 path and optional start frame");return add(id(a[1]),std::move(incoming));}
+    if(op=="UNLOAD"){arity(2);discard(id(a[1]));return "OK";}
+    if(op=="CACHED"){
+        arity(2);
+        auto it=cache.find(id(a[1]));
+        return it!=cache.end()&&it->second.clip->rate==mixer.metrics.rate.load()?"OK\t1":"OK\t0";
+    }
+    Command c;
+    if(op=="OPTIONS"){
+        arity(8);
+        Options options{};
+        options.channel=num(a[1],0,3);options.monitor=flag(a[2]);options.listen=flag(a[3]);
+        options.live=num(a[4],0.f,4.f);options.local=num(a[5],0.f,4.f);
+        options.duckDb=num(a[6],0.f,40.f);options.center=flag(a[7]);
+        if(attached&&phase=="attached"){
+            c.op=Op::SetOptions;c.options=options;
+            require(mixer.send(c),"Options queue busy");
+        }
+        selectedChannel=options.channel;settings=options;
+        return "OK";
+    }
+    if(op=="CAPTURE"&&a.size()==2&&a[1]=="CANCEL"){mixer.history.configure(0);return "OK";}
+    if(op=="REPLAY"&&a.size()==2&&a[1]=="0"){mixer.history.configure(0);return "OK";}
+    require(attached&&phase=="attached"&&!locked,"Connect a valid route first");
+    auto flags=mixer.status.load();
+    if(op=="CAPTURE"||op=="REPLAY"){
+        arity(2);
+        require(!(flags&Mute)&&has(flags,Route|Online),"No recordable mic");
+        require(mixer.history.mode()!=History::recording,"Finish the current recording first");
+        if(op=="CAPTURE"){
+            require(a[1]=="BEGIN","Expected BEGIN, END or CANCEL");
+            mixer.history.configure(History::recording);
+        }else{
+            int seconds=num(a[1],5,30);
+            require(seconds==5||seconds==15||seconds==30,"Use a 5, 15 or 30 second replay");
+            mixer.history.configure(seconds);
+        }
+        return "OK";
+    }
+    if(op=="VOICE"){
+        c.op=Op::SetVoice;c.voiceSerial=serial;
+        c.voice={num(a[1],0,24),num(a[2],0.f,1.f),num(a[3],-12.f,12.f),num(a[4],0.f,1.f),num(a[5],0.f,1.f)};
+        c.voice.lock=a.size()==6||flag(a[6]);
+        require(!c.voice.id||settings.channel,"Confirm a microphone channel first");
+        require(!c.voice.id||((flags&Live)&&!(flags&Mute)),"Arm B1 before selecting a voice");
+    }else if(op=="PLAY"){
+        arity(13);
+        auto& p=c.play;
+        p.id=id(a[1]);p.token=id(a[2]);p.preview=flag(a[3]);p.loop=flag(a[4]);
+        require(p.preview?bool(flags&Headphones):((flags&Live)&&!(flags&Mute)),
+                "Arm B1 before playing live. Use preview for headphones");
+        auto it=cache.find(p.id);
+        int sr=mixer.metrics.rate.load();
+        require(it!=cache.end()&&it->second.clip->rate==sr,"Clip not loaded");
+        it->second.touched=++stamp;
+        p.clip=it->second.clip.get();
+        p.gain=num(a[5],0.f,4.f);p.pan=num(a[6],-1.f,1.f);
+        auto frame=[sr](int v){return int((int64_t(v)*sr+24000)/48000);};
+        p.start=frame(num(a[7],0,INT_MAX/2));
+        int end=num(a[8],0,INT_MAX/2);
+        p.end=end?std::min(frame(end),p.clip->frames()):p.clip->frames();
+        require(p.end>p.start,"Empty trim range");
+        p.fadeIn=int(double(num(a[9],0.f,300000.f))*sr*.001);
+        p.fadeOut=int(double(num(a[10],0.f,300000.f))*sr*.001);
+        p.group=num(a[11],0,INT_MAX);p.copies=num(a[12],1,32);
+        if(p.clip->stream){
+            const auto headEnd=p.clip->headStart+int(p.clip->pcm.size()/2);
+            p.residentEnd=p.start>=p.clip->headStart&&p.start<headEnd?std::min(headEnd,p.end):p.start;
+            if(p.residentEnd<p.end){
+                p.stream=streamer.start(p.clip->stream,p.residentEnd,p.end,p.loop);
+                require(p.stream,"Too many active sound streams");
+            }
+        }
+    }else if(op=="RELEASE"||op=="STOPID"||op=="PAUSE"){
+        arity(2);c.id=id(a[1]);
+        c.op=op=="RELEASE"?Op::Release:op=="STOPID"?Op::StopId:Op::Pause;
+    }else return "ERR\tUnknown command";
+    if(!mixer.send(c,flags)){
+        if(c.play.stream)c.play.stream->release();
+        return "ERR\tCommand queue busy or route changed";
+    }
+    return "OK";
+}
+}

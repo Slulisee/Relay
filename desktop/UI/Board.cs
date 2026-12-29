@@ -1,0 +1,464 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+using static Relay.Ui;
+
+namespace Relay
+{
+    public sealed partial class MainWindow
+    {
+        readonly Canvas grid=new Canvas();
+        ScrollViewer viewport;
+        List<Pad> hits=new List<Pad>();
+        readonly Dictionary<int,Card> cells=new Dictionary<int,Card>();
+        readonly Dictionary<Key,Pad> held=new Dictionary<Key,Pad>();
+        int selected=-1,columns=4;
+        double cellHeight=128,cellWidth=180;
+        bool rebuilding;
+        readonly string[] special={"All sounds","Starred","Recent"};
+        Button boardMenu;
+        void BuildBoard()
+        {
+            var toolbar=Columns(0,-1,0);
+            boardBtn=Btn("",ChooseBoard,"board",Clear,Ink,"Choose board");
+            boardBtn.Height=44;boardBtn.Padding=new Thickness(0);
+            soundCount=T("",12,Soft,true);
+            boardMenu=Btn("",BoardActions,"more",Clear,Muted,"Boards, library and tools");
+            Put(toolbar,Row(boardBtn,Space(soundCount,6),boardMenu));
+            var search=Columns(0,-1,0);
+            Put(search,Space(Icon("search",Soft,17),12,0,9));
+            placeholder=Put(search,T("Find sounds  ·  Ctrl+K",14,Soft),1);
+            placeholder.IsHitTestVisible=false;
+            find=Entry("","Search all sounds");
+            Loc.Tip(find,"Search all boards by sound, tag:radio, key:F8, board:FX, loop:true or <3s");
+            Put(search,find,1);
+            clear=Put(search,Btn("",()=>{find.Clear();find.Focus();},"close",Clear,Muted,"Clear search"),2);
+            Ui.Show(clear,false);
+            var border=Box(search,Sheet,0,6,Line);border.Height=42;
+            border.MaxWidth=520;
+            find.IsKeyboardFocusWithinChanged+=(s,e)=>border.BorderBrush=B(find.IsKeyboardFocusWithin?Mint:Line);
+            find.TextChanged+=(s,e)=>{
+                Ui.Show(placeholder,find.Text.Length==0); Ui.Show(clear,find.Text.Length>0);
+                filtering.Stop();filtering.Start();
+            };
+            Put(toolbar,Space(border,6,0,10),1);
+            star=Btn("",()=>SelectBoard(app.Board=="Starred"?"All sounds":"Starred"),"star",Tile,Muted,"Starred sounds");
+            undo=Btn("",app.Undo,"undo",Tile,Muted,"Undo last library change  ·  Ctrl+Z");
+            shuffle=Btn("",()=>{if(CanSend())app.RandomPad();},"shuffle",Tile,Muted,"Random pad from current board");
+            speech=Btn("",OpenSpeech,"speech",Tile,Muted,"Text to speech");
+            record=Btn("",()=>{if(Live.Recording)app.Capture();else if(Live.Loopback)app.StopLoopback(true);else OpenCapture();},"record",Tile,Muted,"Capture, replay or record a mic clip");
+            hotkeys=Btn("",OpenHotkeys,"tune",Tile,Muted,"Global hotkeys and app profiles");
+            selectPads=Btn("",()=>SelectionMode(!selecting),"check",Tile,Muted,"Select multiple pads  ·  Ctrl+click");
+            add=Btn("Import",ImportFiles,"plus",Ink,Bg,"Import files or drop a folder");
+            Put(toolbar,Row(star,Space(selectPads,5),Space(undo,5),Space(shuffle,5),Space(speech,5),Space(record,5),Space(hotkeys,5),Space(add,8)),2);
+            tools=Box(toolbar,Bg,0,0);tools.Padding=new Thickness(25,16,25,14);
+            Ui.Dock(chrome,tools);
+            BuildSelectionBar();
+            viewport=new ScrollViewer{ Content=grid, HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,
+                VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Focusable=false };
+            viewport.ScrollChanged+=(s,e)=>{if(e.ViewportHeightChange!=0||e.ViewportWidthChange!=0) LayoutBoard();else Realize();};
+            viewport.SizeChanged+=(s,e)=>LayoutBoard();
+            Put(body,viewport);
+            Ui.Dock(chrome,body);
+        }
+        void SelectBoard(string name)
+        {
+            find.Clear();filtering.Stop();app.SetBoard(name);RefreshBoard(true);
+        }
+        void ChooseBoard()
+        {
+            var options=new List<Tuple<string,Action>>();
+            foreach(string page in special.Concat(app.Boards).Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                string name=page; options.Add(Item((page==app.Board?"✓  ":"     ")+name,()=>SelectBoard(name)));
+            }
+            options.Add(null);options.Add(Item("+   New board",()=>BoardName(false)));
+            Pop(boardBtn,options);
+        }
+        void BoardActions()
+        {
+            var actions=new List<Tuple<string,Action>> {
+                Item("New board",()=>BoardName(false)), Item("All sounds",()=>SelectBoard("All sounds")),
+                Item("Starred",()=>SelectBoard("Starred")),Item("Recent",()=>SelectBoard("Recent")),
+                Item("Select multiple",()=>SelectionMode(true)),Item("Undo last edit",app.Undo),null,
+                Item("Import folder…",ImportFolder),Item("Import pack…",ImportPack),Item("Export pack…",ExportPack),
+                Item("Paste copied files",PasteFiles),null,
+                Item("Scenes",OpenScenes),Item("Capture and replay",OpenCapture),Item("Text to speech",OpenSpeech),Item("Create effect",OpenEffects),Item("Hotkeys and profiles",OpenHotkeys),
+                Item("Voice studio",OpenStudio),Item("Audio setup",OpenRoutes),Item("MIDI & gamepad",()=>OpenControls()),Item("Quick guide",OpenGuide),Item("Activity log",OpenActivity)
+            };
+            if(!special.Contains(app.Board))
+            {
+                string current=app.Board;
+                actions.Add(null);
+                actions.Add(Item("Rename board…",()=>BoardName(true)));
+                actions.Add(Item("Remove board…",()=>{if(Confirm("Remove "+current+" and its pads from the library?"))app.DeleteBoard(current);}));
+            }
+            Pop(boardMenu,actions);
+        }
+        void BoardName(bool rename)
+        {
+            string from=app.Board;
+            Prompt(rename?"Rename board":"New board","Board name",rename?from:"",n=>{
+                if(special.Concat(app.Boards).Any(b=>String.Equals(b,n,StringComparison.OrdinalIgnoreCase)&&(!rename||b!=from))){Message("That board name is already in use.");return;}
+                if(rename)app.RenameBoard(from,n);else app.SaveBoard(n);
+                find.Clear();RefreshBoard(true);
+            });
+        }
+        void RefreshBoard(bool reset)
+        {
+            if(viewport==null)return;
+            SyncRail();
+            int id=selected>=0&&selected<hits.Count?hits[selected].Id:-1;
+            var results=app.Search(find.Text??"").ToList();
+            if(compact)results=results.OrderByDescending(x=>x.Favorite).Take(4).ToList();
+            if(previousBoard!=app.Board||reset)
+            {
+                reset=true;previousBoard=app.Board;viewport.ScrollToTop();
+                var label=Columns(-1,0);
+                Put(label,special.Contains(app.Board)?T(app.Board,25,Ink,true):Loc.Raw(app.Board,25,Ink,true));Put(label,Space(Icon("down",Muted,16),8),1);
+                boardBtn.Content=label;Ui.Name(boardBtn,"Board "+app.Board);
+                Look(star,"","star",app.Board=="Starred"?GoldDim:Tile,app.Board=="Starred"?Gold:Muted);
+            }
+            soundCount.Text=results.Count.ToString("N0",Inv);
+            bool same=!reset&&results.Count==hits.Count&&results.Count>0;
+            if(same)for(int i=0;i<results.Count;i++)if(hits[i].Id!=results[i].Id){same=false;break;}
+            hits=results;
+            if(selecting)
+            {
+                if(reset){marked.Clear();anchor=-1;}
+                else marked.IntersectWith(hits.Select(h=>h.Id));
+                SelectionStatus();
+            }
+            selected=reset?-1:hits.FindIndex(x=>x.Id==id);
+            if(!same){grid.Children.Clear();cells.Clear();}
+            else
+            {
+                foreach(var k in cells.Keys.ToArray())
+                {
+                    Card c=cells[k];if(k>=hits.Count||c.Pad==null)continue;
+                    if(c.Signature!=Describe(hits[k])){grid.Children.Remove(c.Root);cells.Remove(k);}
+                    else c.Pad=hits[k];
+                }
+            }
+            LayoutBoard();UpdateTiles();
+        }
+        static string Describe(Pad p)
+        {
+            return string.Join("\u001F",p.Id,p.Name,p.Key,p.Mode,p.Color,p.Favorite,p.Duration,p.Start,p.End,p.Speed,p.Missing,p.SceneVoice,p.Hash,p.Tags,p.Board,p.Artwork);
+        }
+        void LayoutBoard()
+        {
+            if(viewport==null||rebuilding)return;
+            viewport.Margin=compact?new Thickness(7,0,7,4):new Thickness(19,0,17,5);
+            double width=viewport.ViewportWidth>1?viewport.ViewportWidth:viewport.ActualWidth;
+            if(width<32)return;
+            double density=S.PadDensity==0?168:S.PadDensity==2?285:226;
+            columns=compact?2:Math.Max(2,Math.Min(8,(int)(width/density)));
+            cellWidth=width/columns;
+            cellHeight=compact?Math.Max(83,Math.Floor(viewport.ViewportHeight/2)):S.PadDensity==0?124:S.PadDensity==2?216:Math.Max(155,Math.Min(220,Math.Floor(viewport.ViewportHeight/Math.Max(2,Math.Min(Math.Ceiling(hits.Count/(double)columns),Math.Floor(viewport.ViewportHeight/155))))));
+            int count=CardCount();
+            int rows=Math.Max(1,(count+columns-1)/columns);
+            grid.Height=rows*cellHeight;
+            Realize();
+        }
+        void Realize()
+        {
+            if(viewport==null||rebuilding||viewport.ViewportWidth<16)return;
+            rebuilding=true;
+            try
+            {
+                int first=Math.Max(0,(int)(viewport.VerticalOffset/cellHeight)-1)*columns;
+                int count=CardCount();
+                int max=Math.Min(count,first+((int)Math.Ceiling(viewport.ViewportHeight/cellHeight)+3)*columns);
+                foreach(var k in cells.Keys.ToArray())if(k<first||k>=max)
+                {
+                    grid.Children.Remove(cells[k].Root);cells.Remove(k);
+                }
+                if(count==0)
+                {
+                    if(grid.Children.Count==0)
+                    {
+                        var msg=T("No matches. Try a shorter search or clear the filter.",15,Muted);
+                        grid.Children.Add(msg);Canvas.SetTop(msg,25);Canvas.SetLeft(msg,12);
+                    }
+                    return;
+                }
+                if(cells.Count==0&&grid.Children.Count>0)grid.Children.Clear();
+                for(int i=first;i<max;i++)
+                {
+                    Card c;
+                    if(!cells.TryGetValue(i,out c))
+                    {
+                        c=i<hits.Count?BuildCard(hits[i],i):EmptyCard(compact?0:i-hits.Count);
+                        cells.Add(i,c);grid.Children.Add(c.Root);
+                    }
+                    double gap=compact?4:6;
+                    c.Root.Width=Math.Max(10,Math.Floor(cellWidth)-2*gap);
+                    c.Root.Height=Math.Max(10,cellHeight-2*gap);
+                    Canvas.SetLeft(c.Root,(i%columns)*cellWidth+gap);
+                    Canvas.SetTop(c.Root,(i/columns)*cellHeight+gap);
+                    if(c.Surface!=null){
+                        double h=compact?14:S.PadDensity==0?36:S.PadDensity==2?92:Math.Min(103,cellHeight-93);
+                        c.Surface.Height=h;
+                        if(c.Surface.Children[0] is Print) ((Print)c.Surface.Children[0]).Width=Math.Min(c.Root.Width-36,h*1.65);
+                        if(c.Surface.Children[0] is Waveform) ((Waveform)c.Surface.Children[0]).Height=compact?14:h*.75;
+                    }
+                    if(c.Duration!=null) Ui.Show(c.Duration,!compact&&S.ShowTiming&&cellWidth>158);
+                }
+                UpdateTiles();
+            }
+            finally{rebuilding=false;}
+        }
+        sealed class Card
+        {
+            public Pad Pad;
+            public FrameworkElement Root;
+            public Button Body,Cue;
+            public Border Outline,Position;
+            public Grid Surface;
+            public TextBlock Duration,Name;
+            public string Signature,Paper,TypeColor;
+            public int State=-1;
+            public double Percent=-1;
+        }
+        int CardCount()
+        {
+            if(compact)return 4;
+            if(!String.IsNullOrEmpty(find.Text))return hits.Count;
+            return hits.Count==0?4:hits.Count;
+        }
+        Card EmptyCard(int action)
+        {
+            string[] labels={compact?"Add":"Drop files or import","Create effect","Text to speech","Capture & replay"};
+            string[] icons={"plus","wave","speech","record"};
+            Action[] actions={ImportFiles,OpenEffects,OpenSpeech,OpenCapture};
+            var b=Btn("",actions[action],null,Sheet,Soft,labels[action],12);
+            var glyph=Icon(icons[action],Muted,21);
+            glyph.HorizontalAlignment=HorizontalAlignment.Center;
+            b.Content=Col(Space(glyph,0,0,0,8),T(labels[action],14,Muted,true));
+            b.Height=Double.NaN;b.BorderBrush=B(Line);
+            return new Card{Root=b,Body=b,Signature="empty"};
+        }
+        Card BuildCard(Pad p,int index)
+        {
+            var c=new Card{Pad=p,Signature=Describe(p)};
+            var outer=new Grid();
+            string tint=p.Missing?Red:p.Color;
+            bool print=!compact&&S.PadDesign=="Print"&&!SystemParameters.HighContrast;
+            string paper=print?Blend(tint,"#FFFFFF",.06):Sheet;
+            var rgb=B(paper).Color;
+            string black=print?((.299*rgb.R+.587*rgb.G+.114*rgb.B)>145?"#FF191A17":"#FFFEFFFA"):Ink;
+            string subtle=print?black:Muted;
+            c.Paper=paper;c.TypeColor=subtle;
+            c.Outline=Box(outer,paper,0,9,print?paper:Line);c.Root=c.Outline;
+            string description=p.Name+"  ·  "+p.Mode+"  ·  "+p.Board+(p.Missing?"  ·  Missing source":"");
+            var b=Btn("",null,null,Clear,Ink,description,8);c.Body=b;
+            Ui.Name(b,"Play "+p.Name+" · "+p.Mode);b.Height=Double.NaN;b.HorizontalContentAlignment=HorizontalAlignment.Stretch;
+            b.VerticalContentAlignment=VerticalAlignment.Stretch;b.Padding=new Thickness(compact?9:14,0,compact?9:14,0);
+            var rows=new Grid();
+            rows.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+            rows.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+            rows.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+            var tags=Row();tags.Height=compact?20:25;
+            string stamp=p.Missing?"Missing":!String.IsNullOrEmpty(p.Key)?p.Key:(index+1).ToString("00",Inv);
+            var key=T(stamp,12,black,true);key.FontFamily=new FontFamily("Consolas");key.MaxWidth=compact?68:95;
+            tags.Children.Add(key);
+            if(p.Favorite)tags.Children.Add(Space(Icon("star",subtle,14),7));
+            if(p.SceneVoice>=0)tags.Children.Add(Space(Icon("wave",subtle,14),6));
+            if(p.Mode=="Loop"||p.Mode=="Hold loop")tags.Children.Add(Space(Icon("loop",subtle,14),6));
+            double actual=((p.End>p.Start?p.End:p.Duration)-p.Start)/Math.Max(.1,p.Speed);
+            c.Duration=Space(T(Time(actual),12,subtle,true),7);c.Duration.FontFamily=new FontFamily("Consolas");
+            c.Name=Loc.Raw(p.Name,compact?15:S.PadDensity==0?16:19,black,true);
+            var bottom=Split(c.Name,c.Duration);
+            Put(rows,tags);
+            double visualHeight=compact?14:S.PadDensity==0?36:S.PadDensity==2?92:Math.Min(103,cellHeight-93);
+            var surface=c.Surface=new Grid{Height=visualHeight};
+            if(print)surface.Children.Add(new Print(p.Artwork<0?p.Id-1:p.Artwork,black){Width=visualHeight*1.65,HorizontalAlignment=HorizontalAlignment.Left});
+            else if(S.PadDesign!="Plain")surface.Children.Add(new Waveform(p){Height=compact?14:visualHeight*.75});
+            else surface.Children.Add(new Border{Background=B(p.Color),Height=5,VerticalAlignment=VerticalAlignment.Center});
+            Put(rows,Space(surface,0,compact?2:5,0,compact?2:8),0,1);
+            Put(rows,bottom,0,2);
+            b.Content=rows;
+            outer.Children.Add(b);
+            var cue=Btn("",()=>{selected=index;Preview(c.Pad);},"phones",Clear,subtle,"Private preview · "+p.Name+" · "+Monitor,5);
+            c.Cue=cue;cue.HorizontalAlignment=HorizontalAlignment.Right;cue.VerticalAlignment=VerticalAlignment.Top;
+            outer.Children.Add(Space(cue,0,compact?0:3,compact?0:4));
+            var edit=Btn("",()=>OpenPad(c.Pad),"more",Clear,subtle,"Edit "+p.Name,5);
+            edit.HorizontalAlignment=HorizontalAlignment.Right;edit.VerticalAlignment=VerticalAlignment.Top;
+            outer.Children.Add(Space(edit,0,3,44));
+            Ui.Show(edit,!compact);
+            c.Position=new Border{Height=3,VerticalAlignment=VerticalAlignment.Bottom,HorizontalAlignment=HorizontalAlignment.Left,Background=B(Mint),CornerRadius=new CornerRadius(1.5),IsHitTestVisible=false,Width=0};
+            outer.Children.Add(c.Position);
+            b.GotKeyboardFocus+=(s,e)=>{selected=index;};
+            b.PreviewMouseRightButtonUp+=(s,e)=>{selected=index;PadMenu(c,b,true);e.Handled=true;};
+            bool moved=false,down=false,holding=false;
+            Point point=new Point();
+            b.PreviewMouseLeftButtonDown+=(s,e)=>{
+                selected=index;down=true;moved=false;point=e.GetPosition(b);
+                if(HoldMode(c.Pad)&&!selecting&&!ModifiedSelection())
+                {
+                    // Hold actions start after a short drag threshold window. A tap never double-fires.
+                    holding=false;
+                    var delay=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(85)};
+                    delay.Tick+=(o,args)=>{
+                        delay.Stop();
+                        if(down&&!moved&&b.IsMouseCaptured&&Mouse.LeftButton==MouseButtonState.Pressed&&CanSend())
+                        {holding=true;app.Play(c.Pad);}
+                    };
+                    delay.Start();
+                }
+            };
+            b.PreviewMouseMove+=(s,e)=>{
+                if(!down||holding||moved||e.LeftButton!=MouseButtonState.Pressed)return;
+                var d=e.GetPosition(b)-point;
+                if(Math.Abs(d.X)<SystemParameters.MinimumHorizontalDragDistance&&Math.Abs(d.Y)<SystemParameters.MinimumVerticalDragDistance)return;
+                moved=true;down=false;
+                if(!compact&&!selecting&&!ModifiedSelection()&&String.IsNullOrWhiteSpace(find.Text)&&!special.Contains(app.Board))
+                {
+                    var drag=new DataObject("Relay.PadId",c.Pad.Id);
+                    DragDrop.DoDragDrop(b,drag,DragDropEffects.Move);
+                }
+            };
+            b.PreviewMouseLeftButtonUp+=(s,e)=>{down=false;if(holding){app.Release(c.Pad);holding=false;moved=true;}};
+            b.LostMouseCapture+=(s,e)=>{down=false;if(holding){app.Release(c.Pad);holding=false;moved=true;}};
+            b.Click+=(s,e)=>{
+                if(moved){moved=false;return;}
+                if(!compact&&(selecting||ModifiedSelection())){Mark(index,Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));return;}
+                if(HoldMode(c.Pad))return;
+                if(CanSend()){app.Play(c.Pad);if(HoldMode(c.Pad))app.Release(c.Pad);}
+            };
+            b.AllowDrop=true;
+            b.DragOver+=(s,e)=>{if(e.Data.GetDataPresent("Relay.PadId")){e.Effects=DragDropEffects.Move;e.Handled=true;}};
+            b.Drop+=(s,e)=>{
+                if(!e.Data.GetDataPresent("Relay.PadId"))return;
+                int id=(int)e.Data.GetData("Relay.PadId");
+                int source=hits.FindIndex(x=>x.Id==id);
+                if(source>=0&&source!=index)app.Move(hits[source],index-source);
+                e.Handled=true;
+            };
+            return c;
+        }
+        void UpdateTiles()
+        {
+            foreach(var pair in cells)
+            {
+                var c=pair.Value;if(c.Pad==null)continue;
+                bool playing=app.IsPlaying(c.Pad), preview=app.IsPreview(c.Pad);
+                bool picked=selecting&&marked.Contains(c.Pad.Id);
+                int state=(playing?1:0)+(preview?2:0)+(picked?4:0);
+                if(c.State!=state)
+                {
+                    c.State=state;var p=c.Pad;string tint=p.Missing?Red:p.Color;
+                    c.Outline.BorderBrush=B(picked?Gold:playing?Mint:preview?Lilac:c.Paper==Sheet?Line:c.Paper);
+                    c.Body.Background=B(picked?"#33909090":playing?"#33757575":preview?"#33868686":Clear);
+                    c.Position.Background=B(playing?Mint:Lilac);
+                    Look(c.Cue,"",preview?"stop":"phones",preview?LilacDim:Clear,preview?Lilac:c.TypeColor);
+                    c.Name.Text=(picked?"✓  ":"")+(playing?"▶  ":preview?"◉  ":"")+p.Name;
+                    string cueLabel=preview?"Stop preview":"Private preview · "+p.Name+" · "+Monitor;
+                    Loc.Tip(c.Cue,cueLabel);Ui.Name(c.Cue,cueLabel);
+                }
+                double t=S.QuietMotion||(!playing&&!preview)?0:Math.Max(0,Math.Min(1,app.Progress(c.Pad)));
+                if(c.Percent!=t){c.Percent=t;c.Position.Width=Math.Max(0,(c.Root.Width-3)*t);}
+            }
+        }
+        void PadMenu(Card c,FrameworkElement button,bool pointer)
+        {
+            Pad p=c.Pad;
+            var actions=new List<Tuple<string,Action>>{
+                Item("Edit pad   ·   F2",()=>OpenPad(p)), Item("Preview on "+Monitor,()=>Preview(p)),
+                Item("Listen as caller",()=>OpenCaller(p)),Item("Find similar or transcribe",()=>OpenDiscover(p)),Item("VST3 effects",()=>OpenVst(p)),
+                Item("Stop this sound",()=>app.StopPad(p)), Item(p.Favorite?"Remove star":"Star for compact view",()=>Star(p)),
+                Item("Assign MIDI or gamepad",()=>OpenControls(p)),Item("Duplicate",()=>app.Duplicate(p)),Item("Move earlier",()=>app.Move(p,-1)),Item("Move later",()=>app.Move(p,1)),
+                Item("Export clip…",()=>ExportClip(p)), Item("Relink file…",()=>Relink(p)),null,Item("Remove pad…",()=>Remove(p))
+            };
+            Pop(button,actions,pointer);
+        }
+        void Star(Pad p){var x=p.Clone();x.Favorite=!x.Favorite;app.Save(x);}
+        void Remove(Pad p){if(Confirm("Remove “"+p.Name+"” from this board?")){ClosePanel();app.Delete(p);}}
+        static bool HoldMode(Pad p){return p.Mode=="Hold"||p.Mode=="Hold loop";}
+        bool CanSend()
+        {
+            if(Live.Armed&&!Live.Muted)return true;
+            Message(Live.Muted?"Output muted. Unmute and enable "+Send+" to perform.":Live.Attached?"Enable "+Send+" first. Nothing has been queued.":"Open Audio setup to connect first. Nothing has been queued.");
+            return false;
+        }
+        void Preview(Pad p)
+        {
+            if(app.IsPreview(p))app.StopPreview();
+            else if(p.Missing)Relink(p);
+            else app.Play(p,true);
+        }
+        void FocusIndex(int i)
+        {
+            if(hits.Count==0)return;
+            i=Math.Max(0,Math.Min(hits.Count-1,i));selected=i;
+            var start=i/columns*cellHeight;
+            if(start<viewport.VerticalOffset)viewport.ScrollToVerticalOffset(start);
+            else if(start+cellHeight>viewport.VerticalOffset+viewport.ViewportHeight)viewport.ScrollToVerticalOffset(start+cellHeight-viewport.ViewportHeight);
+            Dispatcher.BeginInvoke(DispatcherPriority.Loaded,(Action)(()=>{
+                Card c;if(cells.TryGetValue(i,out c))c.Body.Focus();
+            }));
+        }
+        void KeyPressed(object sender,KeyEventArgs e)
+        {
+            if(e.Handled||keyGrab)return;
+            if(e.Key==Key.Escape)
+            {
+                if(openPanel!=null)ClosePanel();else if(selecting)SelectionMode(false);else if(Live.Preview)app.StopPreview();else if(find.Text.Length>0)find.Clear();
+                e.Handled=true;return;
+            }
+            if(e.Key==Key.F1&&Keyboard.Modifiers==ModifierKeys.None){OpenGuide();e.Handled=true;return;}
+            if(Keyboard.Modifiers==ModifierKeys.Control&&e.Key==Key.K)
+            {
+                if(compact)ToggleCompact();find.Focus();find.SelectAll();e.Handled=true;return;
+            }
+            if(Keyboard.Modifiers==ModifierKeys.Control&&e.Key==Key.M)
+            {if(!e.IsRepeat)ToggleCompact();e.Handled=true;return;}
+            if(find.IsKeyboardFocusWithin&&(e.Key==Key.Down||e.Key==Key.Enter))
+            {
+                filtering.Stop();RefreshBoard(true);FocusIndex(0);e.Handled=true;return;
+            }
+            if(Keyboard.FocusedElement is TextBoxBase||Keyboard.FocusedElement is Slider)return;
+            if(Keyboard.Modifiers==ModifierKeys.Control)
+            {
+                if(e.Key==Key.A&&!compact){MarkAll();e.Handled=true;return;}
+                if(e.Key==Key.V){PasteFiles();e.Handled=true;return;}
+                if(e.Key==Key.Z){app.Undo();e.Handled=true;return;}
+                if(e.Key==Key.O){ImportFiles();e.Handled=true;return;}
+            }
+            if(!viewport.IsKeyboardFocusWithin)return;
+            Card c;
+            if(!cells.TryGetValue(selected,out c)||c.Pad==null||!c.Body.IsKeyboardFocusWithin)return;
+            int delta=0;
+            switch(e.Key)
+            {
+                case Key.Left:delta=-1;break;
+                case Key.Right:delta=1;break;
+                case Key.Down:delta=columns;break;
+                case Key.Up:delta=-columns;break;
+                case Key.Space:if(!e.IsRepeat)Preview(c.Pad);break;
+                case Key.Enter:
+                    if(selecting){if(!e.IsRepeat)Mark(selected,Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));break;}
+                    if(!e.IsRepeat&&CanSend()){app.Play(c.Pad);if(HoldMode(c.Pad))held[e.Key]=c.Pad;}
+                    break;
+                case Key.Delete:if(!e.IsRepeat)Remove(c.Pad);break;
+                case Key.F2:if(!e.IsRepeat)OpenPad(c.Pad);break;
+                case Key.Apps:PadMenu(c,c.Body,false);break;
+                default:return;
+            }
+            if(delta!=0)FocusIndex(selected+delta);
+            e.Handled=true;
+        }
+        void KeyReleased(object sender,KeyEventArgs e)
+        {
+            Pad pad;if(held.TryGetValue(e.Key,out pad)){app.Release(pad);held.Remove(e.Key);e.Handled=true;}
+        }
+        void ReleaseHeld(){foreach(var p in held.Values.ToArray())app.Release(p);held.Clear();}
+    }
+}

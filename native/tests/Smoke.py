@@ -1,0 +1,154 @@
+"""Exercise the actual isolated pipe server with synthetic audio only. No driver is opened."""
+import argparse, array, os, pathlib, subprocess, sys, tempfile, time, uuid, wave
+
+def check(condition, description):
+    if not condition:
+        raise AssertionError(description)
+
+class Pipe:
+    def __init__(self,path,process):
+        end=time.perf_counter()+6
+        while process.poll() is None:
+            try:
+                self.conn=open(path,'r+b',buffering=0)
+                return
+            except OSError:
+                if time.perf_counter()>end: raise
+                time.sleep(.025)
+        raise RuntimeError(f"Exited before connect: {process.returncode} {process.stderr.read()}")
+    def send(self,*args,ok=True):
+        self.conn.write(('\t'.join(map(str,args))+'\n').encode())
+        data=self.conn.readline().decode().rstrip('\r\n').split('\t')
+        check(data[0]==('OK' if ok else 'ERR'),f"{args}: unexpected {data}")
+        return data
+    def status(self,after=.065):
+        if after: time.sleep(after)
+        return self.send('STATUS')
+
+def run(exe,sid,root):
+    tag=uuid.uuid4().hex
+    name=fr'\\.\pipe\RelayB1-{sid}-test-{tag}'
+    cmd=[str(exe),'--fake-test',tag]
+    env={**os.environ,'RELAY_DATA':str(root)}
+    process=subprocess.Popen(cmd,creationflags=subprocess.CREATE_NO_WINDOW,env=env,stderr=subprocess.PIPE)
+    try:
+        control=Pipe(name,process)
+        library=Pipe(name,process)
+        send=control.send
+        other=subprocess.run(cmd,creationflags=subprocess.CREATE_NO_WINDOW,env=env,timeout=5)
+        check(other.returncode==3,'duplicate host was not refused')
+        check(control.status()[1]=='offline','automatic attach')
+        send('INSPECT')
+        check(control.status()[1]=='ready','inspection')
+        send('BACKEND','WASAPI',ok=False)
+        send('ATTACH')
+        s=control.status()
+        check(s[1]=='attached' and s[3:7]==['48000','512','0','0'] and float(s[7])>.001 and float(s[8])<.001,s)
+        print('PASS two clients, single instance, inspect, fake attached, dry start, L/R source')
+        bad=root/'bad.f32'
+        bad.write_bytes(b'123')
+        library.send('LOAD',1,bad,ok=False)
+        source=root/'test pad ä.f32'
+        with source.open('wb') as out:
+            array.array('f',[.28,-.35]*48000).tofile(out)
+        library.send('LOAD',1,source)
+        check(send('CACHED',1)[1]=='1','missing loaded pad')
+        def play(token,private=0,ok=True):
+            send('PLAY',1,token,private,1,1,0,500,24000,3,6,0,2,ok=ok)
+        play(10,ok=False);play(11,1)
+        s=control.status()
+        check(s[11]=='0' and s[13]=='1' and float(s[10])>.07 and float(s[9])<=.11,s)
+        send('ARM',1)
+        s=control.status()
+        check(s[5]=='1' and s[11]=='0' and s[13]=='1' and s[16]=='11',s)
+        send('RELEASE',11)
+        check(control.status()[13]=='0','preview release')
+        send('VOICE',1,1,0,.5,.5,ok=False)
+        send('OPTIONS',1,1,0,1,.25,0,0)
+        send('VOICE',1,1,0,.5,.5)
+        play(12);play(13)
+        s=control.status()
+        check(s[11:14]==['2','1','0'] and set(s[16].split(','))=={'12','13'} and float(s[9])>.4,s)
+        send('PAUSE',1);s=control.status();check(float(s[10])==0,s)
+        send('PAUSE',1);send('STOPID',1)
+        s=control.status()
+        check(s[11]=='0' and s[12]=='1',s)
+        print('PASS PCM validation, Unicode, A1 preview across arm, channel confirmation, voice, overlap, pause, Stop ID')
+        send('REPLAY',5)
+        time.sleep(.18)
+        wavepath=root/'history.wav'
+        send('SAVE',5,wavepath)
+        with wave.open(str(wavepath),'r') as stream:
+            check(stream.getnframes()>512 and stream.getframerate()==48000 and stream.getnchannels()==2,'invalid replay')
+            check(any(stream.readframes(1024)),'silent replay')
+        send('SAVE',5,wavepath,ok=False)
+        send('CAPTURE','BEGIN')
+        time.sleep(.1)
+        send('CAPTURE','END',root/'voice.wav')
+        send('SAVE',5,root/'no.wav',ok=False)
+        play(14);send('MUTE',1)
+        s=control.status()
+        check(s[5:7]==['0','1'] and float(s[9])==0 and s[11:14]==['0','0','0'],s)
+        play(15,1);s=control.status()
+        check(float(s[9])==0 and s[13]=='1',s)
+        send('MUTE',0);s=control.status()
+        check(s[5]=='0' and s[11:14]==['0','0','0'],s)
+        print('PASS replay, recording, overwrite refusal, hard mute, isolated preview and disarmed recovery')
+        send('ARM',1)
+        send('VOICE',24,1,0,.5,.5,1,ok=False)
+        s=control.status()
+        check(float(s[9])==0 and s[24]=='1',s)
+        send('VOICE',0,1,0,.5,.5)
+        s=control.status()
+        check(float(s[9])>.001 and s[24]=='0',s)
+        send('VOICE',21,1,0,.5,.5,1)
+        s=control.status(.25)
+        check(s[12]=='21' and s[17] in ['1','2'],s)
+        print('PASS missing profile keeps speech silent, Clean restores, neural worker request. Status',s[17])
+        send('VOICE',0,1,0,.5,.5)
+        longclip=root/'long.f32'
+        start=350*48000
+        with longclip.open('wb') as out:
+            out.seek(start*8)
+            array.array('f',[.28,-.35]*48000).tofile(out)
+        library.send('LOAD',2,longclip,start)
+        drops=int(control.status()[19])
+        for token in range(120,136):
+            send('PLAY',2,token,0,1,.04,0,start,start+30000,0,0,0,16)
+        s=control.status(.92)
+        check(s[11]=='16' and int(s[19])==drops and int(s[25])==16 and float(s[9])>.1,s)
+        send('STOP')
+        s=control.status(.15)
+        check(int(s[25])==0 and s[11]=='0',s)
+        send('PLAY',2,333,1,1,1,0,start+24000,start+24007,0,0,0,1)
+        s=control.status(.35)
+        check(s[13]=='1' and float(s[10])>.07 and int(s[19])==drops,s)
+        send('STOP')
+        library.send('UNLOAD',2)
+        print('PASS 351 s source, 16 simultaneous page streams, trim, loop, 7-frame cold seek, no stream drops')
+        play(16)
+        library.send('UNLOAD',1)
+        check(send('CACHED',1)[1]=='0','unload')
+        check(control.status()[11]=='1','active clip evicted')
+        send('STOP')
+        send('LOCK')
+        send('ARM',1,ok=False)
+        send('UNLOCK')
+        check(control.status()[5]=='0','unexpected rearm')
+        for _ in range(3):
+            send('DETACH');check(control.status()[1]=='offline','detach')
+            send('ATTACH');check(control.status()[5]=='0','unexpected rearm on attach')
+        send('QUIT')
+        check(process.wait(timeout=6)==0,'engine shutdown')
+        print('PASS deferred eviction, lock, reconnect and clean shutdown')
+    finally:
+        if process.poll() is None:
+            process.terminate();process.wait(timeout=6)
+
+if __name__=='__main__':
+    parser=argparse.ArgumentParser()
+    parser.add_argument('sid')
+    parser.add_argument('--exe',type=pathlib.Path,default=pathlib.Path(__file__).resolve().parents[1]/'out'/'Release'/'RelayEngine.exe')
+    args=parser.parse_args()
+    with tempfile.TemporaryDirectory(prefix='relay-test-') as tmp:
+        run(args.exe.resolve(),args.sid,pathlib.Path(tmp))

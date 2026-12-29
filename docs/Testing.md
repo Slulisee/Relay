@@ -1,0 +1,64 @@
+# Build, tests and remaining work
+
+Relay 0.1.0 is a **Windows x64 preview**. It has separate simulated-host and hardware tests. No test in the default build opens a real audio callback or arms a real microphone.
+
+## Build from a checkout
+
+Install Visual Studio 2022 Build Tools with **Desktop development with C++**, the Windows SDK, MSBuild and Roslyn. Use Windows PowerShell or PowerShell 7, .NET Framework 4.8 and Python 3 for the test scripts. Open a shell in the project root.
+
+```powershell
+.\tools\Build.ps1 -Harness
+.\tools\Test.ps1 -SkipBuild
+.\build\Relay\Relay.exe --simulate
+```
+
+The last command opens a separate simulation library and synthetic host. Exit the simulator before replacing files. The app without the flag starts disarmed. See [the engine guide](Engine.md) for the IPC protocol and benchmarks. The normally installed folder is `%LOCALAPPDATA%\Programs\Relay`. The private library is under `%LOCALAPPDATA%\Relay`.
+
+```powershell
+.\tools\Test.ps1 -SkipBuild -Extensions
+.\native\dsp\test.ps1 -DirectX
+.\tools\Pack-StreamDeck.ps1 -InstallTools
+.\tools\Package.ps1 -SkipBuild
+```
+
+The extensions suite requires Node.js 22+ and free loopback port 47632. The VST3 build and packaging retrieve pinned interface headers on first use and check a fixed SHA-256 digest. The Stream Deck packaging command installs a pinned Elgato CLI under build. For the optional Windows ML comparison see [voice test requirements](Voices.md). FFmpeg with libopus and a Windows desktop speech recognizer enable the optional codec and dictation checks.
+
+Packaging creates `dist\RelaySetup.exe`, a portable ZIP and SHA256SUMS.txt. The Stream Deck plugin is separate and included in the hashes if built first. Build the installer from a clean checkout. The installer refuses a staging payload whose file list disagrees with its allowlist.
+
+## Preview evidence
+
+| Check | Observed on the development system | Boundary |
+|---|---|---|
+| Native [mixer](../native/tests/MixerTests.cpp) | 24 rate/block combinations, 64 planes, preview across arm, mute under queue load, clipping guard and route invalidation | Synthetic host |
+| 48 kHz, 512 frames, Dispatch, 16 ready stereo loops, duck and monitor | A release build ran 15,747 synthetic blocks, median 49.1 µs, p99 197.4 µs, maximum 898.9 µs, zero measured deadline misses | One short run. Excludes converters, OS capture and call pipeline. |
+| [Desktop](../tests/DesktopUiTests.cs) | 52 offscreen views and 2,092 checks, including four language choices, narrow windows, pad label bounds, 50,000 rows and simulated controller events | No accessibility certification, physical MIDI or gamepad validation |
+| [Controller](../tests/Integration.cs) and [scene worker](../tests/SceneTests.cs) | Real SQLite, synthetic pipes, edit and restart, long WAV export, path rejection, local TTS and scene cancellation | Private test libraries |
+| [Voice DSP](Voices.md), [caller](Caller.md), [discovery](Discover.md) | Offline pitch, profile and worker tests, Opus path, 7/7 words in one generated English phrase, assisted slicing, mid/side and phase fixtures | Generated fixtures do not establish listener preference or general recognition accuracy |
+| [VST3](Vst.md) and [remotes](Remote.md) | Generated plugin delay, crash, timeout and cleanup. Actual loopback API, simulated browser DOM and Stream Deck events. | Third-party effects, physical phone and Stream Deck still need field tests |
+| Potato | A disarmed ten-second pass-through at 48 kHz/512 recorded 941 callbacks with no reported deadline misses. Private A1 playback ran with B1 disarmed. | Active clients prevented isolated live delivery verification |
+| Windows | Separate 48 kHz/480 local-only run, selected app capture recovered the private test marker, identical output devices rejected | No independent confirmation from a second chat client |
+| Installer | Isolated install, reinstall, shortcut, uninstall and unrelated-file retention | No clean-VM certification or code signing |
+
+## Hardware test boundaries
+
+The optional [equipment harness](../tests/WindowsAudio.py) requires a closed Relay app. Its default invocation enumerates devices. Only use the live signal option in a private, isolated session with receiving applications closed. It sends a one-second test marker to B1 if the client checks pass. Never run this in continuous integration.
+
+Compile the client meter in a Visual Studio x64 developer PowerShell at the repository root.
+
+```powershell
+New-Item -ItemType Directory -Force build\Test
+cl /std:c++20 /utf-8 /EHsc /O2 /MT /W4 /DNOMINMAX tests\EndpointMeter.cpp /Fobuild\Test\meter.obj /Febuild\Test\EndpointMeter.exe
+.\build\Test\EndpointMeter.exe 'Voicemeeter Out B1' clients
+```
+
+If the result is nonzero, leave B1 alone. Counts are snapshots. A call app can reconnect. The following command lists devices only.
+
+```powershell
+python .\tests\WindowsAudio.py ([Security.Principal.WindowsIdentity]::GetCurrent().User.Value) --list
+```
+
+## What still needs field evidence
+
+The most important checks are real B1 delivery, mute recovery with an independent receiver, a matched speech comparison, a long gaming soak, driver changes, physical controllers, screen readers and first-time user trials. The device period shown in the UI is **not** end-to-end delay. No claim is made that Relay has beaten other products.
+
+The current version uses CPU spectral timbre conversion and an offline VST3 helper. It lacks a bundled virtual mic driver, real-time third-party plugin graph, CUDA model hosting, learned source separation and automatic folder synchronization. The [handbook](Handbook.md) describes the available routes and controls.

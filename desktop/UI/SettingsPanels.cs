@@ -1,0 +1,273 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using static Relay.Ui;
+
+namespace Relay
+{
+    public sealed partial class MainWindow
+    {
+        public bool IsCapturingKey {get{return keyGrab;}}
+        void OpenRoutes()
+        {
+            var panel=PanelView("Audio setup");
+            bool windows=S.Standalone, center=S.Center;
+            string mic=S.MicDevice??"", cue=S.MonitorDevice??"", output=S.OutputDevice??"";
+            int channel=S.Channel;
+            var statusText=Note("",Mint);
+            var metrics=Note("",Muted,12);
+            Add(panel,Box(Col(statusText,Space(metrics,0,5)),Bg,12,10),0);
+            var routes=Col();
+            var choose=Col();
+            var defaults=new[]{"Voicemeeter Potato","Windows audio"};
+            Action drawDevices=null,drawChannel=null;
+            string lastList="";
+            Func<string> signature=()=>String.Join("|",app.Inputs.Select(x=>x.Key+x.Value).Concat(app.Outputs.Select(x=>x.Key+x.Value)));
+            Func<string,Dictionary<string,string>,string,string,Action<string>,StackPanel> device=(name,map,current,empty,save)=>{
+                var choices=new Dictionary<string,string>{{empty,""}};
+                foreach(var dev in map)
+                {
+                    if(String.IsNullOrEmpty(dev.Key))continue;
+                    string label=dev.Value;int i=1;
+                    while(choices.ContainsKey(label))label=dev.Value+" ("+(++i).ToString()+")";
+                    choices.Add(label,dev.Key);
+                }
+                string title=choices.Where(x=>x.Value==current).Select(x=>x.Key).FirstOrDefault()??"Device missing · choose another";
+                return Labeled(name,Pick(name,choices.Keys.ToList(),title,n=>save(choices[n])));
+            };
+            drawDevices=()=>{
+                lastList=signature();
+                routes.Children.Clear();
+                if(windows)
+                {
+                    Add(routes,Note("No Voicemeeter required. B1 means the broadcast output. A1 means your local monitor."),0);
+                    Add(routes,device("Microphone",app.Inputs,mic,"Default microphone",id=>mic=id),6);
+                    Add(routes,device("Monitor · A1",app.Outputs,cue,"Default playback device",id=>cue=id),4);
+                    Add(routes,device("Broadcast output · B1",app.Outputs,output,"No output · local only",id=>output=id),4);
+                    Add(routes,Btn("Refresh devices",()=>{app.RefreshDevices();drawDevices();},"undo"));
+                    Add(routes,Note("For chat, choose a virtual cable playback endpoint such as CABLE Input. In your chat app select its recording partner, such as CABLE Output. A speaker output plays aloud. Avoid sending the mic back to itself.",Muted));
+                }
+                else
+                {
+                    Add(routes,Note("Route the mic on strip 1 to B1 alone. Set A1 to your headphones. Choose Voicemeeter Out B1 in your game or chat app."),0);
+                    Add(routes,Note("Relay uses the pre-master output insert. It keeps existing mixer assignments. Route changes can take a polling interval to detect."));
+                }
+            };
+            Add(panel,Labeled("Audio system",Pick("Audio system",defaults.ToList(),defaults[windows?1:0],x=>{windows=x==defaults[1];drawDevices();})),6);
+            Add(panel,routes);drawDevices();
+            Section(panel,"Microphone channel");
+            drawChannel=()=>{
+                choose.Children.Clear();
+                choose.Children.Add(Pick("Voice input",Channels.ToList(),Channels[Math.Max(0,Math.Min(3,channel))],x=>channel=Array.IndexOf(Channels,x)));
+            };
+            drawChannel();Add(panel,choose);
+            Add(panel,Switch("Center mic in Clean",center,v=>center=v));
+            var l=new LevelMeter("Left channel");
+            var r=new LevelMeter("Right channel");
+            var levels=Columns(18,-1,22,18,-1);Put(levels,T("L",12,Muted));Put(levels,l,1);Put(levels,T("R",12,Muted),3);Put(levels,r,4);
+            Add(panel,levels,14);
+            var calText=Note("Connect first. Stay quiet for two seconds, then speak for four. Calibration uses meter levels only.");
+            var cal=Btn("Check microphone",null,"mic");
+            var clock=new Stopwatch();double leftFloor=0,rightFloor=0;
+            int samples=0,leftFrames=0,rightFrames=0,quietFrames=0;
+            cal.Click+=(o,e)=>{
+                if(!Live.Attached){Message("Connect to your audio system first.");return;}
+                if(windows!=S.Standalone||windows&&(mic!=S.MicDevice||cue!=S.MonitorDevice||output!=S.OutputDevice))
+                {Message("Connect the new devices before checking the channel.");return;}
+                samples=leftFrames=rightFrames=quietFrames=0;leftFloor=rightFloor=0;
+                clock.Restart();cal.IsEnabled=false;calText.Text="Stay quiet for 2 seconds…";
+            };
+            Add(panel,calText);Add(panel,cal);
+            Section(panel,"What the mute covers");
+            Add(panel,Note("App mute works only while the host is attached. For privacy, use your hardware mic mute or Potato's master mute. Recording the monitor or desktop can capture local previews.",Gold));
+            var apply=Btn("Connect",()=>{
+                if(windows&&output!=""&&output==cue){Message("Choose different devices for monitor and broadcast to avoid double playback.");return;}
+                if(windows&&((output!=""&&!app.Outputs.ContainsKey(output))||(cue!=""&&!app.Outputs.ContainsKey(cue))||(mic!=""&&!app.Inputs.ContainsKey(mic))))
+                { Message("A selected device is unavailable. Refresh the list and choose a device.");return; }
+                bool changedRoute=windows!=S.Standalone||windows&&(mic!=S.MicDevice||cue!=S.MonitorDevice||output!=S.OutputDevice);
+                if(Live.Muted&&changedRoute&&!Confirm("Reconnecting can expose the original mic. Mute the physical mic or the mixer's master output before continuing."))return;
+                if(Live.Armed)app.Arm(false);
+                S.Standalone=windows;S.MicDevice=mic;S.MonitorDevice=cue;S.OutputDevice=output;S.Channel=channel;S.Center=center;
+                if(changedRoute||!Live.Attached)app.Connect();else app.ApplySettings();
+                UpdateStatus(true);
+            },"link",Mint,MintInk);
+            var detach=Btn("Disconnect",()=>{
+                if(Live.Muted&&!Confirm("Disconnecting can restore the original mic. Check hardware or mixer mute first."))return;
+                app.Disconnect();
+            });
+            Footer(Pair(detach,apply));
+            bool attachedBefore=!Live.Attached;
+            string statusBefore="";
+            panelTick=()=>{
+                if(lastList!=signature())drawDevices();
+                var st=Live;
+                string msg=(st.Simulated?"SIMULATION  ·  ":"")+(st.Note??st.Phase);
+                if(msg!=statusBefore){statusBefore=msg;statusText.Text=msg;}
+                if(attachedBefore!=st.Attached)
+                {
+                    attachedBefore=st.Attached;detach.IsEnabled=st.Attached;
+                    Look(apply,st.Attached?"Apply route":"Connect","link",Mint,MintInk);
+                }
+                string info=st.Attached?st.Rate.ToString("N0",Inv)+" Hz   ·   "+st.Frames+" frames   ·   "+st.CallbackUs.ToString("0.#",Inv)+" µs   ·   "+st.Misses+" misses":"Audio engine  ·  "+st.Phase;
+                if(metrics.Text!=info)metrics.Text=info;
+                l.Sample(st.Left);r.Sample(st.Right);
+                if(!clock.IsRunning)return;
+                if(!st.Attached){clock.Reset();cal.IsEnabled=true;calText.Text="Disconnected. Reconnect and start again.";return;}
+                double t=clock.Elapsed.TotalSeconds;
+                if(t<2)
+                {
+                    leftFloor+=st.Left*st.Left;rightFloor+=st.Right*st.Right;quietFrames++;
+                    calText.Text="Stay quiet   ·   "+(2-t).ToString("0.0",Inv)+" s";
+                }
+                else if(t<6)
+                {
+                    calText.Text="Speak normally   ·   "+(6-t).ToString("0.0",Inv)+" s";
+                    double lf=Math.Max(.0005,Math.Sqrt(leftFloor/Math.Max(1,quietFrames)));
+                    double rf=Math.Max(.0005,Math.Sqrt(rightFloor/Math.Max(1,quietFrames)));
+                    if(st.Left>=lf*4||st.Right>=rf*4)
+                    {
+                        samples++;
+                        if(st.Left>=lf*4&&st.Left>=st.Right*4)leftFrames++;
+                        if(st.Right>=rf*4&&st.Right>=st.Left*4)rightFrames++;
+                    }
+                }
+                else
+                {
+                    clock.Stop();cal.IsEnabled=true;
+                    int recommendation=quietFrames<4||samples<4?0:leftFrames>samples*.6?1:rightFrames>samples*.6?2:0;
+                    calText.Text=recommendation==0?"No single dominant input. Check your levels and pick a channel manually. Only combine matched sources.":"Suggested channel · "+Channels[recommendation]+". Choose it above and apply the route to confirm.";
+                }
+            };
+            panelTick();
+            panelCleanup=()=>clock.Stop();
+            if(windows&&app.Outputs.Count==0)app.RefreshDevices();
+        }
+        void OpenSettings()
+        {
+            var panel=PanelView("Mixer & preferences");
+            Add(panel,Btn("Appearance & language",OpenAppearance,"edit",Ink,Bg),0);
+            Add(panel,Btn("Remote control",OpenRemote,"link"));
+            Add(panel,Pair(Btn("Audio setup",OpenRoutes,"link"),Btn("Hotkeys",OpenHotkeys,"tune")));
+            Add(panel,Pair(Btn("MIDI & gamepad",()=>OpenControls()),Btn("Scenes",OpenScenes,"board")));
+            Section(panel,"Sound levels");
+            var update=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromMilliseconds(85)};
+            Action change=()=>{update.Stop();update.Start();};
+            update.Tick+=(s,e)=>{update.Stop();app.ApplySettings();};
+            panelCleanup=()=>{if(update.IsEnabled){update.Stop();app.ApplySettings();}};
+            Add(panel,Tune("Live pads · "+Send,-48,12,S.LiveDb,.5,Db,x=>{S.LiveDb=x;change();}));
+            Add(panel,Tune("Local headphones · "+Monitor,-60,6,S.LocalDb,.5,Db,x=>{S.LocalDb=x;change();},Lilac));
+            Add(panel,Tune("Duck sounds under speech",0,24,S.DuckDb,.5,Db,x=>{S.DuckDb=x;change();}));
+            Add(panel,Note("Ducking lowers live pads while you speak. Set it to 0 dB to keep pad levels constant."));
+            Section(panel,"Window");
+            Add(panel,Switch("Always on top",S.Topmost,v=>{S.Topmost=v;Topmost=v;app.ApplySettings();UpdateStatus(true);}));
+            Add(panel,Switch("Minimize to tray",S.MinimizeToTray,v=>{S.MinimizeToTray=v;app.ApplySettings();}));
+            Add(panel,Btn("Compact board",ToggleCompact,"compact"));
+            Section(panel,"Library");
+            Add(panel,Pair(Btn("Import pack",ImportPack),Btn("Export pack",ExportPack)));
+            Add(panel,Pair(Btn("Text to speech",OpenSpeech),Btn("Create effect",OpenEffects)));
+            Add(panel,Pair(Btn("Capture",OpenCapture),Btn("Activity",OpenActivity)));
+            Add(panel,Note("Ctrl+K searches all boards. Space previews a focused pad. Enter sends it when active. F2 edits it. Ctrl+V imports files, Ctrl+Z undoes a library change and Ctrl+M toggles compact view."));
+        }
+        void OpenStudio()
+        {
+            var panel=PanelView("Voice studio");
+            var all=new List<Button>();
+            var current=Note("",Mint);
+            Add(panel,current,0);
+            var bank=new UniformGrid{Columns=3};var neural=new UniformGrid{Columns=3};
+            for(int i=0;i<Controller.Voices.Length;i++)
+            {
+                int id=i;
+                var b=Btn(VoiceName(i),()=>ActivateVoice(id));b.Padding=new Thickness(3,0,3,0);
+                b.FontSize=13;b.MinWidth=42;b.Margin=new Thickness(2);
+                all.Add(b);(i<21?bank:neural).Children.Add(b);
+            }
+            var update=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromMilliseconds(55)};
+            Action change=()=>{update.Stop();update.Start();};
+            update.Tick+=(s,e)=>{update.Stop();app.ApplySettings();};
+            panelCleanup=()=>{if(update.IsEnabled){update.Stop();app.ApplySettings();}};
+            Add(panel,Pair(Tune("Amount",0,1,S.Amount,.01,Pct,x=>{S.Amount=x;change();}),Tune("Pitch",-12,12,S.Pitch,.5,Semitones,x=>{S.Pitch=x;change();})),14);
+            Add(panel,Pair(Tune("Tone",0,1,S.Tone,.01,Pct,x=>{S.Tone=x;change();}),Tune("Room",0,1,S.Room,.01,Pct,x=>{S.Room=x;change();})));
+            Add(panel,Pair(Btn("Reset controls",()=>{S.Amount=1;S.Pitch=0;S.Room=S.Tone=.5;app.ApplySettings();OpenStudio();}),Btn("Save preset",()=>Prompt("Save voice","Preset name","",n=>{app.SavePreset(n);OpenStudio();}),"plus")));
+            if(S.Presets.Count>0)
+            {
+                Section(panel,"My presets");
+                foreach(var n in S.Presets.Keys.OrderBy(x=>x))
+                {
+                    string preset=n;
+                    Add(panel,Split(Btn(preset,()=>{if(CanSend()){app.LoadPreset(preset);OpenStudio();}}),Space(Btn("",()=>{if(Confirm("Remove "+preset+"?")){app.DeletePreset(preset);OpenStudio();}},"close",Tile,Muted,"Delete "+preset),6)),6);
+                }
+            }
+            Section(panel,"Live effects");Add(panel,bank);
+            Section(panel,"Neural color");
+            var worker=Note("",Lilac);Add(panel,worker,6);Add(panel,neural);
+            Add(panel,Btn("Train or import My timbre",OpenTraining,"wave"));
+            Add(panel,Switch("Voice lock",S.VoiceLock,v=>{S.VoiceLock=v;app.ApplySettings();}));
+            Add(panel,Note("Voice lock silences missed neural audio. Turn it off for a radio effect during worker stalls. Disconnecting Relay can restore the original microphone."));
+            int voice=-1,lastWorker=-1;bool wasReady=false;
+            panelTick=()=>{
+                if(voice!=Live.Voice||wasReady!=Live.Armed)
+                {
+                    voice=Live.Voice;wasReady=Live.Armed;
+                    current.Text=Live.Armed?"Live voice · "+VoiceName(voice):"Select a mic channel and enable "+Send+" to perform.";
+                    for(int i=0;i<all.Count;i++){all[i].Background=B(i==voice?MintDim:Tile);all[i].Foreground=B(i==voice?Mint:Ink);}
+                }
+                if(lastWorker!=Live.Neural){lastWorker=Live.Neural;worker.Foreground=B(Live.Neural==2?Gold:Lilac);worker.Text=(Live.Neural==1?"Active":Live.Neural==2?"Worker paused, reselect to retry":"Offline")+"  ·  Local timbre effects. Synthetic test delay 35–69 ms, depending on buffer size.";}
+            };
+            panelTick();
+        }
+        void OpenCapture()
+        {
+            var panel=PanelView("Capture & replay");
+            Add(panel,Note("Record a mic clip, then save it to a pad or discard it. New clips never play automatically."),0);
+            var elapsed=T("Ready",24,Ink,true); Add(panel,elapsed);
+            var capture=Btn("Start recording",app.Capture,"record",RedDim,Red);
+            var cancel=Btn("Discard",app.CaptureCancel);
+            Add(panel,Pair(capture,cancel));
+            Section(panel,"Instant replay");
+            Add(panel,Note("Keep only the selected number of seconds of microphone history in memory. Choose Off to disable the replay buffer."));
+            var modes=new[]{0,5,15,30};
+            var buttons=new UniformGrid{Columns=4};
+            var choices=new List<Button>();
+            Action repaint=()=>{for(int j=0;j<modes.Length;j++){choices[j].Background=B(modes[j]==S.Replay?MintDim:Tile);choices[j].Foreground=B(modes[j]==S.Replay?Mint:Ink);}};
+            foreach(int seconds in modes)
+            {
+                int n=seconds;
+                var b=Btn(n==0?"Off":n+" s",()=>{S.Replay=n;app.ApplySettings();repaint();});
+                choices.Add(b);buttons.Children.Add(Space(b,2,0,2));
+            }
+            Add(panel,buttons);repaint();
+            var save=Btn("Save recent audio",()=>{if(S.Replay>0)app.SaveReplay(S.Replay);},"plus");
+            Add(panel,save);
+            Section(panel,"Make a sound");
+            Add(panel,Pair(Btn("Text to speech",OpenSpeech),Btn("Create effect",OpenEffects)));
+            bool rec=!Live.Recording;
+            panelTick=()=>{
+                if(rec!=Live.Recording)
+                {
+                    rec=Live.Recording;
+                    Look(capture,rec?"Finish & save":"Record mic",rec?"stop":"record",RedDim,Red);
+                }
+                cancel.IsEnabled=rec;
+                save.IsEnabled=S.Replay>0&&Live.Attached;
+                elapsed.Text=rec?"●  "+Time(app.CaptureSeconds):Live.Attached?"Ready":"Offline";
+                capture.IsEnabled=(Live.Attached||rec)&&!Live.Loopback;
+            };
+            LoopbackControls(panel);panelTick();
+        }
+        void OpenEffects()
+        {
+            var panel=PanelView("Create effect");
+            Add(panel,Note("Choose a generated sound to add a new pad. Use the private preview before sending."),0);
+            var bank=new UniformGrid{Columns=2};
+            foreach(var value in Controller.Effects){string effect=value;bank.Children.Add(Space(Btn(effect,()=>app.Generate(effect),"plus"),3,3,3,3));}
+            Add(panel,bank);
+        }
+    }
+}

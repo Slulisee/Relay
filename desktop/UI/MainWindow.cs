@@ -1,0 +1,341 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+using static Relay.Ui;
+
+namespace Relay
+{
+    public sealed partial class MainWindow : Window
+    {
+        readonly Controller app;
+        Settings S { get {return app.Settings;} }
+        State Live { get {return app.State;} }
+        bool HeadphonesOnly {get{return S.Standalone&&String.IsNullOrEmpty(S.OutputDevice);}}
+        string Send {get{return HeadphonesOnly?"local playback":S.Standalone?"output":"B1";}}
+        string Monitor {get{return S.Standalone?"monitor":"A1";}}
+        readonly DockPanel chrome=new DockPanel();
+        readonly Grid body=Columns(-1,0);
+        readonly TextBlock notice=T("",13,Muted), status=T("",13,Muted), detail=T("",12,Soft);
+        readonly LevelMeter left=new LevelMeter("Left mic"), right=new LevelMeter("Right mic"), sendMeter=new LevelMeter("Broadcast"), cueMeter=new LevelMeter("Headphones",Lilac);
+        readonly List<Button> favorites=new List<Button>();
+        readonly List<string> messages=new List<string>();
+        readonly DispatcherTimer dismiss=new DispatcherTimer{Interval=TimeSpan.FromSeconds(6)};
+        readonly DispatcherTimer filtering=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(85)};
+        readonly DispatcherTimer refresh=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(55)};
+        Button arm,mute,setup,settingsBtn,miniBtn,stop,record,voiceBtn,listen,more,monitor,boardBtn,hotkeys,pin;
+        Button add,star,speech,shuffle,undo,noticeBtn;
+        TextBlock soundCount,levelName;
+        Border voiceArea,tools,transport,routeBar,header;
+        StackPanel mark,meters;
+        TextBlock product;
+        UniformGrid meterGrid;
+        TextBox find;
+        TextBlock placeholder;
+        Button clear;
+        bool compact=false, dirtyBoard, wasArmed, wasMuted, wasAttached, wasRecording, wasBusy, wasStandalone, wasMonitor, wasListen, wasSimulation;
+        int previousVoice=-1;
+        string previousBoard="",previousNote="";
+        int previousRate=-1,previousFrames=-1;
+        string previousStatus="";
+        Rect beforeCompact;
+        bool previousMax;
+        public MainWindow(Controller controller)
+        {
+            app=controller??throw new ArgumentNullException("controller");
+            Loc.Init(this,S.Language);
+            Title=Loc.Text("Relay  ·  Soundboard & voice changer");
+            ApplyTheme(S,this);Chrome(this);
+            Width=Math.Min(1168,SystemParameters.WorkArea.Width);Height=Math.Min(816,SystemParameters.WorkArea.Height);
+            MinWidth=612;MinHeight=482;WindowStartupLocation=WindowStartupLocation.CenterScreen;Topmost=S.Topmost;AllowDrop=true;
+            chrome.Background=B(Bg);
+            Ui.Scrollbars(chrome);
+            Content=chrome;
+            BuildRail();BuildHeader();BuildVoices();BuildTransport();BuildBoard();
+            StartControlSupport();
+            app.Notify+=Message;app.Changed+=Changed;app.Meters+=Tick;
+            dismiss.Tick+=(s,e)=>{dismiss.Stop();NoteStatus();};
+            filtering.Tick+=(s,e)=>{filtering.Stop();RefreshBoard(true);};
+            refresh.Tick+=(s,e)=>{refresh.Stop();if(dirtyBoard){dirtyBoard=false;RefreshBoard(false);}};
+            Loaded+=(s,e)=>{Layout();UpdateStatus(true);RefreshBoard(true);};
+            SizeChanged+=(s,e)=>Layout();
+            StateChanged+=(s,e)=>{if(WindowState!=WindowState.Minimized){Layout();UpdateStatus(true);}};
+            IsVisibleChanged+=(s,e)=>{if(IsVisible)UpdateStatus(true);};
+            Deactivated+=(s,e)=>ReleaseHeld();
+            Closed+=(s,e)=>{
+                app.Notify-=Message;app.Changed-=Changed;app.Meters-=Tick;
+                ReleaseHeld();dismiss.Stop();filtering.Stop();refresh.Stop();CleanupPanel();
+            };
+            PreviewKeyDown+=KeyPressed;PreviewKeyUp+=KeyReleased;
+            PreviewDragOver+=(s,e)=>{if(e.Data.GetDataPresent(DataFormats.FileDrop)){e.Effects=DragDropEffects.Copy;e.Handled=true;}};
+            PreviewDrop+=(s,e)=>{
+                if(!e.Data.GetDataPresent(DataFormats.FileDrop))return;
+                e.Handled=true;var files=e.Data.GetData(DataFormats.FileDrop) as string[];
+                if(files!=null&&files.Length>0)app.Import(files);
+            };
+            UpdateStatus(true);
+        }
+        void BuildHeader()
+        {
+            var g=Columns(0,-1,0);
+            var logo=Logo();
+            product=Space(T("Relay",24,Ink,true),11);
+            product.FontWeight=FontWeights.Bold;
+            mark=Row(logo,product);
+            Put(g,mark);
+            setup=Btn("Audio setup",OpenRoutes,"link",Sheet,Muted,"Audio route and devices");
+            Put(g,Space(setup,0),1).HorizontalAlignment=HorizontalAlignment.Left;
+            arm=Btn("Connect",ToggleArm,"mic",Mint,MintInk);
+            mute=Btn("Mute B1",()=>app.Mute(!Live.Muted),"mute",Tile,Ink,"Mute the app's output while the engine is connected");
+            pin=Btn("",()=>{S.Topmost=!S.Topmost;Topmost=S.Topmost;app.ApplySettings();UpdateStatus(true);},"pin",Clear,Muted,"Always on top");
+            miniBtn=Btn("",ToggleCompact,"compact",Clear,Muted,"Toggle compact board  ·  Ctrl+M");
+            settingsBtn=Btn("",OpenSettings,"tune",Clear,Muted,"Mixer and preferences");
+            Put(g,Row(arm,Space(mute,8),Space(pin,10),miniBtn,settingsBtn),2);
+            header=Box(g,Bg,0,0);header.Padding=new Thickness(25,18,23,14);
+            Ui.Dock(chrome,header);
+        }
+        void BuildVoices()
+        {
+            var g=Columns(0,-1,0);
+            voiceBtn=Btn("Voice studio",OpenStudio,"wave",Clear,Muted,"Voice presets and tuning");
+            Put(g,voiceBtn);
+            var f=Row();
+            foreach(int i in new[]{0,1,7,4,10,3})
+            {
+                int id=i;
+                var b=Btn(Controller.Voices[i],()=>ActivateVoice(id),null,Tile,Ink);
+                b.Tag=i;favorites.Add(b);f.Children.Add(Space(b,6));
+            }
+            more=Btn("",OpenStudio,"more",Tile,Muted,"All voices and custom presets");f.Children.Add(Space(more,6));
+            Put(g,f,1);
+            listen=Btn("Listen",ToggleListen,"mic",Tile,Muted,"Monitor the microphone locally");
+            monitor=Btn("Monitor",ToggleMonitor,"phones",LilacDim,Lilac,"Hear live pads on your monitor");
+            Put(g,Row(listen,Space(monitor,7)),2);
+            voiceArea=Box(g,Tile,5,8);
+            Ui.Dock(chrome,Space(voiceArea,25,0,25));
+        }
+        void BuildTransport()
+        {
+            var main=Columns(-1,0,0);
+            status.FontSize=14;status.FontWeight=FontWeights.SemiBold;status.Foreground=B(Ink);
+            var transportText=Col(status,Space(detail,0,3));
+            transportText.VerticalAlignment=VerticalAlignment.Center;
+            transportText.MouseLeftButtonUp+=(a,b)=>OpenRoutes();transportText.Cursor=Cursors.Hand;
+            Put(main,transportText);
+            levelName=T("B1",11,Muted,true);
+            var inputs=Col(left,Space(right,0,3));inputs.VerticalAlignment=VerticalAlignment.Center;
+            var outputs=Col(sendMeter,Space(cueMeter,0,3));outputs.VerticalAlignment=VerticalAlignment.Center;
+            var mic=T("MIC",11,Muted,true);
+            var cueLabel=T("A1",11,Lilac,true);cueLabel.Name="CueLabel";
+            meterGrid=new UniformGrid{Columns=2,Width=312};
+            var inputGrid=Columns(36,-1); Put(inputGrid,mic);Put(inputGrid,inputs,1);
+            var outputGrid=Columns(38,-1);Put(outputGrid,Col(levelName,cueLabel)); Put(outputGrid,outputs,1);
+            meterGrid.Children.Add(Space(inputGrid,0,0,18));meterGrid.Children.Add(outputGrid);
+            meters=Row(meterGrid);Loc.Tip(meters,"Mic input L/R · Relay output above, local monitor below");
+            Put(main,Space(meters,12,0,20),1);
+            stop=Btn("Stop sounds",app.Stop,"stop",RedDim,Red,"Stop all sounds and previews. Keep the current voice.");Put(main,stop,2);
+            transport=Box(main,Sheet,0,0);transport.Padding=new Thickness(25,11,25,13);
+            Ui.Dock(chrome,transport,System.Windows.Controls.Dock.Bottom);
+            noticeBtn=Btn("",OpenActivity,null,Clear,Muted,"Activity and recent messages");
+            noticeBtn.HorizontalContentAlignment=HorizontalAlignment.Stretch;noticeBtn.Height=34;noticeBtn.Content=notice;
+            routeBar=Box(noticeBtn,Bg,0,0);routeBar.Padding=new Thickness(26,0,24,1);
+            Ui.Dock(chrome,routeBar,System.Windows.Controls.Dock.Bottom);
+        }
+        void ToggleArm()
+        {
+            if(Live.Armed){app.Arm(false);return;}
+            if(Live.Muted){Message("Unmute before enabling "+Send+".");return;}
+            if(!Live.Attached){OpenRoutes();return;}
+            app.Arm(true);
+        }
+        void ToggleMonitor(){S.Monitor=!S.Monitor;app.ApplySettings();UpdateStatus(true);}
+        void ToggleListen()
+        {
+            if(!S.Listen&&!Live.Attached){OpenRoutes();return;}
+            if(!S.Listen&&MessageBox.Show(this,Loc.Text("Use headphones and turn off direct monitoring first to avoid feedback or hearing two copies. Listen locally now?"),
+                Loc.Text("Listen to the mic"),MessageBoxButton.OKCancel,MessageBoxImage.Information,MessageBoxResult.Cancel)!=MessageBoxResult.OK)return;
+            S.Listen=!S.Listen;app.ApplySettings();UpdateStatus(true);
+        }
+        void ActivateVoice(int id)
+        {
+            if(id!=0&&S.Channel==0){OpenRoutes();Message("Choose the microphone channel before using a voice.");return;}
+            if(id!=0&&!Live.Armed){Message("Enable "+Send+" before switching voices. Nothing is queued.");return;}
+            app.Voice(id);UpdateStatus(true);
+        }
+        void Changed()
+        {
+            if(!Dispatcher.CheckAccess()){Dispatcher.BeginInvoke((Action)Changed);return;}
+            UpdateStatus(false);
+            if(S.Topmost!=Topmost&&!compact)Topmost=S.Topmost;
+            dirtyBoard=true;
+            if(!refresh.IsEnabled)refresh.Start();
+        }
+        void Message(string text)
+        {
+            if(!Dispatcher.CheckAccess()){Dispatcher.BeginInvoke(new Action<string>(Message),text);return;}
+            if(String.IsNullOrWhiteSpace(text))return;
+            messages.Insert(0,DateTime.Now.ToString("HH:mm:ss")+"   "+text);
+            if(messages.Count>80)messages.RemoveAt(80);
+            notice.Text=text.Replace("\r"," ").Replace("\n","  ");Loc.Tip(notice,text);notice.Foreground=B(Gold);
+            dismiss.Stop();dismiss.Start();
+        }
+        void NoteStatus()
+        {
+            var s=Live;
+            string msg=s.Note??"";
+            if(s.Muted)msg="App mute is active. For privacy, use your mixer master or hardware mute.";
+            else if(s.Loopback)msg="Recording selected app · Finish or discard in Capture & replay.";
+            else if(s.Recording)msg="Recording microphone · Finish or discard in Capture & replay.";
+            else if(!s.Attached&&String.IsNullOrWhiteSpace(msg))msg="Open Audio setup to connect. Editing and import are available offline.";
+            else if(s.Armed&&String.IsNullOrWhiteSpace(msg))msg="Pads send to "+Send+". Use the headphones button for a private "+Monitor+" preview.";
+            else if(!s.Armed&&String.IsNullOrWhiteSpace(msg))msg="Original mic passes through. Enable "+Send+" to perform.";
+            notice.Text=msg;Loc.Tip(notice,msg);notice.Foreground=B(s.Muted||s.Recording?Red:Muted);
+        }
+        static string VoiceName(int i){return i>=0&&i<Controller.Voices.Length?Controller.Voices[i]:"Clean";}
+        void UpdateStatus(bool force)
+        {
+            var s=Live;
+            if(force||wasArmed!=s.Armed||wasMuted!=s.Muted||wasAttached!=s.Attached||wasStandalone!=S.Standalone||wasSimulation!=s.Simulated||previousVoice!=s.Voice)
+            {
+                bool wasLive=wasArmed;
+                wasArmed=s.Armed;wasMuted=s.Muted;wasAttached=s.Attached;wasStandalone=S.Standalone;wasSimulation=s.Simulated;
+                if(wasLive&&!s.Armed)ReleaseHeld();
+                var outName=HeadphonesOnly?"Local":S.Standalone?"Send":"B1";
+                string label=s.Attached?(s.Armed?(s.Simulated?"Test active":outName+" active"):"Enable "+outName):"Connect";
+                Look(arm,label,s.Armed?"check":"mic",s.Armed?MintDim:Ink,s.Armed?Mint:Bg);
+                Loc.Tip(arm,s.Armed?"Disarm live playback and restore the original mic":"Connect and enable live sound separately");
+                arm.IsEnabled=!s.Muted;
+                Look(mute,compact?"":(s.Muted?"Unmute":"Mute "+outName),s.Muted?"mic":"mute",s.Muted?RedDim:Tile,s.Muted?Red:Ink);
+                Ui.Name(mute,s.Muted?"Unmute":"Mute "+outName);
+                mute.IsEnabled=s.Attached||s.Muted;
+                mute.Width=compact?40:Double.NaN;
+                Look(setup,s.Simulated?"Simulation":S.Standalone?"Windows audio":"Potato", "link",Sheet,s.Attached?Mint:Ink);
+                previousVoice=s.Voice;
+                foreach(var b in favorites)
+                {
+                    bool current=(int)b.Tag==s.Voice;
+                    b.Background=B(current?Ink:Clear);b.Foreground=B(current?Bg:Ink);
+                    b.BorderBrush=B(Clear);
+                    int idx=(int)b.Tag;
+                    b.ToolTip=Loc.Text(VoiceName(idx))+(idx<S.VoiceKeys.Length&&!String.IsNullOrEmpty(S.VoiceKeys[idx])?"   "+S.VoiceKeys[idx]:"");
+                }
+                levelName.Text=S.Standalone?"OUT":"B1";
+                ((TextBlock)((StackPanel)levelName.Parent).Children[1]).Text=S.Standalone?"MON":"A1";
+                LayoutVoice();
+            }
+            if(force||S.Listen!=wasListen||S.Monitor!=wasMonitor)
+            {
+                wasListen=S.Listen;wasMonitor=S.Monitor;
+                Look(listen,"Listen","mic",S.Listen?LilacDim:Tile,S.Listen?Lilac:Muted);
+                Look(monitor,S.Monitor?"Monitor on":"Monitor off","phones",S.Monitor?LilacDim:Tile,S.Monitor?Lilac:Muted);
+            }
+            if(force||(s.Recording||s.Loopback)!=wasRecording)
+            {
+                wasRecording=s.Recording||s.Loopback;
+                Look(record,wasRecording?"Finish":"","record",wasRecording?RedDim:Tile,wasRecording?Red:Muted);
+                Ui.Show(record,!Side(WindowWidth())&&WindowWidth()>700||wasRecording);
+            }
+            if(force||s.Busy!=wasBusy){wasBusy=s.Busy;Loc.Tip(add,s.Busy?"Library tasks in progress":"Import files or drop a folder"); }
+            if(force||previousNote!=s.Note||s.Recording||s.Muted)
+            {
+                previousNote=s.Note;if(!dismiss.IsEnabled)NoteStatus();
+            }
+            if(force)
+            {
+                Look(pin,"","pin",Topmost?MintDim:Clear,Topmost?Mint:Muted);
+                Look(miniBtn,"",compact?"board":"compact",Clear,Muted);
+                Look(hotkeys,"","tune",S.GlobalKeys?MintDim:Tile,S.GlobalKeys?Mint:Muted);
+            }
+            if(force||s.Rate!=previousRate||s.Frames!=previousFrames)
+            {
+                previousRate=s.Rate;previousFrames=s.Frames;
+                detail.Text=!s.Attached?"Import or edit offline":(s.Simulated?"Simulation   ·   ":"")+(s.Rate/1000.0).ToString("0.#",Inv)+" kHz   ·   "+s.Frames+" frames   ·   "+(s.Frames*1000.0/Math.Max(1,s.Rate)).ToString("0.00",Inv)+" ms period";
+            }
+            UpdateTransport();
+            UpdateTiles();
+        }
+        void UpdateTransport()
+        {
+            var s=Live;
+            string current=s.Muted?"App mute":!s.Attached?"Audio disconnected":s.Armed?(s.Simulated?"Test • ":"")+VoiceName(s.Voice)+"   ·   "+(HeadphonesOnly?"Headphones only":S.Standalone?"Output active":"B1 active"):"Clean mic   ·   Pads disarmed";
+            if(s.Preview)current+="   ·   Preview";
+            if(s.Playing>0)current+="   ·   "+s.Playing+" playing";
+            if(app.RunningScene!=null)current+="   ·   "+(app.PrivateScene?"Rehearsal":"Scene")+" · "+app.RunningScene.Name;
+            if(s.Recording)current=(s.Loopback?"●  Recording app   ":"●  Recording mic   ")+Time(app.CaptureSeconds)+"   ·   "+current;
+            if(!String.IsNullOrEmpty(s.Activity)&&(s.Busy||s.Playing>0))current=s.Activity+"   ·   "+current;
+            bool stalled=s.Neural==2&&s.Voice>=21&&s.Armed&&!s.Muted;
+            if(stalled)current=(S.VoiceLock?"Voice paused":"Radio fallback")+" · reselect to retry    "+current;
+            if(current!=previousStatus)
+            {
+                previousStatus=current;status.Text=current;Loc.Tip(status,current);
+                status.Foreground=B(s.Muted||s.Recording||s.Loopback?Red:stalled?Gold:s.Armed?Mint:Ink);
+            }
+        }
+        long lastMeter;
+        void Tick()
+        {
+            if(!Dispatcher.CheckAccess()||!IsVisible||WindowState==WindowState.Minimized)return;
+            if(S.QuietMotion&&DateTime.UtcNow.Ticks/2500000==lastMeter){UpdateStatus(false);panelTick?.Invoke();return;}
+            lastMeter=DateTime.UtcNow.Ticks/2500000;
+            left.Sample(Live.Left);right.Sample(Live.Right);sendMeter.Sample(Live.B1);cueMeter.Sample(Live.A1);
+            UpdateStatus(false);panelTick?.Invoke();
+        }
+        void ToggleCompact()
+        {
+            compact=!compact;
+            if(compact)
+            {
+                if(selecting)SelectionMode(false);
+                ClosePanel();
+                previousMax=WindowState==WindowState.Maximized;
+                beforeCompact=WindowState==WindowState.Normal?new Rect(Left,Top,Width,Height):RestoreBounds;
+                WindowState=WindowState.Normal;
+                MinWidth=396;MinHeight=288;Width=446;Height=360;
+                Topmost=true;
+            }
+            else
+            {
+                MinWidth=612;MinHeight=482;Width=beforeCompact.Width;Height=beforeCompact.Height;
+                Left=beforeCompact.Left;Top=beforeCompact.Top;Topmost=S.Topmost;
+                if(previousMax)WindowState=WindowState.Maximized;
+            }
+            Layout();UpdateStatus(true);RefreshBoard(true);
+        }
+        void LayoutVoice()
+        {
+            if(voiceArea==null)return;
+            double w=WindowWidth();
+            if(Side(w))w-=sidebar.Width;
+            int n=w>1170?6:w>1060?5:w>946?4:w>828?3:w>754?2:1;
+            Ui.Show(listen,w>=820); Ui.Show(monitor,w>=685);Ui.Show(more,w>=690);
+            for(int i=0;i<favorites.Count;i++)Ui.Show(favorites[i],i<n);
+            bool overflow=Live.Voice!=0&&!favorites.Take(n).Any(b=>(int)b.Tag==Live.Voice);
+            Look(voiceBtn,overflow?VoiceName(Live.Voice):"Voice studio","wave",overflow?MintDim:Clear,overflow?Mint:Muted);
+        }
+        double WindowWidth(){return chrome.ActualWidth>0?chrome.ActualWidth:ActualWidth>0?ActualWidth:Width;}
+        bool Side(double w){return !compact&&S.Sidebar&&w>=1010;}
+        void Layout()
+        {
+            if(header==null||tools==null)return;
+            double w=WindowWidth();
+            bool rail=Side(w);Ui.Show(sidebar,rail);if(rail)w-=sidebar.Width;
+            Ui.Show(product,!compact&&w>765);Ui.Show(mark,!compact&&!rail);setup.Margin=new Thickness(rail?0:22,0,0,0);
+            Ui.Show(setup,!compact&&(rail||w>775));Ui.Show(pin,!compact&&w>890);
+            Ui.Show(settingsBtn,!compact);Ui.Show(voiceArea,!compact&&S.QuickVoices);Ui.Show(tools,!compact);
+            Ui.Show(routeBar,!compact);Ui.Show(meters,!compact&&S.ShowMeters&&w>800);
+            header.Padding=compact?new Thickness(11,7,11,6):new Thickness(25,18,23,14);
+            transport.Padding=compact?new Thickness(12,5,12,5):new Thickness(25,11,25,13);
+            Ui.Show(detail,!compact);Ui.Show(undo,w>1110);Ui.Show(speech,!rail&&w>1050);Ui.Show(selectPads,w>793);
+            Ui.Show(star,!rail&&w>900);Ui.Show(shuffle,w>790);Ui.Show(hotkeys,!rail&&w>720);
+            Ui.Show(soundCount,w>1030);Ui.Show(record,!rail&&w>700||Live.Recording||Live.Loopback);
+            boardBtn.MaxWidth=w>1080?218:w>820?175:138;
+            LayoutVoice();LayoutPanel();LayoutBoard();
+        }
+    }
+}

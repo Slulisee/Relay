@@ -1,0 +1,21 @@
+[CmdletBinding()]
+param([switch]$SkipBuild,[switch]$Extensions)
+$ErrorActionPreference='Stop'
+$root=Split-Path -Parent $PSScriptRoot
+if(!$SkipBuild){& "$PSScriptRoot\Build.ps1" -Harness}
+$hostId=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+& "$root\build\Relay\Integration.exe"
+if($LASTEXITCODE){throw 'Controller integration failed'}
+& python "$root\native\tests\Smoke.py" $hostId
+if($LASTEXITCODE){throw 'Native transport smoke failed'}
+& "$root\tests\Test-DesktopUI.ps1" -WithScenes
+& "$root\tests\CallerTests.ps1"
+& "$root\tests\DiscoverTests.ps1"
+& "$root\tests\AssistedTests.ps1"
+if($Extensions){
+    & "$root\tests\RemoteTests.ps1" -RequireWeb
+    & "$root\tests\VstTests.ps1"
+    & node --test "$root\streamdeck\test.cjs"
+    if($LASTEXITCODE){throw 'Stream Deck checks failed'}
+}
+Write-Output 'PASS requested offline suites. No hardware sends requested.'

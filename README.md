@@ -1,2 +1,38 @@
 # Relay
-Free Windows soundboard and live voice changer for Voicemeeter Potato and standalone Windows audio.
+
+A free Windows soundboard and live voice changer. Preview a clip in your headphones, perform it through your chat mic, and get back to a clean voice with one key. No account, subscription or cloud processing.
+
+**[Download the Windows x64 preview](https://github.com/Slulisee/Relay/releases/tag/v0.1.0)** · [Installation and handbook](docs/Handbook.md) · [What's been tested](docs/Testing.md) · [MIT license](LICENSE)
+
+![Relay's eight starter pads in the Paper theme, rendered in the offline test harness](docs/images/board.png)
+
+## First sound in headphones
+
+1. Get **RelaySetup.exe** from [Releases](https://github.com/Slulisee/Relay/releases/tag/v0.1.0) and choose **Install Relay**. The preview is unsigned. Checksums and a portable ZIP are included with the release.
+2. Open **Audio setup → Windows audio**. Choose headphones for the monitor and leave the broadcast output empty. Click **Connect** in the panel.
+3. Click the **headphones** on Glass ping. You should hear a short cue locally. Use **Enable Local** to play the board without a broadcast device.
+
+## Put Relay in your microphone
+
+| If you have | Choose in Relay | Choose in the game or call |
+|---|---|---|
+| [Voicemeeter Potato](docs/Handbook.md#voicemeeter-potato) | Potato with your physical mic on strip 1 as the only source feeding B1 and headphones on A1 | Voicemeeter Out B1 |
+| [Windows and a virtual cable](docs/Handbook.md#windows-with-a-virtual-cable) | Physical mic, headphones and the cable's playback side, for example CABLE Input | The paired recording side, for example CABLE Output |
+| [Headphones only](docs/Handbook.md#headphones-only) | Windows audio, no broadcast device | Local use only |
+
+**Voicemeeter is optional.** Windows needs a render-to-capture bridge for other apps to receive the mix. Relay does not install a virtual mic driver. [VB-CABLE](https://vb-audio.com/Cable/) is one separate option.
+
+Run **Check microphone**, select the correct voice channel and apply the route. Enable the output only when ready. An ordinary pad press now sends audio. The headphones button remains local. **Stop sounds** stops clips, **Clean** removes voice processing. Use a hardware or mixer master mute for privacy because the original Potato mic can return on disconnect.
+
+## Make it yours
+
+- **[Soundboard and editor](docs/Handbook.md#make-the-board-yours)** — drag in folders, search tags and transcripts, trim a waveform, change pitch or speed, batch-edit sounds, record an application, create effects and share portable boards. [Find similar sounds and transcribe speech](docs/Discover.md) offline or [render a VST3 effect](docs/Vst.md).
+- **[Voice studio](docs/Voices.md)** — Clean, twenty DSP effects, three learned timbres and a personal timbre trained on the CPU. [Listen as caller](docs/Caller.md) checks your edits in a simulated voice call.
+- **[Scenes](docs/Scenes.md)** — rehearse cues privately, launch sequences and restore a temporary voice. [Hotkeys, MIDI and XInput](docs/Controllers.md) work alongside the keyboard. Pair a [local controller](docs/Remote.md) or [Stream Deck](streamdeck/README.md).
+- **[Appearance and language](docs/Design.md)** — five themes plus system appearance, five accents, three pad styles and three sizes. The [desktop](docs/Languages.md) offers English, German, French and Spanish. Create spoken cues with [speech templates](docs/Speech.md). Press **F1** for help or **Ctrl+M** for compact mode.
+
+## Building and contributing
+
+Windows 11 x64 is the primary target. See [Build, tests and limitations](docs/Testing.md), the [audio engine guide](docs/Engine.md) and [component notices](NOTICE.md). When [reporting an issue](https://github.com/Slulisee/Relay/issues), include the release, route type and steps. Keep recordings, tokens and personal device IDs private.
+
+Relay is an independent project. The MIT license covers Relay's code and original assets. Third-party products, drivers and user media have separate terms.

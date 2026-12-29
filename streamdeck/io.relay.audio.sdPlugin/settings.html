@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Relay key</title>
+<style>
+:root {color-scheme:dark;font:13px/1.45 "Segoe UI",sans-serif;color:#f0f3f4;background:#292929}
+*{box-sizing:border-box}
+body{margin:12px auto;max-width:480px;padding:0 12px}
+h1{font-size:16px;margin:0 auto 0 0}
+header,.row{display:flex;align-items:center;gap:8px}
+header{margin-bottom:14px}
+#status{color:#7df0c6;font-weight:600}
+label{display:block;color:#cad2cf;font-weight:600;margin:10px 0 5px}
+input,select,button{background:#393f40;border:1px solid #596262;border-radius:6px;color:#fff;font:inherit;min-height:34px;padding:6px 9px}
+input,select{width:100%;min-width:0}
+input::placeholder{color:#abb7b5}
+button{cursor:pointer;white-space:nowrap;font-weight:600}
+button.primary{background:#7df0c6;color:#10261f;border-color:#7df0c6}
+button:hover{filter:brightness(1.12)}
+button:disabled{opacity:.55;cursor:default}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #7df0c6;outline-offset:1px}
+p{font-size:12px;color:#c1cbc8}
+details{border-top:1px solid #444d4b;padding-top:10px;margin-top:14px}
+summary{cursor:pointer;font-weight:600}
+#save{width:100%;margin-top:12px}
+#query{margin-bottom:5px}
+</style>
+</head>
+<body>
+<header><h1>Relay</h1><span id="status" role="status">Connecting</span><button id="refresh" title="Refresh sounds and voices">Refresh</button></header>
+<label for="mode">Key behavior</label>
+<select id="mode">
+<option value="pad">Play sound</option>
+<option value="voice">Select voice</option>
+<option value="stop">Stop sounds</option>
+<option value="mute">Mute output</option>
+</select>
+<div id="items">
+<label for="target" id="targetLabel">Sound</label>
+<input id="query" type="search" placeholder="Find by name" aria-label="Find by name" maxlength="80">
+<select id="target"></select>
+</div>
+<p id="help">Choose a key behavior.</p>
+<button id="save" class="primary" disabled>Assign key</button>
+<details id="settings" open>
+<summary>Pair with Relay</summary>
+<p>In Relay, open Remote control, start the bridge and copy its token. Pair once for all keys this session.</p>
+<label for="token">Local access token</label>
+<div class="row"><input type="password" id="token" autocomplete="off" spellcheck="false" maxlength="512" placeholder="Paste token"><button id="pair">Pair</button></div>
+<p id="pairHint">Pair again after restarting Relay or Stream Deck.</p>
+<button id="forget">Forget token</button>
+</details>
+<script src="settings.js"></script>
+</body></html>

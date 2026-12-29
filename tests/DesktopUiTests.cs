@@ -1,0 +1,307 @@
+using System;
+using System.IO;
+using System.Collections.Generic;
+using System.Linq;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+
+namespace Relay
+{
+    // An isolated library and offscreen WPF visual tree. The audio service is never
+    // started and no global shortcut, MIDI or gamepad device is registered.
+    internal static class UiProof
+    {
+        [STAThread] static int Main(string[] args)
+        {
+            try
+            {
+                string output=Path.GetFullPath(args[0]);
+                var runtime=new Application();
+                System.Threading.SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
+                var controller=new Controller();
+                controller.Initialize(Path.Combine(output,"fixtures-"+Guid.NewGuid().ToString("N")),true);
+                controller.Settings.Language="en";
+                try{new MainWindow(controller).RunUiTests(output);}
+                finally{controller.Shutdown();}
+                return 0;
+            }
+            catch(Exception e){Console.Error.WriteLine(e);return 1;}
+        }
+    }
+
+    // Test-only driver for the control clock. There is deliberately no Link or
+    // audio process here. All simulated live scenes below contain only voices.
+    public partial class Controller
+    {
+        internal void FixtureRoute(bool up)
+        {
+            connectedRoute=up?RouteKey():"";
+            State.Armed=State.Attached=up;State.Muted=false;
+            Settings.Channel=up?1:0;
+            if(!up)Purge();
+        }
+        internal int FixtureVoice {get{return CurrentVoice();}}
+        internal void FixtureAdvance(int ms)
+        {
+            if(sequence==null)throw new InvalidOperationException("No scene");
+            sequence.Start=time.ElapsedMilliseconds-ms;
+            RunCues();
+        }
+    }
+
+    public sealed partial class MainWindow
+    {
+        int screenCount,checks;
+        string folder;
+        void Require(bool ok,string detail)
+        {
+            if(!ok)throw new InvalidOperationException(detail);
+            checks++;
+        }
+        static void Frame()
+        {
+            var f=new DispatcherFrame();
+            Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.Background,(Action)(()=>f.Continue=false));
+            Dispatcher.PushFrame(f);
+        }
+        static IEnumerable<T> Tree<T>(DependencyObject root) where T:DependencyObject
+        {
+            for(int i=0;i<VisualTreeHelper.GetChildrenCount(root);i++)
+            {
+                var node=VisualTreeHelper.GetChild(root,i);
+                if(node is T)yield return (T)node;
+                foreach(var child in Tree<T>(node))yield return child;
+            }
+        }
+        void PanelPress(string name)
+        {
+            Tree<Button>(openPanel).First(b=>AutomationProperties.GetName(b)==name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        }
+        void RenderView(string file,int x=1150,int y=765)
+        {
+            Width=x;Height=y;
+            for(int j=0;j<4;j++)
+            {
+                chrome.Measure(new Size(x,y));chrome.Arrange(new Rect(0,0,x,y));chrome.UpdateLayout();Layout();UpdateStatus(false);Frame();
+            }
+            Require(chrome.ActualWidth==x&&chrome.ActualHeight==y,file+" logical size");
+            Require(arm.ActualWidth>=40&&stop.ActualWidth>=40,file+" critical controls");
+            Require(mute.TransformToAncestor(chrome).Transform(new Point(mute.ActualWidth,0)).X<=x,file+" mute overflow");
+            Require(stop.TransformToAncestor(chrome).Transform(new Point(stop.ActualWidth,0)).X<=x,file+" stop overflow");
+            if(!compact)
+                Require(add.TransformToAncestor(chrome).Transform(new Point(add.ActualWidth,0)).X<=x,file+" import overflow");
+            Require(cells.Count<=64,file+" view created too many pads");
+            foreach(var c in cells.Values.Where(t=>t.Pad!=null&&viewport.Visibility==Visibility.Visible))
+            {
+                Require(c.Root.ActualWidth>120,file+" pad width");
+                var labelY=c.Name.TransformToAncestor(c.Root).Transform(new Point(0,c.Name.ActualHeight)).Y;
+                Require(labelY<=c.Root.ActualHeight+1,file+" cropped label "+labelY+"/"+c.Root.ActualHeight);
+                Require(!String.IsNullOrEmpty(AutomationProperties.GetName(c.Body)),file+" accessible pad name");
+                Require(!String.IsNullOrEmpty(AutomationProperties.GetName(c.Cue)),file+" accessible private cue name");
+            }
+            var bmp=new RenderTargetBitmap(x,y,96,96,PixelFormats.Pbgra32);
+            bmp.Render(chrome);
+            var e=new PngBitmapEncoder();e.Frames.Add(BitmapFrame.Create(bmp));
+            using(var s=File.Create(Path.Combine(folder,file+".png")))e.Save(s);
+            screenCount++;
+        }
+        internal void RunUiTests(string output)
+        {
+            folder=output;
+            Live.Note="Simulation fixture · no audio service";
+            Layout();RefreshBoard(true);RenderView("board");
+            Require(hits.Count>=8,"first-run pads");
+            foreach(string item in new[]{"Graphite","Blueprint","Frost","Plum","System","Paper"}){
+                S.Theme=item;S.PadDesign=item=="Graphite"?"Waveforms":item=="Plum"?"Plain":"Print";
+                S.PadDensity=item=="Plum"?0:item=="Frost"?2:1;
+                RedrawPreferences();RenderView("theme-"+item.ToLowerInvariant());
+                Require(Ui.B(Ui.Bg).Color!=Ui.B(Ui.Ink).Color,"theme contrast");
+            }
+            OpenAppearance();RenderView("appearance");ClosePanel();
+            S.Sidebar=S.QuickVoices=S.ShowMeters=false;S.QuietMotion=true;RedrawPreferences();
+            RenderView("minimal",920,650);
+            Require(!Ui.Visible(sidebar)&&!Ui.Visible(voiceArea)&&!Ui.Visible(meters),"optional chrome");
+            S.Sidebar=S.QuickVoices=S.ShowMeters=true;S.QuietMotion=false;RedrawPreferences();RenderView("default");
+            string sourceName=hits[0].Name;
+            hits[0].Name="Save";
+            foreach(var pair in new[]{new[]{"de","Import","Speichern","Sprache"},new[]{"fr","Importer","Enregistrer","Langue"},new[]{"es","Importar","Guardar","Idioma"}})
+            {
+                S.Language=pair[0];Loc.Select(this,S.Language);RedrawPreferences();
+                RenderView("board-"+pair[0]);
+                Require(AutomationProperties.GetName(add)==pair[1],"localized accessible import action "+pair[0]);
+                Require(cells[0].Name.Text=="Save","preserve user pad names "+pair[0]);
+                Require(Loc.Text("Save")==pair[2],"translate action "+pair[0]);
+                OpenAppearance();RenderView("language-"+pair[0]);
+                Require(Tree<TextBlock>(openPanel).Any(x=>x.Text==pair[3]),"language chooser "+pair[0]);
+                OpenRoutes();RenderView("route-"+pair[0],850,640);
+                Require(!Tree<TextBlock>(openPanel).Any(x=>x.Text.StartsWith("Route the mic")),"localized routing instructions "+pair[0]);
+                OpenSpeech();RenderView("speech-"+pair[0],1024,720);
+                Require(!Tree<TextBlock>(openPanel).Any(x=>x.Text.StartsWith("Preview goes")),"localized speech panel "+pair[0]);
+                ClosePanel();
+            }
+            hits[0].Name=sourceName;
+            S.Language="en";Loc.Select(this,"en");RedrawPreferences();
+            Require(AutomationProperties.GetName(add)=="Import","switch back to invariant English");
+            RenderView("language-return");
+            Require(!Live.Armed&&!Live.Attached,"disarmed startup");
+            cells[0].Body.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Require(!Live.Armed&&!app.IsPlaying(hits[0]),"disarmed trigger");
+            Require(notice.Text.Contains("connect")||notice.Text.Contains("Connect"),"disarmed message");
+            bool before=S.Monitor;
+            monitor.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Require(S.Monitor!=before,"monitor action");
+            monitor.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            OpenRoutes();RenderView("potato");
+            S.Standalone=true;S.MicDevice="none";app.Inputs["none"]="Pads only · no mic";
+            app.Outputs["dummy"]="Local monitor · simulated";
+            OpenRoutes();RenderView("windows");
+            Require(Tree<TextBlock>(openPanel).Any(x=>x.Text.Contains("Windows audio")),"standalone chooser");
+            OpenPad(hits[0]);RenderView("edit");
+            var wave=Tree<Waveform>(openPanel).Single();
+            wave.Set(.1,.45,true);wave.Magnify(4);
+            Require(Math.Abs(wave.High-.45)<1e-6&&wave.Low==.1&&wave.Zoom==4,"waveform trim and zoom");
+            var save=Tree<Button>(openPanel).First(b=>AutomationProperties.GetName(b)=="Save");
+            save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Require(openPanel==null&&app.Pads[0].Start==.1&&app.Pads[0].End==.45,"save clip edit");
+            app.Undo();RefreshBoard(false);
+            Require(app.Pads[0].Start==0,"undo edit");
+            OpenCaller(hits[0]);RenderView("caller");
+            PanelPress("Back to edit");RenderView("caller-back");
+            Require(Tree<Waveform>(openPanel).Any(),"return from caller simulator to editor");
+            OpenDiscover(hits[0]);RenderView("discover");
+            OpenAssist(hits[0]);RenderView("assist");
+            OpenVst(hits[0]);RenderView("vst3");
+            if(File.Exists(VstWorker.Exe))Require(Tree<Button>(openPanel).Any(x=>AutomationProperties.GetName(x)=="Choose trusted VST3…"),"VST3 worker selector");
+            ClosePanel();
+            Mark(1,false);Mark(3,true);RenderView("selection");
+            Require(marked.Count==3&&selecting,"select range");
+            MarkAll();Require(marked.Count==hits.Count,"select all hits");
+            SelectionMode(false);Mark(0,false);Mark(2,true);
+            BulkEditor();RenderView("bulk");
+            Tree<TextBox>(openPanel).First(b=>AutomationProperties.GetName(b)=="Add name prefix").Text="Batch ";
+            PanelPress("Apply to 3 pads");
+            Require(!selecting&&app.Pads.Count(x=>x.Name.StartsWith("Batch "))==3,"bulk change and finish selection");
+            app.Undo();RefreshBoard(false);
+            Require(app.Pads.All(p=>!p.Name.StartsWith("Batch ")),"undo entire batch");
+            OpenGuide();RenderView("guide");
+            OpenStudio();RenderView("voices");
+            Require(S.VoiceLock,"voice lock on by default");
+            PanelPress("Voice lock · On");
+            Require(!S.VoiceLock,"voice lock setting off");
+            PanelPress("Voice lock · Off");
+            Require(S.VoiceLock,"voice lock restored");
+            Live.Neural=2;Live.Armed=true;Live.Voice=21;UpdateTransport();
+            Require(status.Text.Contains("Voice paused"),"neural stall visible");
+            Live.Neural=0;Live.Armed=false;Live.Voice=0;UpdateTransport();
+            OpenTraining();RenderView("training");
+            OpenSettings();RenderView("settings");
+            OpenCapture();RenderView("capture");
+            OpenSpeech();RenderView("speech");
+            var spoken=Tree<TextBox>(openPanel).First(x=>AutomationProperties.GetName(x)=="Text to synthesize");
+            spoken.Text="Welcome {name}. {pause:500} Good luck, {name}!";
+            RenderView("speech-fields");
+            Require(Tree<TextBox>(openPanel).Count(x=>AutomationProperties.GetName(x)=="name")==1,"one value field for repeated variable");
+            var example=SpeechText.Fill(spoken.Text,new Dictionary<string,string>{{"name","Relay"}});
+            Require(example=="Welcome Relay. {pause:500} Good luck, Relay!","speech variable expansion");
+            string rewritten=SpeechText.Pronounce("FX FX1. Hello FX! {pause:500}",new Dictionary<string,string>{{"fx","effects"},{"hello fx","greetings"},{"pause","stop"}});
+            Require(rewritten=="effects FX1. greetings! {pause:500}","whole words, longer phrases first, preserve pauses");
+            bool missing=false;
+            try{SpeechText.Fill("Hi {name}",new Dictionary<string,string>());}catch(ArgumentException){missing=true;}
+            Require(missing,"missing variable requires explicit value");
+            Tree<TextBox>(openPanel).First(x=>AutomationProperties.GetName(x)=="Written word").Text="FX";
+            Tree<TextBox>(openPanel).First(x=>AutomationProperties.GetName(x)=="Say instead").Text="effects";
+            PanelPress("Save pronunciation");
+            Require(S.Pronunciations["FX"]=="effects","save custom pronunciation");
+            OpenHotkeys();RenderView("hotkeys");
+            OpenEffects();RenderView("effects");
+            OpenRemote();RenderView("remote");
+            Require(remote==null,"remote opt-in defaults off");
+            OpenScenes();RenderView("scenes");
+            PanelPress("Radio dispatch");RenderView("scene-editor");
+            PanelPress("Add cue");
+            PanelPress("Save scene");RenderView("scene-saved");
+            var stored=S.Scenes.Single();Require(stored.Cues.Count==4,"save scene draft");
+            app.LaunchScene(stored.Id);
+            Require(app.RunningScene==null,"no queued scene from disconnected route");
+            var invalid=stored.Copy();invalid.Cues[0].At=invalid.Duration;
+            Require(app.SceneIssue(invalid)!=null,"reject cue beyond scene");
+            invalid=stored.Copy();invalid.Cues.Add(new SceneCue{Id=Int32.MaxValue});
+            Require(app.SceneIssue(invalid)!=null,"reject missing pad");
+            var chain=ChainSounds(hits.Take(4).ToList());
+            Require(chain.Cues.Count==4&&chain.Cues[0].At==0&&chain.Cues[3].At>chain.Cues[2].At,"chain sounds in order");
+            var plan=new Scene{Name="Test voice",Key="Ctrl+Alt+F9",Hold=true,Duration=4000};
+            plan.Cues.Add(new SceneCue{Kind="Restore",At=3000});
+            plan.Cues.Add(new SceneCue{Kind="Voice",Id=4,At=0});
+            plan.Cues.Add(new SceneCue{Kind="Voice",Id=6,At=1500});
+            Require(app.SaveScene(plan),"save voice scene");
+            Require(KeyConflict(plan.Key,-1)!=null&&KeyConflict(plan.Key,-1,plan)==null,"scene shortcut conflict check");
+            app.FixtureRoute(true);
+            app.StartScene(plan,true);
+            Require(app.RunningScene==null,"voice cues excluded from preview");
+            app.LaunchScene(plan.Id);
+            Require(app.FixtureVoice==4,"initial voice in sorted cues");
+            app.FixtureAdvance(1500);Require(app.FixtureVoice==6,"second cue");
+            app.FixtureAdvance(3000);Require(app.FixtureVoice==0,"restore previous voice");
+            app.FixtureAdvance(4000);Require(app.RunningScene==null,"natural end");
+            app.LaunchScene(plan.Id);app.FixtureAdvance(2100);
+            Require(app.RunningScene==null&&app.FixtureVoice==0,"do not flush a delayed backlog");
+            app.LaunchScene(plan.Id);app.Stop();Require(app.RunningScene==null&&app.FixtureVoice==0,"panic cancels scene");
+            S.ControlMap["Gamepad A"]="scene/"+plan.Id;
+            controls.Event("Gamepad A",127,false);
+            Require(app.FixtureVoice==4,"gamepad launches scene");
+            controls.Event("Gamepad A",0,false);
+            Require(app.RunningScene==null&&app.FixtureVoice==0,"release cancels held scene");
+            app.LaunchScene(plan.Id);app.FixtureRoute(false);
+            Require(app.RunningScene==null&&app.FixtureVoice==0,"route purge clears active scene");
+            app.DeleteScene(plan.Id);
+            Require(!S.ControlMap.ContainsKey("Gamepad A"),"remove stale map after deleting scene");
+            OpenControls(hits[0]);RenderView("controllers");
+            ClosePanel();
+            Require(S.MidiInput==""&&S.MidiLights==""&&S.GamepadSlot==-1,"external controls off by default");
+            string learned="";
+            controls.LearnNext(k=>learned=k);
+            controls.Midi(0x7f4092);
+            Require(learned=="MIDI 3 note 64","learn note channel 3");
+            Require(ControlInputs.LightMessage(learned,127)==0x7f4092,"note light packet");
+            controls.LearnNext(k=>learned=k);
+            controls.Midi(0x004092);
+            Require(controls.Learn!=null,"velocity zero releases rather than learning");
+            controls.Midi(0x7f01b0);
+            Require(learned=="MIDI 1 CC 1","learn MIDI continuous controller");
+            S.ControlMap[learned]="level/sounds";controls.Midi(0x0001b0);
+            Require(S.LiveDb==-48,"CC low bound");
+            controls.Midi(0x7f01b0);
+            Require(S.LiveDb==0,"CC high bound");
+            controls.LearnNext(k=>learned=k);
+            controls.GameBits(4096);
+            Require(controls.Learn!=null,"held at connect must not trigger");
+            controls.GameBits(0);controls.GameBits(4096);
+            Require(learned=="Gamepad A","learn gamepad button");
+            controls.GameBits(0);
+            controls.Dispose();
+            Require(!Live.Armed&&!Live.Attached,"control tests stayed offline");
+            find.Text="Airlock";filtering.Stop();RefreshBoard(true);
+            Require(hits.Any(p=>p.Name=="Airlock"),"search by imported sound name");
+            find.Clear();filtering.Stop();RefreshBoard(true);
+            RenderView("narrow",640,530);Require(columns==2,"two columns at 640");
+            OpenSettings();RenderView("narrow-settings",640,535);
+            Require(viewport.Visibility==Visibility.Collapsed,"drawer replaces narrow grid");
+            ClosePanel();compact=true;RefreshBoard(true);RenderView("compact",420,314);
+            Require(cells.Count==4&&columns==2,"compact 2x2");
+            compact=false;
+            var prototype=app.Pads[0].Clone();
+            while(app.Pads.Count<50000){var p=prototype.Clone();p.Id=1000+app.Pads.Count;p.Name="Test "+p.Id;app.Pads.Add(p);}
+            RefreshBoard(true);RenderView("large",1470,910);
+            Require(hits.Count==50000&&cells.Count<50,"50k bounded grid");
+            viewport.ScrollToBottom();Frame();RenderView("large-end",1470,910);
+            Require(cells.ContainsKey(49999),"last virtualized pad");
+            Console.WriteLine("PASS "+screenCount+" offscreen WPF views, "+checks+" checks, 50,000 rows, simulated MIDI and gamepad messages.");
+            Console.WriteLine("Audio, hardware shortcuts and device connections were not opened.");
+            Console.WriteLine("Screens: "+folder);
+        }
+    }
+}

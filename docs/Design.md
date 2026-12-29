@@ -1,0 +1,34 @@
+# Making a soundboard usable during a call
+
+The original board put seven small commands beside search, repeated a multicolor waveform and a playback-mode badge on every pad, and gave almost every action the same rounded container. On a small window a library task competed with the two actions that matter most during a call, playing a sound and stopping it.
+
+## What we learned
+
+| Evidence | Decision in Relay | Test to run |
+|---|---|---|
+| A [Voicemod user](https://www.reddit.com/r/voicemod/comments/1hepka3) described wanting to adjust a sound without firing it. | The pad body triggers. The headphones audition. The ellipsis and F2 edit. Selection has its own mode. | Enter a trim change while armed. The call recording must contain no preview. |
+| Players asked for [reordering](https://www.reddit.com/r/voicemod/comments/179180g), [quick access to related voices and sounds](https://www.reddit.com/r/voicemod/comments/18cfi3h) and [persistent favorites](https://www.reddit.com/r/voicemod/comments/1eimqer). | Named boards, drag order, Starred, Recent, voice shortcuts and per-app boards. Starred is a view across boards. | Find the same sound from a second game, on a full board and in compact mode. |
+| [Novation's Launchpad custom layouts](https://novationmusic.com/articles/launchpads-custom-modes-expand-your-horizons/) and the [EP–133 guide](https://teenage.engineering/guides/ep-133) put performance actions in stable places and editing in dedicated modes. | Each pad has a number, title and repeatable print. A user can assign the print separately from color. Status and stop stay at the bottom. | Change a pad's position. Check that the artwork follows it and the displayed index updates. |
+| [Ableton's Session View](https://www.ableton.com/en/live-manual/12/session-view/) makes launch, stop and playback state apparent in a dense grid. | Active pad names include a play or preview symbol. The playback line can be suppressed independently. | Test loop, one-shot, private cue and keyboard focus without relying on hue. |
+| [Linear's redesign report](https://linear.app/now/how-we-redesigned-the-linear-ui) and [essay about settings](https://linear.app/now/settings-are-not-a-design-failure) explain the trade between a focused workspace and individual control. | Library on the left, live controls in a strip, search and import together. Hide sections independently. Collapse the sidebar when width is scarce. | At 640 pixels, reach boards, settings and stop. Reopen after changing preferences. |
+| Apple's [2025 awards](https://developer.apple.com/design/awards/2025/) highlighted the approachability of advanced editing in Moises and Feather. | Keep detailed tools one level down. Preserve the edit draft on the return from a caller preview. | Trim, audition a call simulation, return and verify the trim. |
+| [Windows typography](https://learn.microsoft.com/en-us/windows/apps/design/signature-experiences/typography) and [WPF automatic layout](https://learn.microsoft.com/en-us/dotnet/desktop/wpf/advanced/use-automatic-layout-overview) emphasize a readable hierarchy and room for translated text. | Segoe UI titles, mono timing labels, variable-width controls and localized names. Store command values independently from display strings. | Switch languages while a pad with the same name as a command is visible. Check it remains unchanged. |
+| [WCAG 2.2](https://www.w3.org/TR/WCAG22/) provides useful contrast, focus and target-size criteria. | Visible keyboard focus, separate cue controls, accessible names, high-contrast fallback, reduced meter motion and keyboard alternatives for dragging. | Exercise Narrator, keyboard-only navigation, high contrast and 200% Windows scaling. |
+
+Forum reports are examples of friction. They do not measure how common a preference is. Awards are curation, not controlled usability trials. No comparative approval rating or accessibility certification is claimed.
+
+## Visual system
+
+**Paper** uses warm stock, dark type, a fixed charcoal sidebar and an orange three-cut mark. Each generated print has a different silhouette. Rings, waves, bursts, folds, a record, lightning, dots and ripples are drawn from vector primitives in [Print.cs](../desktop/UI/Print.cs). No covers need fetching. Paper and Graphite use the same commands and hit areas.
+
+![The eight starter sounds with print artwork](images/board.png)
+
+**Graphite** suits lower light. The waveform style shows the decoded envelope, and Plain drops the large illustration. Theme, artwork and accent are independent. Changing a theme updates shared brushes. Only visible pads and a small scroll margin have WPF visuals. The audio callback is separate from all of this work.
+
+![Graphite with waveform pads](images/theme-graphite.png)
+
+## Validation still needed
+
+Run the [desktop tests](../tests/DesktopUiTests.cs) to inspect the rendered views. The harness detects cropped label bottoms, overflowing critical buttons, inaccessible pad names and excessive grid realization. Its library and MIDI messages are synthetic.
+
+For a real usability study, recruit first-time users, a streamer, a keyboard-only user and a low-vision participant. Ask them to audition a sound privately, send one cue on a test call, stop it, return to Clean and organize two boards. Alternate the starting style and language across participants. Record time to first success, accidental sends, help requests, mistaken preview/send clicks and which layout they would keep. An accidental send is a release blocker. Keep the results separate from the source research.

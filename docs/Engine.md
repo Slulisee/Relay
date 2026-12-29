@@ -1,0 +1,90 @@
+# Relay native audio engine
+
+RelayEngine runs one independent 64-bit audio process for the signed-in user. Start it through the desktop for normal use. Opening the desktop does not register a callback, play a sound or arm a route. The [handbook](Handbook.md) explains how to set up a route.
+
+## Build and isolate a test
+
+Use Windows x64, Visual Studio 2022 C++ Build Tools, the Windows SDK and PowerShell. From the project root run the following.
+
+```powershell
+.\native\build.ps1
+.\native\out\Release\RelayTests.exe 3
+.\native\out\Release\RelayTests.exe 3 stress
+python .\native\tests\Smoke.py ([Security.Principal.WindowsIdentity]::GetCurrent().User.Value)
+```
+
+The [build script](../native/build.ps1) locates MSVC using vswhere. Its default direct build links the static CRT. The optional [CMake project](../native/CMakeLists.txt) is also supplied. A local environment that blocks per-user named pipes can prevent the smoke test or a compiler service from starting. Run in an ordinary signed-in desktop session. No audio driver installation or change to the Windows default endpoint is needed to run tests.
+
+- [RelayTests](../native/tests/MixerTests.cpp) owns a deterministic fake 64-plane host. It checks all 24 combinations of 44.1/48/96 kHz and 64/128/256/480/512/960/1024/2048 samples, cross-plane aliases, clean identity, preview isolation through arming, voice filtering before clips, mic capture, mute, saturated queues, release, invalid formats and sample bounds. Its optional numeric argument runs a processor benchmark for that many wall-clock seconds. A further argument selects 32 overlapping voices. The live default is 16. The printed timings measure block code only.
+- [Smoke.py](../native/tests/Smoke.py) launches a uniquely named fake host beside any live instance. It uses two simultaneous pipe clients and a temporary directory, including a 351-second PCM fixture. It checks duplicate process refusal, commands, trim, group behavior, playback, mute, replay, recording, voice loss policy, stream lifetime and clean reconnect. Its fake source is a generated test signal. No sound devices or microphone are opened in that mode.
+- Both suites passed locally, including 16 concurrent streamed instances, a seven-frame cold loop and a missing locked neural profile. The smoke test required a normal Windows pipe-capable process. These tests are separate from physical receiver, game-load, hardware and endurance testing.
+
+### Explicit live diagnostics
+
+Close an existing Relay engine before using the independent command-line diagnostics. Inspect reads the current running Potato instance and checks device identity. A pass test **attaches** an OUT callback for the requested 1–600 seconds with dry pass-through and reports the measured block size, callback count, mean, maximum and misses. It never arms pads, changes voice or writes a Voicemeeter parameter. Use an isolated audio session for these tests.
+
+```powershell
+.\native\out\Release\RelayEngine.exe --probe
+.\native\out\Release\RelayEngine.exe --pass-test 10
+```
+
+Pass-through success alone does not establish that a remote caller received a pad. Confirm the capture endpoint and the target application's own gate separately. Exit the desktop normally to detach. If a separate test client owns the engine it should issue STOP, ARM 0, DETACH and QUIT. An engine that loses its UI may remain alive to allow reconnection.
+
+## Routing and failure handling
+
+The [Potato adapter](../native/Vm.cpp) resolves the installed x64 Voicemeeter Remote DLL by its registered install path. Its binding table contains read functions, login/logout and callback lifecycle functions. It does not expose a mixer setter. It accepts Potato type 3 and asks only for the output insert. When another client owns the callback the host returns an error, leaving that client in place.
+
+Before arming, the adapter expects a single microphone on physical strip 1 feeding B1. It checks strip sends and solos, mic and bus mute, B1 return effects, normal bus modes and a separate A1 destination. It compares active Windows endpoint IDs and rejects missing, ambiguous or likely virtual/loopback devices. Name checks are conservative and can reject ASIO-only devices and localized labels. External routing and third-party loopback cannot be inferred with certainty.
+
+The ordinary Potato map is B1 pre-master L/R on planes 40/41 and A1 L/R on 0/1. All other planes pass through byte-for-byte, apart from an explicit app mute across 40–47. An A1 audition never becomes a B1 send when arming. A device, layout or route fault invalidates active work. Disconnect and reconnect after correcting the source. The controller checks dirty parameters at roughly 20 ms while attached and periodically rescans endpoint identity. Changes are detected after a finite interval.
+
+**App mute depends on the running callback.** A disconnected, killed or crashed engine can restore the original dry microphone. For privacy, use the hardware mic mute or Potato's master mute as appropriate. A1 can also be recorded by another program and is only private with respect to the B1 mix. Windows session lock disarms playback and clears the active recording generation. Unlock never rearms.
+
+The [Windows adapter](../native/standalone/Standalone.cpp) uses shared-mode WASAPI. It maps mic, local monitor and optional render output onto the same mixer planes. With no destination selected, the app provides local playback only. To use the processed sound as an input in other programs, an appropriate render-to-capture bridge must already exist, and the receiving program must choose its capture endpoint. Relay does not install a virtual microphone driver. Matching render and monitor destinations are rejected. Keep speakers and capture paths isolated to prevent feedback.
+
+## Audio and storage
+
+[The mixer](../native/Mixer.cpp) receives bounded commands through a 1,024-entry single-producer queue and consumes at most 64 per block. Mute, stop generation and route invalidation are independent of ordinary queue capacity. A trigger owns a clip reference until released, including while paused or fading. The control side retires media only after callback ownership ends. Stop fades use about 3 ms. Mute and route invalidation purge sends instead of allowing tails to replay.
+
+A selected mic channel feeds one [voice processor](../native/dsp/Voice.h). Speech drives the duck envelope before clips enter. Each playback head advances once regardless of how many destinations hear it. The local mix limits the added signal against the existing A1 program. The live mix uses a sample guard followed by a stereo-linked, in-block estimate of intersample peaks at four times the host rate. This leaves dry-only frames untouched. It is an estimate, with an endpoint approximation at block boundaries. A downstream compressor, master gain, resampler, codec or unmodified dry signal can still clip.
+
+[The controller](../native/Commands.cpp) reads interleaved stereo 48 kHz float32 little-endian files from absolute local paths. It validates finite PCM on read and resamples via a windowed-sinc table when the host rate differs. Source offsets always use 48 kHz frames. Clips up to eight seconds stay resident. For larger sources up to four hours the cache retains the first 250 ms at the requested trim start. The file remains open for later pages.
+
+[The stream worker](../native/Streaming.cpp) supplies an independent 32,768-frame ring for each playing long clip. It handles wraps, short repeats and shifted trim positions off the callback. A cold seek outside the resident prefix may wait up to 250 ms. A sustained miss drops that playback and increments the drop counter. The resident PCM cache has a 128 MiB cap. Worker page rings, necessary source metadata and an incoming load have separate costs. The application importer can impose its own format, edit and duration limits.
+
+Mic replay is opt-in. The ring stores pre-voice, pre-pad samples, with optional selected-channel centering. SAVE creates a new 16-bit stereo WAV at the current host rate. A new recording stops collecting after 30 seconds. Replay and explicit mic recording share the same ring. Starting or cancelling a recording changes the active history generation. Invalidation makes old samples inaccessible to the save path. It is not a secure physical memory erasure guarantee.
+
+## Local IPC reference
+
+[The server](../native/main.cpp) accepts four simultaneous clients on `\\.\pipe\RelayB1-<current-user-SID>`. It applies a user-specific ACL, rejects remote clients and verifies the Windows session. Each persistent client sends one UTF-8 line terminated by LF and reads one response line before its next command. Use tabs between fields, invariant decimal numbers and no embedded control characters. Replies begin with OK or ERR, followed by any fields or the error message. Separate media loading from time-sensitive commands on different connections.
+
+`--fake` starts the synthetic source in the normal pipe namespace. `--fake-test <hexTag>` adds `-test-<hexTag>` to the pipe name and single-instance key. Tags must have 1–32 hexadecimal digits. Synthetic mode refuses real Windows audio commands.
+
+| Command and ordered fields | Behavior |
+|---|---|
+| STATUS | Read the status record below. |
+| BACKEND VM or BACKEND WASAPI | Select a backend while disconnected. |
+| WASAPI DEVICES | Returns triples of direction, endpoint ID, display name. |
+| WASAPI CONFIG mic monitor output | A dash selects a default mic or headphones and disables the live destination. The input ID `none` means pads only. |
+| INSPECT, ATTACH, DETACH, QUIT | Inspect configuration, connect disarmed, disconnect, or close and terminate. |
+| ARM 0/1, MUTE 0/1, STOP | Explicit disarm/arm, latch/unlatch application mute, or stop all clips without changing voice. Unmute returns to disarmed. |
+| OPTIONS channel monitor listen liveGain localGain duckDb center | Channel 0 keeps stereo dry and blocks voice effects. 1 uses left, 2 right, 3 the average. Switches are 0/1. Gains are 0–4 linear. Ducking is 0–40 dB. |
+| VOICE id amount pitch tone room [lock] | 0 Clean, 1–20 DSP, 21–24 neural color. Amount, tone and room span 0–1, pitch −12 to +12 semitones. Lock defaults to 1. Locked warm-up or a missing profile can hold speech silent. Select Clean or another valid voice to clear. Lock 0 permits aligned fallback on neural misses. |
+| LOAD id path [startFrame], CACHED id, UNLOAD id | Load an .f32 clip, check current-rate availability or retire a cached clip. Active instances keep their reference. |
+| PLAY id token preview loop gain pan startFrame endFrame fadeInMs fadeOutMs group maxCopies | Positive ID and token. Preview 1 uses only A1, even when disarmed. Gain 0–4 linear. Local pan −1 to +1. End 0 means file end, otherwise exclusive. Group 0 means none. Maximum copies 1–32 within the active slot budget. |
+| RELEASE token, STOPID id, PAUSE id | Release one token, stop live copies of a clip, or toggle pause for its live copies. |
+| REPLAY seconds, SAVE seconds path | Select 0, 5, 15 or 30 seconds of mic history. Save up to the last requested 1–30 seconds to a new .wav file. |
+| CAPTURE BEGIN, CAPTURE END path, CAPTURE CANCEL | Begin a mic recording, save as a new WAV, or discard. |
+| LOCK, UNLOCK | Local session transitions. Lock invalidates live playback and history. |
+
+STATUS reports these tab-delimited fields at zero-based positions.
+
+| Index | Content |
+|---|---|
+| 0–4 | OK, phase (offline/ready/attached/fault), route or diagnostic note, host rate, block frames |
+| 5–10 | Armed, muted, left input peak, right input peak, B1 L/R peak, A1 L/R peak. Peaks are linear, pre-master. |
+| 11–16 | Active live count, voice ID, preview active, deadline misses, last callback microseconds, comma-delimited active tokens |
+| 17–20 | Neural state 0 offline / 1 warm / 2 paused, L/R correlation, dropped instances, command overflows |
+| 21–26 | Total callbacks, peak callback microseconds, history mode (256 is recording), held speech silence, active stream rings, intersample guard gain |
+
+The telemetry fields are individually atomic. An update between fields can give one snapshot mixed timing. A meter reading is not a calibrated latency measurement. The desktop should treat a failed command as uncommitted and avoid automatically resending it.

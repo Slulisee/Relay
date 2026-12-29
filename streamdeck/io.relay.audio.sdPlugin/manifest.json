@@ -1,0 +1,51 @@
+{
+  "$schema": "https://schemas.elgato.com/streamdeck/plugins/manifest.json",
+  "UUID": "io.relay.audio",
+  "Name": "Relay",
+  "Author": "Relay",
+  "Version": "1.0.0.0",
+  "SDKVersion": 2,
+  "Description": "Trigger Relay sounds, switch voices, stop sounds and mute live output on your Stream Deck.",
+  "Icon": "icons/relay",
+  "Category": "Relay",
+  "CategoryIcon": "icons/control",
+  "CodePath": "plugin.js",
+  "Nodejs": {
+    "Version": "24"
+  },
+  "OS": [
+    {
+      "Platform": "windows",
+      "MinimumVersion": "10"
+    }
+  ],
+  "Software": {
+    "MinimumVersion": "7.1"
+  },
+  "Actions": [
+    {
+      "UUID": "io.relay.audio.control",
+      "Name": "Relay control",
+      "Icon": "icons/control",
+      "Tooltip": "Choose a sound, voice or transport control",
+      "Controllers": [
+        "Keypad"
+      ],
+      "PropertyInspectorPath": "settings.html",
+      "DisableAutomaticStates": true,
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "icons/off",
+          "TitleAlignment": "bottom",
+          "FontSize": 11
+        },
+        {
+          "Image": "icons/on",
+          "TitleAlignment": "bottom",
+          "FontSize": 11
+        }
+      ]
+    }
+  ]
+}

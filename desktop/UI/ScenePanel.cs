@@ -1,0 +1,250 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using static Relay.Ui;
+
+namespace Relay
+{
+    public sealed partial class MainWindow
+    {
+        static Scene ChainSounds(IList<Pad> selected)
+        {
+            var plan=new Scene{Name=selected.Count>0?selected[0].Name.Substring(0,Math.Min(45,selected[0].Name.Length))+" sequence":"New sequence"};
+            int at=0;
+            foreach(var pad in selected.Take(64))
+            {
+                if(at>=180000)break;
+                plan.Cues.Add(new SceneCue{Id=pad.Id,At=at});
+                at+=Math.Max(100,(int)Math.Ceiling(Math.Min(180,Media.Seconds(pad))*1000));
+            }
+            plan.Duration=Math.Min(180000,Math.Max(1000,at+200));
+            return plan;
+        }
+
+        void OpenScenes()
+        {
+            var panel=PanelView("Scenes");
+            Add(panel,Note("Play a sequence of sounds and temporary voice changes. One scene runs at a time. Stop ends the scene and restores the underlying voice."),0);
+            Add(panel,Pair(Btn("New scene",()=>OpenSequence(new Scene{Name="New scene"}),"plus",Mint,MintInk),
+                Btn("Controllers",()=>OpenControls(),"tune")));
+            var selected=hits.Where(x=>marked.Contains(x.Id)).ToList();
+            if(selected.Count>0&&selected.Count<=64)
+                Add(panel,Btn("Sequence "+selected.Count+" selected pads",()=>OpenSequence(ChainSounds(selected)),"board",LilacDim,Lilac));
+            if(S.Scenes.Count==0)
+            {
+                Section(panel,"Try a starting point");
+                Add(panel,Note("Create a draft from board sounds. Edit the timing and try a private rehearsal before you save."));
+                Add(panel,Btn("Radio dispatch",()=>{
+                    var draft=new Scene{Name="Radio dispatch",Duration=4800};
+                    var pad=hits.FirstOrDefault(x=>!x.Missing);
+                    if(pad!=null)draft.Cues.Add(new SceneCue{Kind="Play",Id=pad.Id,At=0});
+                    draft.Cues.Add(new SceneCue{Kind="Voice",Id=1,At=250});
+                    draft.Cues.Add(new SceneCue{Kind="Restore",At=4450});
+                    OpenSequence(draft);
+                },"wave"));
+                if(hits.Count>0)Add(panel,Btn("Chain the first four pads",()=>OpenSequence(ChainSounds(hits.Take(4).ToList())),"board"));
+                Add(panel,Note("You can also select pads with Ctrl+click, then use Edit batch to build a scene in board order."));
+            }
+            var line=Note("",Gold);Add(panel,line,10);
+            var markers=new List<Action>();
+            foreach(var saved in S.Scenes)
+            {
+                var scene=saved;
+                var name=Loc.Raw(scene.Name,15,Ink,true);name.ToolTip=scene.Name;
+                string meta=scene.Cues.Count+" cues  ·  "+Ms(scene.Duration)+"  ·  "+(String.IsNullOrEmpty(scene.Key)?"No shortcut":(scene.Hold?"Hold ":"")+scene.Key);
+                var edit=Btn("",()=>OpenSequence(scene.Copy()),"edit",Tile,Muted,"Edit "+scene.Name);
+                var run=Btn("Live",()=>{if(app.RunningScene?.Id==scene.Id&&!app.PrivateScene)app.CancelScene(scene.Id);else if(CanSend())app.LaunchScene(scene.Id);},null,MintDim,Mint,"Start or stop "+scene.Name);
+                var hear=Btn("",()=>app.LaunchScene(scene.Id,true),"phones",LilacDim,Lilac,"Rehearse sounds of "+scene.Name);
+                var actions=Row(hear,Space(run,6),Space(edit,6));
+                Add(panel,Box(Split(Col(name,Space(T(meta,12,Muted),0,3)),Space(actions,6)),Bg,10,10));
+                int last=-1;
+                markers.Add(()=>{
+                    int mode=app.RunningScene?.Id==scene.Id?(app.PrivateScene?1:2):0;
+                    if(last==mode)return;last=mode;
+                    Look(run,mode==2?"Stop":"Live",null,mode==2?RedDim:MintDim,mode==2?Red:Mint);
+                    Look(hear,"",mode==1?"stop":"phones",LilacDim,Lilac);
+                });
+            }
+            Add(panel,Note("Rehearse plays one sound at a time on "+Monitor+". Voice changes and loops only run live. Live scenes need an enabled output. Global keys follow your shortcut settings.",Muted,12),14);
+            panelTick=()=>{
+                foreach(var mark in markers)mark();
+                var scene=app.RunningScene;
+                string title=scene==null?"":(app.PrivateScene?"Rehearsing":"Live")+" · "+scene.Name+"   "+(app.ScenePosition/1000d).ToString("0.0",Inv)+" / "+(scene.Duration/1000d).ToString("0.0",Inv)+" s";
+                if(line.Text!=title)line.Text=title;
+                Ui.Show(line,scene!=null);
+            };
+            panelTick();
+        }
+
+        void OpenSequence(Scene draft)
+        {
+            var previous=S.Scenes.FirstOrDefault(x=>x.Id==draft.Id);
+            var panel=PanelView("Scene editor");
+            var name=Entry(draft.Name,"Scene name");name.MaxLength=64;
+            var duration=Entry(draft.Duration.ToString(),"Length in milliseconds");duration.MaxLength=6;
+            Add(panel,Pair(Labeled("Scene name",Field(name)),Labeled("Length · ms",Field(duration))),0);
+            Add(panel,Pair(Labeled("Shortcut",BindingButton(draft.Key,"Scene shortcut",x=>draft.Key=x)),
+                Labeled("Key behavior",Switch("Hold to run",draft.Hold,x=>draft.Hold=x))));
+            var strip=new Canvas{Height=35,ClipToBounds=true};
+            var cursor=new Border{Background=B(Ink),Width=2,Height=35};
+            var timeline=Box(strip,Bg,5,8,Line);Add(panel,timeline,15);
+            var position=Note("Mint · sound   /   Violet · voice   /   Amber · stop",Muted,12);
+            Add(panel,position,5);
+            var at=Entry("0","Cue start in milliseconds");at.MaxLength=6;
+            var kindNames=new Dictionary<string,string>{{"Play sound","Play"},{"Stop sound","Stop"},{"Hold voice","Voice"},{"Restore voice","Restore"}};
+            string kind="Play";
+            int target=0;
+            var targetBox=Col();
+            var editBox=Col();Add(panel,editBox,8);
+            var rows=Col();
+            SceneCue editing=null;
+            Action drawStrip=()=>{
+                int ms;
+                if(!Int32.TryParse(duration.Text,out ms)||ms<100)ms=draft.Duration;
+                strip.Children.Clear();
+                double width=Math.Max(0,strip.ActualWidth-4);
+                for(int i=0;i<=10;i++)
+                {
+                    var tick=new Border{Background=B(Line),Width=1,Height=i%5==0?35:18};
+                    Canvas.SetLeft(tick,width*i/10);strip.Children.Add(tick);
+                }
+                foreach(var cue in draft.Cues)
+                {
+                    string color=cue.Kind=="Play"?Mint:cue.Kind=="Voice"?Lilac:Gold;
+                    var bar=new Border{Background=B(color),Height=cue.Kind=="Play"?29:17,Width=4,CornerRadius=new CornerRadius(2),ToolTip=cue.At+" ms  ·  "+cue.Kind};
+                    Canvas.SetTop(bar,35-bar.Height);Canvas.SetLeft(bar,width*Math.Min(1,cue.At/(double)Math.Max(100,ms)));strip.Children.Add(bar);
+                }
+                strip.Children.Add(cursor);Ui.Show(cursor,false);
+            };
+            strip.SizeChanged+=(s,e)=>drawStrip();duration.TextChanged+=(s,e)=>drawStrip();
+            strip.PreviewMouseLeftButtonDown+=(s,e)=>{
+                int ms;
+                if(Int32.TryParse(duration.Text,out ms)&&ms>0&&ms<=180000)
+                    at.Text=Math.Min(ms-1,(int)(ms*e.GetPosition(strip).X/Math.Max(1,strip.ActualWidth))).ToString();
+            };
+            Action targetPicker=()=>{
+                targetBox.Children.Clear();
+                if(kind=="Voice")
+                {
+                    if(target<0||target>=Controller.Voices.Length)target=1;
+                    Add(targetBox,Pick("Voice",Controller.Voices.ToList(),VoiceName(target),x=>target=Array.IndexOf(Controller.Voices,x)),0);
+                }
+                else if(kind=="Play"||kind=="Stop")
+                {
+                    var filter=Entry("","Find a pad by name or tag");
+                    var sound=Btn("",null,"down",Bg,Ink,"Choose sound");
+                    sound.HorizontalContentAlignment=HorizontalAlignment.Stretch;
+                    Action update=()=>{
+                        var match=app.Pads.FirstOrDefault(p=>p.Id==target);
+                        string display=match==null?"Choose a sound":match.Name+"  ·  "+match.Board;
+                        sound.Content=Split(Loc.Raw(display,13,Ink),Icon("down",Muted,15));
+                        Ui.Name(sound,"Choose sound · "+display);
+                    };
+                    if(target==0)target=hits.FirstOrDefault()?.Id??0;
+                    update();
+                    sound.Click+=(s,e)=>{
+                        string search=filter.Text.Trim();
+                        var options=app.Search(search).Take(80).Select(p=>Item(p.Name+"  ·  "+p.Board+"  #"+p.Id,()=>{target=p.Id;update();})).ToList();
+                        if(options.Count==0){Message("No matching pads. Search by name or tag.");return;}
+                        Pop(sound,options);
+                    };
+                    Add(targetBox,Labeled("Find sound · blank uses board",Field(filter)),0);
+                    Add(targetBox,sound,5);
+                }
+                else Add(targetBox,Note("Releases this scene’s voice and returns to the previous voice."),0);
+            };
+            var commit=Btn("Add cue",null,"plus",MintDim,Mint);
+            var cancel=Btn("Cancel edit",null);
+            // Rebuilding a cue editor only replaces its two column labels so the
+            // WPF controls shared with the draft have exactly one visual parent.
+            var pickSlot=Col();
+            Add(editBox,Pair(Labeled("At · ms",Field(at)),Labeled("Action",pickSlot)),0);
+            Add(editBox,targetBox);Add(editBox,Pair(commit,cancel));
+            Action editor=()=>{
+                pickSlot.Children.Clear();
+                string label=kindNames.FirstOrDefault(k=>k.Value==kind).Key;
+                pickSlot.Children.Add(Pick("Cue action",kindNames.Keys.ToList(),label,k=>{
+                    kind=kindNames[k];target=kind=="Voice"?1:0;targetPicker();
+                }));
+                targetPicker();
+                Look(commit,editing!=null?"Update cue":"Add cue",editing!=null?"check":"plus",MintDim,Mint);
+                Ui.Show(cancel,editing!=null);
+            };
+            Section(panel,"Cue list");Add(panel,rows,4);
+            Action redraw=null;
+            redraw=()=>{
+                rows.Children.Clear();drawStrip();
+                if(draft.Cues.Count==0)Add(rows,Note("Add a sound or voice cue above. Click the timeline to set its start."),4);
+                foreach(var item in draft.Cues.OrderBy(c=>c.At))
+                {
+                    var cue=item;
+                    string padName=(cue.Kind=="Play"||cue.Kind=="Stop")?app.Pads.FirstOrDefault(p=>p.Id==cue.Id)?.Name??"Missing pad #"+cue.Id:"";
+                    string label=cue.Kind=="Voice"?"Voice · "+VoiceName(cue.Id):cue.Kind=="Restore"?"Restore voice":cue.Kind+" · "+padName;
+                    var edit=Btn("",()=>{
+                        editing=cue;at.Text=cue.At.ToString();kind=cue.Kind;target=cue.Id;editor();panelScroll.ScrollToTop();
+                    },"edit",Clear,Muted,"Edit cue "+label);
+                    var remove=Btn("",()=>{if(editing==cue){editing=null;editor();}draft.Cues.Remove(cue);redraw();},"close",Clear,Muted,"Remove cue "+label);
+                    var row=Columns(76,-1,0);Put(row,T(Ms(cue.At),12,Muted,true));
+                    Put(row,T(label,13,cue.Kind=="Play"?Mint:cue.Kind=="Voice"?Lilac:Gold),1);Put(row,Row(edit,remove),2);
+                    Add(rows,row,2);
+                }
+            };
+            commit.Click+=(s,e)=>{
+                int ms,total;
+                if(!Int32.TryParse(duration.Text,out total)||total<100||total>180000){Message("Length must be 100 to 180,000 ms.");return;}
+                if(!Int32.TryParse(at.Text,out ms)||ms<0||ms>=total){Message("Choose a start inside this scene.");return;}
+                if(editing==null&&draft.Cues.Count>=64){Message("Each scene holds up to 64 cues.");return;}
+                if((kind=="Play"||kind=="Stop")&&target<=0){Message("Choose a sound first.");return;}
+                var cue=editing??new SceneCue();
+                cue.At=ms;cue.Kind=kind;cue.Id=target;
+                if(editing==null)draft.Cues.Add(cue);
+                editing=null;at.Text=Math.Min(total-1,ms+500).ToString();editor();redraw();
+            };
+            cancel.Click+=(s,e)=>{editing=null;editor();};
+            editor();redraw();
+            Add(panel,Note("Use absolute times from the start. Cues run on the Windows UI clock. Scene end stops its sounds and releases temporary voices. Rehearsal plays single sounds privately and skips voices.",Muted,12));
+            if(previous!=null)
+                Add(panel,Btn("Delete scene",()=>{if(Confirm("Delete scene “"+previous.Name+"”?")){app.DeleteScene(previous.Id);OpenScenes();}},null,RedDim,Red));
+            Add(panel,Btn("Back to scenes",OpenScenes));
+            Func<bool> collect=()=>{
+                if(editing!=null){Message("Update or cancel the cue edit first.");return false;}
+                draft.Name=name.Text.Trim();
+                if(!Int32.TryParse(duration.Text,out draft.Duration)){Message("Enter a length in milliseconds.");return false;}
+                string error=app.SceneIssue(draft);
+                if(error!=null){Message(error);return false;}
+                return true;
+            };
+            var rehearse=Btn("Rehearse",()=>{
+                if(app.PrivateScene){app.CancelScene();return;}
+                if(collect())app.StartScene(draft,true);
+            },"phones",LilacDim,Lilac);
+            var save=Btn("Save scene",()=>{
+                if(!collect())return;
+                string conflict=KeyConflict(draft.Key,-1,previous);
+                if(conflict!=null){Message("Shortcut already used by "+conflict+".");return;}
+                if(app.SaveScene(draft))OpenScenes();
+            },"check",Mint,MintInk);
+            Footer(Pair(rehearse,save));
+            bool active=false;
+            panelTick=()=>{
+                bool playing=app.PrivateScene&&app.RunningScene?.Id==draft.Id;
+                if(active!=playing)
+                {
+                    active=playing;
+                    Look(rehearse,active?"Stop":"Rehearse",active?"stop":"phones",LilacDim,Lilac);
+                    if(!active)position.Text="Mint · sound   /   Violet · voice   /   Amber · stop";
+                }
+                Ui.Show(cursor,active);
+                if(active)
+                {
+                    Canvas.SetLeft(cursor,Math.Max(0,strip.ActualWidth-2)*Math.Min(1,app.ScenePosition/(double)app.RunningScene.Duration));
+                    position.Text="Rehearsal on "+Monitor+"  ·  "+Ms(app.ScenePosition);
+                }
+            };
+            panelCleanup=()=>{if(app.PrivateScene&&app.RunningScene?.Id==draft.Id)app.CancelScene();};
+            panelTick();
+        }
+    }
+}

@@ -1,0 +1,124 @@
+# Relay handbook
+
+Start with headphones and a low monitor level. Pick **one** route below. If other people are listening, wait until you can test privately before enabling a send. Even with Relay disarmed, your existing mixer may still carry your microphone.
+
+[Download the Windows build](https://github.com/Slulisee/Relay/releases/tag/v0.1.0) · [Installation](#installation) · [Headphones only](#headphones-only) · [Voicemeeter Potato](#voicemeeter-potato) · [Windows with a virtual cable](#windows-with-a-virtual-cable) · [Troubleshooting](#troubleshooting)
+
+## Installation
+
+1. Use a Windows 11 x64 PC with desktop audio and .NET Framework 4.8 or later. Windows 10, Windows on ARM, macOS and Linux have no validated release. Windows N users may need the [Media Feature Pack](https://support.microsoft.com/en-us/windows/media-feature-pack-for-windows-n-8622b390-4ce6-43c9-9b42-549e5328e407).
+2. On the [release page](https://github.com/Slulisee/Relay/releases/tag/v0.1.0), expand **Assets** and get **RelaySetup.exe**. The GitHub source archives are for developers. The preview installer is unsigned. If Windows reports an unknown publisher, check the source and verify the download against **SHA256SUMS.txt**. Keep security controls in place.
+3. Double-click **RelaySetup.exe**. Choose whether to add a desktop shortcut, then **Install Relay**. It installs in `%LOCALAPPDATA%\Programs\Relay` for the current account and adds a Start menu entry. No mixer or driver is installed or reconfigured.
+4. For a portable copy, extract **Relay-Windows-x64.zip** to a writable folder and run **Relay.exe**. Keep the helper programs next to it. Both editions normally use the same local library.
+5. The first launch builds eight starter sounds locally. Press **F1** for the guide. The program opens disarmed. The upper **Connect** button opens **Audio setup**. The panel has a second **Connect** button to apply your route.
+
+To check the downloaded file in PowerShell, open the Downloads folder in Terminal and run this command. Compare all 64 hexadecimal digits.
+
+```powershell
+Get-FileHash .\RelaySetup.exe -Algorithm SHA256
+```
+
+## Headphones only
+
+Use this route to explore voices and sounds without installing anything else.
+
+1. In **Audio setup**, choose **Windows audio**. Choose a physical microphone or the pads-only input. Set **Monitor · A1** to your headphones. Leave **Broadcast output · B1** at **No output · local only**.
+2. Click **Connect** at the bottom. Click the **headphones** on a pad. It should play locally. Click the headphones again to stop the preview.
+3. Choose **Enable Local** to operate the pad grid without a broadcast device. Keep **Monitor on** to hear pads. For live microphone audition, complete the [channel check](#check-your-microphone), then use **Listen**. Never monitor your mic through loudspeakers.
+4. To let another Windows app hear you, follow one of the next two routes. Ordinary physical microphone inputs do not accept audio playback.
+
+## Voicemeeter Potato
+
+The Potato adapter processes the existing B1 mix in place. It expects one physical microphone on strip 1 feeding B1 and a working A1 monitor. Use the Windows route if your mix is more complex. Take a screenshot or save your mixer configuration before manually changing a routing button.
+
+```text
+physical mic → Potato hardware input 1 → B1 → Relay voice + pads → B1 master → Voicemeeter Out B1 → chat
+                                             Relay private preview → A1 → headphones
+```
+
+1. Open [Voicemeeter Potato](https://vb-audio.com/Voicemeeter/potato.htm). Set **A1** to headphones. Verify your physical mic is the first hardware input. Its **B1** button must be on. Other strips, including the game and chat return, must have **B1** off. Do not select B1 as a new microphone strip.
+2. In your game, Discord or OBS mic source, select **Voicemeeter Out B1**. Keep your speaker output separate. Remove duplicate microphone sources from the receiving app. Keep desktop or A1 loopback capture out of the mix if previews should stay private.
+3. In Relay choose **Audio setup → Voicemeeter Potato → Connect**. Check the route and meter. No sound is sent by pressing a pad while disarmed. Try a pad's headphones icon first.
+4. Do the channel check below. When alone in a test session, choose **Enable B1**. Speak, trigger a short pad and stop it. Verify the app's input meter responds to each. Choose **Dispatch**, speak again, then **Clean**. A dry second voice usually means the mic was also routed directly to the chat or recording app.
+5. **B1 active** disarms Relay's live controls. **Disconnect** releases the insert and Potato continues running. **Stop sounds** stops pads and previews. It leaves the selected voice in place.
+
+## Windows with a virtual cable
+
+A virtual cable gives your chat app a selectable microphone. Relay does not bundle a kernel driver. If you have an existing mixer or virtual pair, use its corresponding endpoints. If needed, obtain [VB-CABLE from VB-Audio](https://vb-audio.com/Cable/) and follow the vendor's installation instructions, including any administrator and restart prompts. That is a separate installation.
+
+```text
+physical mic → Relay → CABLE Input (playback) → CABLE Output (recording) → chat
+              Relay → headphones (local monitor)
+```
+
+1. Choose **Windows audio**. Pick the physical mic and real headphones. Set **Broadcast output** to **CABLE Input**. Never use your loudspeakers for that output.
+2. In the receiving app, select **CABLE Output** as its microphone and your headphones as speakers. Never return the cable to Relay's own mic input. Keep monitor and broadcast devices distinct.
+3. Choose **Connect**, check your microphone channel and use the headphones icon on a pad. The receiving meter should stay silent on private preview. Choose **Enable Send** to send the mix. Test speech and a pad in the receiving app.
+4. If you need only a soundboard, choose the pads-only input. To return to normal, disarm, disconnect and reselect your physical mic in the other app.
+
+## Check your microphone
+
+Open **Audio setup → Check microphone** after connecting. Stay quiet for two seconds and speak normally for four. The L and R meters show the two channels. Select **Left mic** or **Right mic** if that is where the voice is. Use **Both channels** only for matched audio. **Original stereo** preserves the input without enabling effects. **Center mic in Clean** is useful for a mono mic wired to one side. Choose **Apply route**. Applying a route while active returns you to disarmed.
+
+**Mute B1**, **Mute Send** and **Mute Local** apply to Relay while attached. Unmuting leaves playback disarmed. If the engine closes, the original Potato mic can return. For privacy, use your hardware mute or Potato's master mute. A private cue still goes to your local device and can be recorded by any app capturing that output.
+
+## Make the board yours
+
+- **Preferences → Appearance & language** changes the interface while Relay is running. On a smaller window, click the sliders icon at the upper right. Use System language, English, Deutsch, Français or Español. Some diagnostics, device names, voice names, optional extensions and the installer use English or the Windows language.
+- Choose Paper, Graphite, Blueprint, Plum, Frost or System, then one of five accents. Pick **Print** for identifying artwork, **Waveforms** to see envelopes or **Plain** for minimal detail. Pad size, sidebar, voice shortcuts, durations, meters, reduced motion and reopening the last board are independent switches. Windows high contrast takes precedence over custom colors.
+- Choose **Import** or drop audio files or a folder. WAV is a useful first test. Windows Media Foundation handles installed formats. An existing FFmpeg on PATH can extend support. Missing codecs can prevent a given file from opening.
+- Choose **New board** or use the menu beside the board name. Drag pads in an ordinary unfiltered board to move them. Use the right-click menu to star, duplicate, edit or move a sound without playing it. Use **Ctrl+click** to select several, **Shift+click** for a range and **Edit batch** to change the selection together.
+- Search across boards with **Ctrl+K**. Try `tag:effect`, `key:F8`, `board:Favorites`, `loop:true` or `<3s`. Add searchable terms or a transcript in the editor. Recent keeps the last 100 used pads. Compact view prioritizes starred sounds.
+- Open a pad's **…** or press **F2**. Drag the waveform edges to trim. Scroll to zoom, Shift+scroll to pan. Adjust level, pan, fades, pitch, speed, reverse and normalization. Give the sound a key, color, print, cooldown and optional exclusive group. Pads in one exclusive group replace one another. **Preview** auditions the edit locally. **Save** commits it. **Export WAV** writes a new 48 kHz stereo PCM file.
+- Playback choices include one shot, restart, play/stop, pause/resume, overlap, hold, hold loop and loop. Try restart for short cues, hold loop for a temporary ambience, and a shared exclusive group for mutually exclusive tracks.
+- **Create effect** generates an original sound on the PC. **Text to speech** uses installed Windows desktop voices. [Templates](https://github.com/Slulisee/Relay/blob/main/docs/Speech.md) support editable fields, pauses, pronunciation rules and a headphone preview. **Capture** records a mic or a selected application for up to 30 seconds. Finish or discard the draft. Optional mic replay keeps 5, 15 or 30 seconds for **Save recent audio**. It starts off. Record only material you are allowed to capture.
+
+Right-click a sound and open **Find similar or transcribe** to compare its sound with other pads, or use an installed desktop speech recognizer. Check the draft before saving. Choose **Slice, isolate & tag** to review cut points, phase, center or sides and suggested tags. Stereo channel separation cannot reliably separate individual instruments. Recording quality, language and background music affect recognition. [Discovery guide](https://github.com/Slulisee/Relay/blob/main/docs/Discover.md)
+
+**VST3 effects** opens the offline effect renderer. Use trusted installed plugins only. A worker runs plugin code with your account's permissions. It can fail independently of the live mixer, but is not a security sandbox. [Plugin guide](https://github.com/Slulisee/Relay/blob/main/docs/Vst.md)
+
+## Voice and performance
+
+Use **Voice studio** to choose a voice after enabling the correct route. **Clean** restores the ordinary signal. **Amount**, **Pitch**, **Tone** and **Room** shape the preset. **Save preset** keeps a variation. The voice rack affects speech before mixing pads. **Listen** monitors your own mic locally. Turn off hardware monitoring first to avoid two copies of your voice.
+
+Right-click a pad and choose **Listen as caller** to test a recording with an effect, bandwidth limit, mono, gate or available Opus codec. It approximates a receiving client. The actual call app may have different settings, noise removal or packet loss. Use its own input test before a session.
+
+Relay includes twenty fixed effects, three locally learned spectral colors and a slot for a personal timbre. The learned path changes frequency balance and adds buffering. It does not imitate another speaker's identity. Voice lock can silence speech while a learned effect is unavailable. Switch to **Clean** to restore your own voice intentionally. See the [voice and training guide](https://github.com/Slulisee/Relay/blob/main/docs/Voices.md).
+
+Use **Preferences** for separate live and headphone levels, plus ducking. Ducking turns pads down while you speak. Set it to 0 dB to disable it. Save cue sequences in **Scenes** and use **Rehearse** to preview their sounds privately. A live scene requires an enabled output.
+
+## Keyboard and controllers
+
+| Shortcut or control | Action |
+|---|---|
+| F1 / Escape | Open guide / dismiss the current view |
+| Ctrl+K, then Down | Search and focus a result |
+| Arrows, Space, Enter | Move between pads, preview privately, trigger an enabled pad |
+| F2 / right click | Edit a focused pad / open its actions |
+| Ctrl+O / Ctrl+V | Import files / paste copied files |
+| Ctrl+A / Ctrl+Z | Select visible results / undo a library change |
+| Ctrl+M | Toggle the compact, always-on-top board |
+| Ctrl+Shift+F10 / F11 / F12 | Default global stop / mute / clean shortcuts when enabled |
+
+Global shortcuts start off. Enable them under **Hotkeys**, resolve any conflicts and test from another window. App profiles can select a board for a foreground game. MIDI and XInput controllers are opt-in. The [controller guide](https://github.com/Slulisee/Relay/blob/main/docs/Controllers.md) covers assignments and feedback. The [remote guide](https://github.com/Slulisee/Relay/blob/main/docs/Remote.md) covers a session-only local web controller and pairing. A remote cannot enable output or unmute.
+
+## Save, move and remove
+
+1. Use the board menu **Export pack** to make a `.relaypack`. A pack includes the full underlying audio for each sound, even when trimmed, and may contain transcripts, tags and custom names. Check them before sharing. Local paths and hotkeys are removed. A pack is a board exchange, not a backup of voice profiles or external controls.
+2. Use **Import pack** to make a separate board. Reassign hotkeys. Before a major change, close Relay and back up the entire `%LOCALAPPDATA%\Relay` folder. Restore that folder while the app is closed. Keep your copy private.
+3. To update, quit Relay from the tray, save a backup and run the newer installer. Keep all portable files from the same version. To go back, use an earlier package with its matching data backup.
+4. To remove an installed copy, close Relay and use **Settings → Apps → Installed apps → Relay → Uninstall**. For portable use, remove the extracted program folder. Both leave the local library in place. Restore the original input inside your chat app. Manage external drivers separately.
+
+## Troubleshooting
+
+| Symptom | What to check |
+|---|---|
+| I hear it but others don't | A headphones button is private. Check the enabled route, **Monitor** versus broadcast, B1 master, the receiving mic selector, push-to-talk and the app's input sensitivity. |
+| My voice is doubled | Keep one microphone source in chat or OBS. Disable direct monitoring or **Listen**. Do not return the chat output to the mic bus. |
+| Effects do nothing | Choose the actual L/R voice channel, apply the route, enable playback and confirm the receiving app uses the mixed mic. |
+| No audio, `0x8889000A` | Another app may hold the endpoint exclusively. Use Potato's A1 while Potato owns the headphones, or select a different available playback device. |
+| OUT callback is busy | Another client owns the Potato insert. Close it deliberately if appropriate or choose Windows audio. Relay does not take it over. |
+| Crackles or a late scene | Check missed callbacks, close heavy jobs, choose a simpler voice and test the device buffer separately. The displayed period is only one device block. |
+| Missing sound or failed import | Use **Relink file**, check codecs and free space, or try a short WAV. Four hours is the source ceiling. Pitch, speed and reverse use a 128 MiB processing limit, about 349 s at normal speed. Trim first. |
+| The app vanished | Check the notification area. Restore from the tray, or turn off **Minimize to tray**. |
+| Need help | [Open an issue](https://github.com/Slulisee/Relay/issues) with version, Windows build, route type and reproduction steps. Remove personal names, tokens, recordings and paths. |
