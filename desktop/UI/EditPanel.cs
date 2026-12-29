@@ -192,6 +192,10 @@ namespace Relay
             transcript.AcceptsReturn=true;transcript.TextWrapping=TextWrapping.Wrap;transcript.Height=64;transcript.VerticalScrollBarVisibility=ScrollBarVisibility.Auto;
             Add(content,Labeled("Transcript or searchable description",Field(transcript)));
             Add(content,Pair(Tune("Cooldown",0,5000,draft.CooldownMs,25,Ms,x=>draft.CooldownMs=x),Tune("Max copies",1,16,draft.MaxCopies,1,x=>x.ToString("0"),x=>draft.MaxCopies=(int)x)));
+            var priorities=new List<string>{"Low","Normal","High"};
+            var priority=Pick("Playback priority",priorities,priorities[Math.Max(0,Math.Min(2,draft.Priority))],v=>draft.Priority=priorities.IndexOf(v));
+            Add(content,Pair(Labeled("Playback priority",priority),Labeled("At capacity",Switch("Protect",draft.ProtectPlayback,v=>draft.ProtectPlayback=v))));
+            Add(content,Note("When all 16 slots are full, new sounds can replace unprotected sounds of equal or lower priority. Group stops and repeat behavior still apply.",Muted,12),6);
             var sceneOptions=new[]{"Keep current voice"}.Concat(Controller.Voices).ToList();
             Add(content,Labeled("Scene voice",Pick("Scene voice",sceneOptions,sceneOptions[Math.Max(0,Math.Min(sceneOptions.Count-1,draft.SceneVoice+1))],x=>draft.SceneVoice=sceneOptions.IndexOf(x)-1)));
             Add(content,Note("Choose a voice to pair it with this sound on a live trigger. Headphone previews only audition the sound.",Muted,12));

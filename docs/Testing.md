@@ -1,6 +1,6 @@
 # Build, tests and remaining work
 
-Relay 0.3.0 is a **Windows x64 preview**. Use these results as examples from specific runs. It has separate simulated-host and hardware tests. No test in the default build opens a real audio callback or arms a real microphone.
+Relay 0.4.0 is a **Windows x64 preview**. Use these results as examples from specific runs. It has separate simulated-host and hardware tests. No test in the default build opens a real audio callback or arms a real microphone.
 
 ## Build from a checkout
 
@@ -24,6 +24,14 @@ The last command opens a separate simulation library and synthetic host. Exit th
 The extensions suite runs 50 [OBS checks](../tests/ObsTests.cs) against a fake WebSocket server on loopback. It requires Node.js 22+ and free loopback port 47632. The VST3 build and packaging retrieve pinned interface headers on first use and check a fixed SHA-256 digest. The Stream Deck packaging command installs a pinned Elgato CLI under build. For the optional Windows ML comparison see [voice test requirements](Voices.md). FFmpeg with libopus and a Windows desktop speech recognizer enable the optional codec and dictation checks.
 
 Packaging creates `dist\RelaySetup.exe`, a portable ZIP and SHA256SUMS.txt. The Stream Deck plugin is separate and included in the hashes if built first. Build the installer from a clean checkout. The installer refuses a staging payload whose file list disagrees with its allowlist.
+
+## 0.4.0 routing and processing
+
+The [Potato fixture](../tests/PotatoTests.cpp) runs the production adapter against controlled answers, including invalid assignments and a callback owned by another program. [Signal tests](../tests/SignalTests.cs) check the timing report, mute with a stalled control pipe, session interruption and replay privacy. [Priority tests](../tests/PriorityTests.cs) cover overload. See [Listening test](Listening.md) for known-delay and blind-playback checks and [Stem separation](Stems.md) for optional offline model checks. The ordinary suite can run without weights.
+
+A disarmed Potato trial on the development system processed 940 callbacks at 48 kHz / 512 in ten seconds, averaging 15 µs with a 116 µs peak and no observed misses. Private A1 playback and the Windows local monitor worked. The independent receiver check is separate.
+
+The Release build matched its scalar reference in 2,250 block comparisons across 64 planes, with no observed C++ heap calls during processing. With 16 looping sounds the median fell from 86.0 to 33.6 µs in a short comparison. Both paths missed one period in that comparison. A longer optimized run processed 2,700,000 blocks with a 33.3 µs median, 100.7 µs p99, 258.5 µs p99.9, a 16.15 ms maximum and **seven periods over budget**. Sampled private bytes stayed at 49,967,104 after warmup. This failed the zero-miss target. Neither a low median nor a passing functional exit code overrides that result. See the [benchmark details](Engine.md).
 
 ## 0.3.0 controls and performance
 
@@ -80,4 +88,4 @@ python .\tests\WindowsAudio.py ([Security.Principal.WindowsIdentity]::GetCurrent
 
 The most important checks are real B1 delivery, mute recovery with an independent receiver, a matched speech comparison, a long gaming soak, driver changes, physical controllers, screen readers and first-time user trials. The device period shown in the UI is **not** end-to-end delay. No claim is made that Relay has beaten other products.
 
-The current version uses CPU spectral timbre conversion and an offline VST3 helper. It lacks a bundled virtual mic driver, real-time third-party plugin graph, third-party neural model hosting and learned source separation. CUDA is optional for offline comparison of the built-in timbre models. Watched folders import new content one way. The [handbook](Handbook.md) describes the available routes and controls.
+The current version uses CPU spectral timbre conversion and an offline VST3 helper. It lacks a bundled virtual mic driver, real-time third-party plugin graph, arbitrary live neural voice model hosting and a bundled neural separation model. CUDA is optional for offline comparison of the built-in timbre models. Watched folders import new content one way. The [handbook](Handbook.md) describes the available routes and controls.

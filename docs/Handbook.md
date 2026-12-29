@@ -2,12 +2,12 @@
 
 Start with headphones and a low monitor level. Pick **one** route below. If other people are listening, wait until you can test privately before enabling a send. Even with Relay disarmed, your existing mixer may still carry your microphone.
 
-[Download the Windows build](https://github.com/Slulisee/Relay/releases/tag/v0.3.0) · [Installation](#installation) · [Headphones only](#headphones-only) · [Voicemeeter Potato](#voicemeeter-potato) · [Windows with a virtual cable](#windows-with-a-virtual-cable) · [Troubleshooting](#troubleshooting)
+[Download the Windows build](https://github.com/Slulisee/Relay/releases/tag/v0.4.0) · [Installation](#installation) · [Headphones only](#headphones-only) · [Voicemeeter Potato](#voicemeeter-potato) · [Windows with a virtual cable](#windows-with-a-virtual-cable) · [Troubleshooting](#troubleshooting)
 
 ## Installation
 
 1. Use a Windows 11 x64 PC with desktop audio and .NET Framework 4.8 or later. Windows 10, Windows on ARM, macOS and Linux have no validated release. Windows N users may need the [Media Feature Pack](https://support.microsoft.com/en-us/windows/media-feature-pack-for-windows-n-8622b390-4ce6-43c9-9b42-549e5328e407).
-2. On the [release page](https://github.com/Slulisee/Relay/releases/tag/v0.3.0), expand **Assets** and get **RelaySetup.exe**. The GitHub source archives are for developers. The preview installer is unsigned. If Windows reports an unknown publisher, check the source and verify the download against **SHA256SUMS.txt**. Keep security controls in place.
+2. On the [release page](https://github.com/Slulisee/Relay/releases/tag/v0.4.0), expand **Assets** and get **RelaySetup.exe**. The GitHub source archives are for developers. The preview installer is unsigned. If Windows reports an unknown publisher, check the source and verify the download against **SHA256SUMS.txt**. Keep security controls in place.
 3. Double-click **RelaySetup.exe**. Choose whether to add a desktop shortcut, then **Install Relay**. It installs in `%LOCALAPPDATA%\Programs\Relay` for the current account and adds a Start menu entry. No mixer or driver is installed or reconfigured.
 4. For a portable copy, extract **Relay-Windows-x64.zip** to a writable folder and run **Relay.exe**. Keep the helper programs next to it. Both editions normally use the same local library.
 5. The first launch builds eight starter sounds locally. Press **F1** for the guide. The program opens disarmed. The upper **Connect** button opens **Audio setup**. The panel has a second **Connect** button to apply your route.
@@ -109,6 +109,14 @@ Use **Preferences** for separate live and headphone levels, plus ducking. Duckin
 3. Press **Ctrl+J** or use the wave icon by **Stop sounds** to open [Now playing](Transport.md). Pause one copy, drag the position and confirm **Seek**. **Solo** makes a private preview of a live sound. It leaves the live original playing.
 4. Open **Preferences → Appearance & language → Pin favorite voices**. Order your five picks from left to right. Choosing a pinned voice swaps it into that position. Clean stays first.
 5. Under [Hotkeys → Gestures](Controllers.md#keyboard-and-mouse-gestures), pick **Mouse 4**, **While held** and **Preview pad**, then a sound. Choose **Add gesture → Save shortcuts**. With global keys off, hold the button inside Relay to test. Release it to end the preview.
+
+## Check a sound before sharing it
+
+1. Open **Audio setup** and then [Signal check](Signal.md). Speak at your usual level with Relay disarmed. Check the left and right meters. A missed deadline or a growing drop count deserves a closer look.
+2. Open the pad menu and choose [Stem separation](Stems.md) → **Sustain and percussion → Separate**. Preview the attacks and the sustained sound separately. Use the existing pad for comparison. You can try this with a starter sound, without downloading a model.
+3. For a spoken pad, go to **Voice studio** → [Listening test](Listening.md). Choose a phrase, leave live output off and compare A, B and X. Keep a vote only after hearing each one.
+4. To keep an important sound playing on a busy board, open **Edit sound** → [Playback priority](PadMix.md). Use **Protect** sparingly. If all live slots are protected, a new pad can be refused. Stop and mute remain available.
+5. For a private draft, enable **Instant replay** in Capture and bind **Save recent audio** under Gestures. Choose **Off** to forget the rolling buffer. Disarm, mute and reconnect clear it too.
 
 ## Keyboard and controllers
 

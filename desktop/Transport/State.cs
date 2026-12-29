@@ -20,9 +20,17 @@ namespace Relay
     {
         readonly int[] transportFields=new int[6];
         int lastSolo;
+        bool prioritySupported;
+        long lastRejected;
         // Parse on the dispatcher only. Reuse rows and the six-field scratch buffer between polls.
         void ReadTransport(string[] status)
         {
+            long rejected;
+            if(status.Length>28&&long.TryParse(status[28],out rejected)){
+                if(prioritySupported&&rejected>lastRejected)
+                    Message("Playback full. Stop a sound or change its playback protection or priority.");
+                prioritySupported=true;lastRejected=rejected;
+            }else prioritySupported=false;
             if(status.Length<=27||entries.Count==0)return;
             string text=status[27];
             var f=transportFields;

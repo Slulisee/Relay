@@ -18,7 +18,7 @@ namespace Relay
         internal string Root;
         Media media;
         Storage db;
-        Link engine,loader;
+        Link engine,loader,emergency;
         Process audio;
         bool polling,closing,connecting,started,attached,simulated,loadingDevices;
         int revision,session,replayMode=-1;
@@ -77,13 +77,13 @@ namespace Relay
                     WriteOrder();db.Set("seed","1");
                 });
             }
-            if(db.Read("release")!="0.3.0")db.Set("release","0.3.0");
+            if(db.Read("release")!="0.4.0")db.Set("release","0.4.0");
         }
         internal void Start(){
             if(started)return;
             started=true;
             var suffix=simulated?"-test-"+testTag:"";
-            engine=new Link(suffix);loader=new Link(suffix);
+            engine=new Link(suffix);loader=new Link(suffix);emergency=new Link(suffix);
             saveTimer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(450)};
             saveTimer.Tick+=(s,e)=>{saveTimer.Stop();SaveSettings();};
             clock=new DispatcherTimer(DispatcherPriority.Background){Interval=TimeSpan.FromMilliseconds(38)};
@@ -131,9 +131,8 @@ namespace Relay
             if(r.Length>=18)State.Neural=I(r[17]);
             if(r.Length>24&&r[24]=="1"&&State.Armed)State.Note="Voice lock · waiting for the voice. Speech is muted.";
             if(State.Muted&&State.Loopback)CancelLoopback();
-            if((previous&&!State.Armed)||(was&&!State.Attached)){
-                Purge();Settings.Voice=0;State.Recording=false;Settings.Replay=0;replayMode=-1;
-            }
+            bool interrupted=ReadInterruptions(r);
+            if(interrupted||(previous&&!State.Armed)||(was&&!State.Attached))ClearCaptureSession();
             if(r.Length>16)SyncTokens(r[16]);
             ReadTransport(r);
             if(State.Recording&&CaptureSeconds>=29.9&&!capturePending)Capture();
@@ -152,7 +151,7 @@ namespace Relay
         }
         void Fail(Exception e){
             if(closing)return;
-            if(State.Attached||State.Armed)Purge();
+            if(State.Attached||State.Armed||State.Recording||Settings.Replay!=0)ClearCaptureSession();
             attached=false;State.Attached=State.Armed=State.Muted=State.Recording=false;
             State.Phase="offline";State.Note=e.Message;State.Left=State.Right=State.B1=State.A1=0;
             Refresh();Meters?.Invoke();
@@ -180,7 +179,7 @@ namespace Relay
         public async void Connect(){await ConnectAsync();}
         internal async Task<bool> ConnectAsync(){
             if(connecting||engine==null)return false;
-            connecting=true;Purge();Settings.Voice=0;Settings.Listen=false;
+            connecting=true;ClearCaptureSession();Settings.Listen=false;
             try {
                 if(audio!=null&&audio.HasExited){
                     var exe=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"RelayEngine.exe");
@@ -205,7 +204,7 @@ namespace Relay
         }
         public async void Disconnect(){
             if(connecting)return;
-            connecting=true;Purge();Settings.Replay=Settings.Voice=0;
+            connecting=true;ClearCaptureSession();
             try{await Send("DETACH");attached=false;Poll();}finally{connecting=false;}
         }
         public async void Arm(bool yes){await ArmAsync(yes);}
@@ -213,14 +212,39 @@ namespace Relay
             if(yes&&!State.Attached){Message("Connect your audio first.");return false;}
             if(yes&&State.Muted){Message("Unmute before enabling live pads.");return false;}
             if(yes&&RouteKey()!=connectedRoute){Message("Audio devices changed. Reconnect before arming.");return false;}
-            if(!yes)Purge();
+            if(!yes)ClearCaptureSession();
             bool result=await Send("ARM",yes?1:0);
             if(result){if(yes)await SendOptions();Poll();}
             return result;
         }
+        int interruptionCounter=-1;
+        bool ReadInterruptions(string[] r){
+            if(r.Length<=30)return false;
+            int id=I(r[29]);
+            bool changed=interruptionCounter>=0&&interruptionCounter!=id;
+            interruptionCounter=id;
+            if(changed)Message("Session interrupted. Playback and replay cleared.");
+            return changed;
+        }
+        internal void ClearCaptureSession(){
+            Purge();Settings.Voice=Settings.Replay=0;replayMode=-1;
+            if(!State.Loopback)State.Recording=false;
+        }
         public async void Mute(bool yes){
-            Purge();Settings.Voice=0;Settings.Replay=0;replayMode=-1;
-            if(await Send("MUTE",yes?1:0))Poll();
+            if(closing||emergency==null)return;
+            // Keep mute and explicit unmute ordered on a dedicated pipe. A
+            // worker cold start, decoder, or status query must not stall mute.
+            Task<string[]> pending=null;
+            try{pending=emergency.Send("MUTE",yes?1:0);}catch(IOException){}
+            ClearCaptureSession();
+            try{
+                if(pending==null)throw new IOException();
+                await pending;Poll();
+            }catch(Exception e){
+                if(closing)return;
+                if(yes&&await Send("MUTE",1)){Poll();return;}
+                Message(yes?"Mute not confirmed. Check hardware mute.":e.Message);
+            }
         }
         public async void Stop(){
             ResetGestures();
@@ -305,7 +329,7 @@ namespace Relay
             SaveSettings();
             if(engine!=null){
                 if(audio!=null&&!audio.HasExited)try{engine.Send("STOP");engine.Send("QUIT").Wait(3000);}catch(Exception){}
-                engine.Dispose();loader.Dispose();
+                engine.Dispose();loader.Dispose();emergency?.Dispose();
             }
             db?.Dispose();db=null;
             audio?.Dispose();audio=null;

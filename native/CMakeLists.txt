@@ -42,3 +42,8 @@ if(WIN32 AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/main.cpp")
     target_compile_definitions(RelayEngine PRIVATE RELAY_STANDALONE=1)
   endif()
 endif()
+
+if(WIN32 AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/stems/main.cpp")
+  add_executable(RelayStems stems/main.cpp)
+  target_link_libraries(RelayStems PRIVATE windowsapp)
+endif()

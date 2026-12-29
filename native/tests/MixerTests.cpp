@@ -216,25 +216,55 @@ void tests(){
     CHECK(!m.silenceUntilReady.load());
     std::cout<<"PASS reconstructed peak, fault teardown, anti-phase warning, pending lock and Clean\n";
 }
-void benchmark(int seconds,int n,bool endurance=false){
+#include "PerformanceTests.inl"
+void benchmark(int seconds,int n,bool endurance=false,bool optimized=true,bool diagnose=false){
     Clip clip;clip.rate=48000;clip.pcm.resize(2*48000);
     for(size_t i=0;i<clip.pcm.size();i++)clip.pcm[i]=.01f*std::sin(i*.1f);
-    auto holder=std::make_unique<Mixer>(n);auto& m=*holder;
+    auto holder=std::make_unique<Mixer>(n,optimized);auto& m=*holder;
     Fixture f;
     arm(m);Command options;options.op=Op::SetOptions;options.options.channel=1;
     Command v;v.op=Op::SetVoice;v.voice.id=1;
-    CHECK(m.send(options));CHECK(m.send(v));
+    CHECK(m.send(options));if(n)CHECK(m.send(v));
     for(int i=1;i<=n;++i)CHECK(m.send(pad(clip,i)));
     std::vector<double> times;
     constexpr size_t eightHours=48000ull*3600*8/512;
-    if(endurance)times.reserve(eightHours);
+    // Commit the test harness's time log before monitoring memory growth.
+    if(endurance){times.resize(eightHours);times.clear();}
+    uint64_t warm=0,maximum=0;
+    constexpr double period=512.0/48000*1e6;
+    struct Sample {size_t index;double wall;uint64_t cycles;};
+    std::array<Sample,32> overdue{};
+    Sample longest{},mostCycles{};
+    uint64_t totalCycles=0;
+    size_t kept=0;
+    auto cycles=[]() -> uint64_t {
+#ifdef _WIN32
+        ULONG64 value=0;
+        CHECK(QueryThreadCycleTime(GetCurrentThread(),&value));
+        return value;
+#else
+        throw std::runtime_error("Thread cycle diagnostics require Windows");
+#endif
+    };
     using clock=std::chrono::steady_clock;
     const auto start=clock::now();
     for(;;){
+        uint64_t before=diagnose?cycles():0;
         auto t=clock::now();m.process(f.b);auto end=clock::now();
-        times.push_back(std::chrono::duration<double,std::micro>(end-t).count());
+        uint64_t cost=diagnose?cycles()-before:0;
+        const double us=std::chrono::duration<double,std::micro>(end-t).count();
+        if(diagnose){
+            Sample sample{times.size(),us,cost};
+            totalCycles+=cost;
+            if(us>=period&&kept<overdue.size())overdue[kept++]=sample;
+            if(us>longest.wall)longest=sample;
+            if(cost>mostCycles.cycles)mostCycles=sample;
+        }
+        times.push_back(us);
         if(endurance){
             if(times.size()%1000==0){
+                if(times.size()==10000)warm=maximum=privateBytes();
+                if(times.size()%10000==0)maximum=std::max(maximum,privateBytes());
                 CHECK(m.metrics.voice==1&&m.metrics.count==n);
                 f.preserved(true,true);
                 for(int p : {0,1,40,41})for(int i=0;i<512;++i)CHECK(std::isfinite(f.b.write[p][i]));
@@ -242,18 +272,44 @@ void benchmark(int seconds,int n,bool endurance=false){
             if(times.size()==eightHours)break;
         }else if(end-start>=std::chrono::seconds(seconds))break;
     }
-    CHECK(m.metrics.voice==1&&m.metrics.count==n);
+    CHECK(m.metrics.voice==(n?1:0)&&m.metrics.count==n);
     std::sort(times.begin(),times.end());
     auto at=[&](double p){return times[size_t(p*(times.size()-1))];};
-    std::cout<<"Synthetic OUT 48k/512 Dispatch + "<<n<<" looping pads + duck + A1. Blocks "<<times.size()
+    if(!optimized)std::cout<<"Scalar reference. ";
+    std::cout<<"Synthetic OUT 48k/512 "<<(n?"Dispatch":"Clean")<<" + "<<n<<" looping pads + duck + A1. Blocks "<<times.size()
         <<", microseconds p50 "<<at(.5)<<", p99 "<<at(.99)<<", p99.9 "<<at(.999)<<", max "<<times.back()
         <<", deadline misses "<<(times.end()-std::lower_bound(times.begin(),times.end(),512.0/48000*1e6))<<"\n";
+    if(endurance&&warm){
+        std::cout<<"Measured private bytes warm "<<warm<<", peak "<<maximum<<", growth "<<(maximum-warm)
+            <<" after 10000 blocks, sampled every 10000 blocks\n";
+        CHECK(maximum-warm<10*1024*1024);
+    }
+    if(endurance){
+        bool ok=at(.99)<=.20*period&&at(.999)<=.35*period&&times.back()<period;
+        std::cout<<(ok?"PASS":"FAIL")<<" accelerated callback timing budgets, including zero missed periods\n";
+    }
+    if(diagnose){
+        // Raw executing-thread cycles are diagnostic only. Never convert them
+        // to duration, discard outliers or adjust the measured wall time.
+        auto report=[](const char* label,Sample s){
+            const auto first=(s.index*512)%48000;
+            std::cout<<label<<" block "<<s.index+1<<", wall us "<<s.wall<<", thread cycles "<<s.cycles
+                <<", crosses loop boundary "<<(first+512>48000)<<"\n";
+        };
+        std::cout<<"Diagnostic only. Mean thread cycles per block "<<totalCycles/times.size()<<"\n";
+        report("Longest wall interval",longest);report("Highest cycle count",mostCycles);
+        for(size_t i=0;i<kept;i++)report("Miss",overdue[i]);
+    }
 }
 #include "TransportTests.inl"
 int main(int argc,char** argv){
     try{
-        tests();padMixTests();transportTests();
+        tests();padMixTests();transportTests();priorityTests();streamSpanTests();referenceTests();
         if(argc>1&&std::string(argv[1])=="--eight-hour-equivalent")benchmark(0,16,true);
+        else if(argc>1&&std::string(argv[1])=="--diagnose-timing")benchmark(0,16,true,true,true);
+        else if(argc>1&&std::string(argv[1])=="--compare-paths"){
+            for(int n:{0,16,32})for(bool fast:{false,true})benchmark(2,n,false,fast);
+        }
         else if(argc>1)benchmark(std::clamp(std::atoi(argv[1]),1,60),argc>2?32:16);
         return 0;
     } catch(const std::exception& e){std::cerr<<"FAIL "<<e.what()<<"\n";return 1;}

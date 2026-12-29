@@ -28,17 +28,18 @@ namespace Relay
         public async void Capture(){
             if(capturePending)return;
             if(State.Loopback){StopLoopback(true);return;}
+            int current=session;
             capturePending=true;
             try{
                 if(!State.Recording){
                     if(!State.Attached||State.Muted){Message("Connect an unmuted microphone to record.");return;}
-                    if(await Send("CAPTURE","BEGIN")){
+                    if(await Send("CAPTURE","BEGIN")&&current==session&&!closing){
                         State.Recording=true;recordAt=time.ElapsedMilliseconds;
                         replayMode=-1;Settings.Replay=0;
                     }
                 }else{
                     string tmp=media.Temp(".wav");
-                    try{await loader.Send("CAPTURE","END",tmp);Draft(tmp,"Voice");}
+                    try{await loader.Send("CAPTURE","END",tmp);if(current==session&&!closing)Draft(tmp,"Voice");else File.Delete(tmp);}
                     catch(Exception e){Message(e.Message);await Send("CAPTURE","CANCEL");if(File.Exists(tmp))File.Delete(tmp);}
                     finally{State.Recording=false;}
                 }
@@ -50,8 +51,9 @@ namespace Relay
         }
         public async void SaveReplay(int seconds){
             if(!State.Attached||State.Recording||Settings.Replay==0){Message("Enable replay before saving a clip.");return;}
+            int current=session;
             string path=media.Temp(".wav");
-            try{await loader.Send("SAVE",Math.Min(Settings.Replay,seconds),path);Draft(path,"Replay");}
+            try{await loader.Send("SAVE",Math.Min(Settings.Replay,seconds),path);if(current==session&&!closing)Draft(path,"Replay");else File.Delete(path);}
             catch(Exception e){if(File.Exists(path))File.Delete(path);Message(e.Message);}
         }
         public async void StartLoopback(int pid){

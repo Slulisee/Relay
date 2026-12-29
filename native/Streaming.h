@@ -35,6 +35,19 @@ public:
     // occurs on the streaming worker or at quiescent process shutdown.
     void release() noexcept{done.store(true,std::memory_order_release);}
     bool failed()const noexcept{return broken.load(std::memory_order_relaxed);}
+    // Audio consumer only. A pointer is stable until consumeBlock advances the
+    // ring. A wrap or a late reader falls back to the single-frame path.
+    const float* peekBlock(int frames) noexcept {
+        const auto offset=unsigned(cursor&(length-1));
+        if(offset+frames>length)return nullptr;
+        if(available-cursor<uint64_t(frames))available=head.load(std::memory_order_acquire);
+        return available-cursor>=uint64_t(frames)?data.data()+offset*2:nullptr;
+    }
+    void consumeBlock(int frames) noexcept {
+        const auto prior=cursor;
+        cursor+=frames;
+        if((prior>>9)!=(cursor>>9))tail.store(cursor&~uint64_t(511),std::memory_order_release);
+    }
     bool pull(float& l,float& r) noexcept{
         if(cursor==available){
             available=head.load(std::memory_order_acquire);

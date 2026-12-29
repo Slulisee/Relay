@@ -373,7 +373,7 @@ namespace Relay
             Pad p=c.Pad;
             var actions=new List<Tuple<string,Action>>{
                 Item("Edit pad   ·   F2",()=>OpenPad(p)), Item("Preview on "+Monitor,()=>Preview(p)),
-                Item("Clip Studio",()=>OpenClipStudio(p)),Item("Listen as caller",()=>OpenCaller(p)),Item("Find similar or transcribe",()=>OpenDiscover(p)),Item("VST3 effects",()=>OpenVst(p)),
+                Item("Clip Studio",()=>OpenClipStudio(p)),Item("Stem separation",()=>OpenStems(p)),Item("Listen as caller",()=>OpenCaller(p)),Item("Find similar or transcribe",()=>OpenDiscover(p)),Item("VST3 effects",()=>OpenVst(p)),
                 Item("Stop this sound",()=>app.StopPad(p)), Item(p.Favorite?"Remove star":"Star for compact view",()=>Star(p)),
                 Item("Assign MIDI or gamepad",()=>OpenControls(p)),Item("Duplicate",()=>app.Duplicate(p)),Item("Move earlier",()=>app.Move(p,-1)),Item("Move later",()=>app.Move(p,1)),
                 Item("Export clip…",()=>ExportClip(p)),Item("Prepare WAV drag",()=>PrepareDrag(p)), Item("Relink file…",()=>Relink(p)),null,Item("Remove pad…",()=>Remove(p))

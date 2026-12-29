@@ -1,0 +1,114 @@
+using System;
+using System.IO;
+using System.Globalization;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Diagnostics;
+using static Relay.Ui;
+
+namespace Relay
+{
+    internal sealed class SignalHealth
+    {
+        internal long Blocks,Misses,Drops,Overflows;
+        internal int Median,P99,P999,Rate,Frames,Eq;
+        internal double Master,Guard,Correlation;
+        internal double Period {get{return Rate<=0?0:1000000.0*Frames/Rate;}}
+        internal bool Late {get{return Misses>0||Drops>0||Overflows>0;}}
+        internal bool NearBudget {get{return Blocks>=1000&&(P99==0||P999==0||P99>Period*.20||P999>Period*.35);}}
+        internal static SignalHealth Parse(string[] raw){
+            if(raw==null||raw.Length!=15||raw[0]!="OK"||raw[1]!="1")throw new InvalidDataException();
+            Func<int,long> n=i=>{long v;if(!long.TryParse(raw[i],NumberStyles.None,CultureInfo.InvariantCulture,out v))throw new InvalidDataException();return v;};
+            Func<int,double> f=i=>{double v;if(!double.TryParse(raw[i],NumberStyles.Float,CultureInfo.InvariantCulture,out v)||double.IsInfinity(v)||double.IsNaN(v))throw new InvalidDataException();return v;};
+            var s=new SignalHealth{Blocks=n(2),Median=checked((int)n(3)),P99=checked((int)n(4)),P999=checked((int)n(5)),
+                Misses=n(6),Drops=n(7),Overflows=n(8),Guard=f(9),Master=f(10),Eq=raw[11]=="-1"?-1:checked((int)n(11)),
+                Correlation=f(12),Rate=checked((int)n(13)),Frames=checked((int)n(14))};
+            if(s.Eq>1||s.Guard<0||s.Guard>1||s.Master< -60||s.Master>12||s.Rate>192000||s.Frames>8192)throw new InvalidDataException();
+            return s;
+        }
+        internal string Summary(){
+            return String.Format(CultureInfo.InvariantCulture,"Blocks {0} · p50/p99/p99.9 bounds (µs, 0 = unavailable) {1}/{2}/{3}\nMisses {4} · drops {5} · overflows {6}\nLimiter multiplier {7:0.000} · correlation {8:0.00}",
+                Blocks,Median,P99,P999,Misses,Drops,Overflows,Guard,Correlation);
+        }
+    }
+
+    public partial class Controller
+    {
+        internal async Task<SignalHealth> ReadHealth(){
+            if(!State.Attached||engine==null)throw new InvalidOperationException();
+            return SignalHealth.Parse(await engine.Send("HEALTH"));
+        }
+    }
+
+    public sealed partial class MainWindow
+    {
+        void OpenSignal(){
+            var host=PanelView("Signal check");
+            var panel=Col();
+            var idle=Col();
+            Add(host,idle,0);Add(host,panel,0);
+            Add(idle,T("Connect your audio first.",16,Ink,true),0);
+            Add(idle,Note("Connect in Audio setup. Keep pads disarmed while you check the mic and timing."));
+            Section(idle,"Signal path");
+            Add(idle,Note(S.Standalone?"Microphone → Relay → monitor":"Strip 1 → Relay → B1",Ink),6);
+            Add(idle,Note("This panel reads levels and timing. It never plays a test sound.",Muted));
+            var result=Note("Connect your audio first.",Muted);
+            var baseRow=Note("",Muted,13);
+            Add(panel,result,0);Add(panel,baseRow,4);
+            var meter=Columns(-1,-1,-1);
+            var stats=Enumerable.Range(0,3).Select(i=>T("—",18,Ink,true)).ToArray();
+            string[] labels={"p50","p99","p99.9"};
+            for(int i=0;i<3;i++)Put(meter,Col(T(labels[i],12,Muted),Space(stats[i],0,5)),i);
+            Add(panel,Box(meter,Bg,12,10));
+            Add(panel,Note("Callback time in µs since connection. Upper bounds exclude the driver, device and chat delay.",Muted,12),6);
+            var totals=Note("",Ink);Add(panel,totals);
+            Section(panel,"Signal path");
+            var path=Note("",Ink);Add(panel,path,4);
+            var bus=Note("",Muted);Add(panel,bus,7);
+            var warning=Note("",Gold);Add(panel,warning,6);
+            var post=Note("EQ and gain on the B1 master act after Relay. Confirm the final level with the Windows meter.",Muted,12);Add(panel,post);
+            string last="";
+            var copy=Btn("Copy anonymous report",()=>{
+                try{Clipboard.SetText(app.SupportReport()+(last==""?"":"\n"+last));Message("Copied the local activity report.");}
+                catch(Exception e){Message(e.Message);}
+            });
+            Add(host,copy,16);
+            var routes=Btn("Audio setup",OpenRoutes,"link");
+            if(S.Standalone)Footer(routes);
+            else Footer(Pair(routes,Btn("Check B1",OpenRouteCheck,"wave")));
+            var next=Stopwatch.StartNew();
+            bool busy=false,closed=false;
+            Action draw=async ()=>{
+                if(closed||busy)return;
+                busy=true;
+                try{
+                    panel.Visibility=Live.Attached?Visibility.Visible:Visibility.Collapsed;
+                    idle.Visibility=Live.Attached?Visibility.Collapsed:Visibility.Visible;
+                    if(!Live.Attached){result.Text="Connect your audio first.";result.Foreground=B(Gold);
+                        baseRow.Text=totals.Text=path.Text=warning.Text=bus.Text=last="";
+                        foreach(var t in stats)t.Text="—";return;}
+                    var s=await app.ReadHealth();if(closed||!Live.Attached)return;
+                    last=s.Summary();
+                    result.Text=s.Late?"Missed audio deadline or dropped work":s.NearBudget?"Above target":s.Blocks<1000?"Collecting timing samples…":"Within timing targets";
+                    result.Foreground=B(s.Late?Red:s.NearBudget?Gold:s.Blocks<1000?Muted:Mint);
+                    baseRow.Text=(app.Fake?Loc.Text("Simulation")+" · ":"")+s.Rate+" Hz · "+s.Frames+" · "+(s.Period/1000).ToString("0.00",Inv)+" ms";
+                    int[] values={s.Median,s.P99,s.P999};
+                    for(int i=0;i<3;i++)stats[i].Text=values[i]==0?"—":"≤ "+values[i];
+                    totals.Text=Loc.Text("Callbacks")+"   "+s.Blocks.ToString("N0",Inv)+"\n"+Loc.Text("Misses")+"   "+s.Misses+"   ·   "+Loc.Text("Drops")+"   "+s.Drops+"   ·   "+Loc.Text("Overflows")+"   "+s.Overflows;
+                    Func<double,string> peak=x=>x<=0?"−∞":(20*Math.Log10(x)).ToString("0.0",Inv);
+                    path.Text="L  "+peak(Live.Left)+"   R  "+peak(Live.Right)+"   dBFS\n"+(S.Standalone?"OUT":"B1")+"  "+peak(Live.B1)+"    "+(S.Standalone?"MON":"A1")+"  "+peak(Live.A1)+"   dBFS\n"+
+                        Loc.Text("Limiter")+"   "+peak(s.Guard)+" dB   ·   "+Loc.Text("Correlation")+"   "+s.Correlation.ToString("0.00",Inv);
+                    post.Visibility=bus.Visibility=s.Eq<0?Visibility.Collapsed:Visibility.Visible;
+                    bus.Text=s.Eq<0?"":"B1   "+Db(s.Master)+"   ·   EQ   "+Loc.Text(s.Eq==1?"On":"Off");
+                    warning.Text=s.Eq>=0&&s.Master>0?"B1 gain adds level after limiting. Check for clipping.":s.Eq==1?"B1 EQ can change peak levels.":s.Correlation<-.65&&Live.Left>.001&&Live.Right>.001?"Check mono compatibility.":"";
+                warning.Visibility=warning.Text==""?Visibility.Collapsed:Visibility.Visible;
+                }catch(Exception){if(!closed){last=baseRow.Text=totals.Text=path.Text=warning.Text=bus.Text="";
+                    foreach(var t in stats)t.Text="—";result.Text="Timing unavailable";result.Foreground=B(Gold);}}
+                finally{next.Restart();busy=false;}
+            };
+            panelTick=()=>{if(next.ElapsedMilliseconds>=500)draw();};
+            panelCleanup=()=>closed=true;draw();
+        }
+    }
+}

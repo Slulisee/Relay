@@ -10,7 +10,7 @@ $fx=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
 $dest=[IO.Path]::GetFullPath([IO.Path]::Combine($root,$OutDir))
 New-Item -ItemType Directory -Force -Path $dest | Out-Null
 if(!$DesktopOnly){& "$root\native\build.ps1" -SkipTest:$SkipTest}
-$components='RelayEngine','RelayCodec','RelayCapture','RelayNeural','RelayRouteCheck'
+$components='RelayEngine','RelayCodec','RelayCapture','RelayNeural','RelayRouteCheck','RelayStems'
 foreach($component in $components){
   $file="$root\native\out\Release\$component.exe"
   if(Test-Path -LiteralPath $file){Copy-Item -LiteralPath $file -Destination $dest -Force}
@@ -30,13 +30,13 @@ foreach($doc in 'LICENSE','README.md','NOTICE.md'){
     if(Test-Path -LiteralPath "$root\$doc"){Copy-Item -LiteralPath "$root\$doc" -Destination $dest -Force}
 }
 # Keep the offline manual within the installer's existing allowlist. Only public guides go in.
-$chapters='Handbook','Start-DE','Start-FR','Start-ES','RouteCheck','SpeechLevel','PadMix','ClipStudio','Transport','Library','Voices','Rack','Caller','Speech','Discover','Controllers','Scenes','Setlists','Obs','Remote','Vst'
+$chapters='Handbook','Start-DE','Start-FR','Start-ES','RouteCheck','Signal','SpeechLevel','Listening','Stems','PadMix','ClipStudio','Transport','Library','Voices','Rack','Caller','Speech','Discover','Controllers','Scenes','Setlists','Obs','Remote','Vst'
 $manual=foreach($chapter in $chapters){
     $path=Join-Path $root "docs\$chapter.md"
     if(Test-Path -LiteralPath $path){
         $body=[IO.File]::ReadAllText($path).Trim()
-        $body=$body -replace '\]\(\.\./','](https://github.com/Slulisee/Relay/blob/v0.3.0/'
-        $body=$body -replace '\]\((?=[A-Za-z0-9-]+\.md)','](https://github.com/Slulisee/Relay/blob/v0.3.0/docs/'
+        $body=$body -replace '\]\(\.\./','](https://github.com/Slulisee/Relay/blob/v0.4.0/'
+        $body=$body -replace '\]\((?=[A-Za-z0-9-]+\.md)','](https://github.com/Slulisee/Relay/blob/v0.4.0/docs/'
         $body
     }elseif(!$DesktopOnly){throw "Missing offline chapter $chapter"}
 }

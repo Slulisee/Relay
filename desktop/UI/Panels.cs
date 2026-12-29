@@ -182,7 +182,7 @@ namespace Relay
             });
             Add(panel,Note("Messages are kept locally for this session. Check them before sharing."),0);
             Add(panel,Note(Live.Note,Mint));
-            Add(panel,copy);
+            Add(panel,Pair(copy,Btn("Signal check",OpenSignal,"wave")));
             if(messages.Count==0)Add(panel,Note("No recent messages."));
             foreach(string message in messages.ToList())Add(panel,Note(message,Muted,13));
         }

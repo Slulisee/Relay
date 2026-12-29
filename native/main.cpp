@@ -74,7 +74,7 @@ LRESULT CALLBACK events(HWND window,UINT msg,WPARAM wp,LPARAM lp){
         if(wp==WTS_SESSION_LOCK||wp==WTS_SESSION_LOGOFF||wp==WTS_REMOTE_DISCONNECT||wp==WTS_CONSOLE_DISCONNECT)app->execute("LOCK");
         if(wp==WTS_SESSION_UNLOCK||wp==WTS_REMOTE_CONNECT||wp==WTS_CONSOLE_CONNECT)app->execute("UNLOCK");
     }
-    if(msg==WM_POWERBROADCAST&&wp==PBT_APMSUSPEND&&app)app->execute("ARM\t0");
+    if(msg==WM_POWERBROADCAST&&wp==PBT_APMSUSPEND&&app)app->execute("SUSPEND");
     if(msg==WM_ENDSESSION&&wp&&app)app->execute("DETACH");
     return DefWindowProcW(window,msg,wp,lp);
 }

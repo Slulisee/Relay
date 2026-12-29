@@ -15,6 +15,7 @@ namespace Relay
         public int Sessions,Clients;
         public bool Partial;
         public double Peak;
+        internal bool NearFullScale {get{return Peak>=Math.Pow(10,-0.1/20);}}
         internal static B1Report Parse(string line)
         {
             string[] fields=(line??"").TrimEnd('\r','\n').Split('\t');
@@ -98,7 +99,11 @@ namespace Relay
                         Labeled("Active sessions",T(r.Sessions.ToString(Inv),23,Ink,true))),3);
                     if(meter){
                         Add(results,T("Peak · 1 s",14,Ink,true));
-                        if(r.Peak>0)Add(results,T((20*Math.Log10(r.Peak)).ToString("0.#",Inv)+" dBFS",22,Mint,true),2);
+                        if(r.Peak>0){
+                            bool hot=r.NearFullScale;
+                            Add(results,T((20*Math.Log10(r.Peak)).ToString("0.##",Inv)+" dBFS",22,hot?Red:Mint,true),2);
+                            if(hot)Add(results,Note("Near full scale. Check B1 gain and EQ for clipping.",Gold));
+                        }
                         else Add(results,Note(r.Peak<0?"Windows did not provide a level.":"No level reported. The endpoint may be idle or silent.",Gold),2);
                     }
                 }catch(OperationCanceledException){}

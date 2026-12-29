@@ -30,6 +30,7 @@ if(!$UseCMake) {
   if(Test-Path "$PSScriptRoot\dsp\worker.cpp") { $commands+="$cl ..\..\dsp\worker.cpp /Fe:RelayNeural.exe" }
   if(Test-Path "$PSScriptRoot\codec\Decode.cpp") { $commands+="$cl ..\..\codec\Decode.cpp /Fe:RelayCodec.exe" }
   if(Test-Path "$PSScriptRoot\codec\AppCapture.cpp") { $commands+="$cl ..\..\codec\AppCapture.cpp /Fe:RelayCapture.exe" }
+  if(Test-Path "$PSScriptRoot\stems\main.cpp") { $commands+="$cl ..\..\stems\main.cpp /Fe:RelayStems.exe /link windowsapp.lib" }
   if(Test-Path "$PSScriptRoot\codec\RouteCheck.cpp") { $commands+="$cl ..\..\codec\RouteCheck.cpp /Fe:RelayRouteCheck.exe" }
 }
 & $env:ComSpec /d /s /c ($commands -join ' && ')

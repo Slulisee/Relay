@@ -23,6 +23,7 @@ namespace Relay
             var statusText=Note("",Mint);
             var metrics=Note("",Muted,12);
             Add(panel,Box(Col(statusText,Space(metrics,0,5)),Bg,12,10),0);
+            Add(panel,Btn("Signal check",OpenSignal,"wave",MintDim,Mint),6);
             var routes=Col();
             var choose=Col();
             var defaults=new[]{"Voicemeeter Potato","Windows audio"};
@@ -98,7 +99,7 @@ namespace Relay
                 if(windows&&((output!=""&&!app.Outputs.ContainsKey(output))||(cue!=""&&!app.Outputs.ContainsKey(cue))||(mic!=""&&!app.Inputs.ContainsKey(mic))))
                 { Message("A selected device is unavailable. Refresh the list and choose a device.");return; }
                 bool changedRoute=windows!=S.Standalone||windows&&(mic!=S.MicDevice||cue!=S.MonitorDevice||output!=S.OutputDevice);
-                if(Live.Muted&&changedRoute&&!Confirm("Reconnecting can expose the original mic. Mute the physical mic or the mixer's master output before continuing."))return;
+                if(Live.Muted&&(changedRoute||!Live.Attached)&&!Confirm("Reconnecting can expose the original mic. Mute the physical mic or the mixer's master output before continuing."))return;
                 if(Live.Armed)app.Arm(false);
                 S.Standalone=windows;S.MicDevice=mic;S.MonitorDevice=cue;S.OutputDevice=output;S.Channel=channel;S.Center=center;
                 if(changedRoute||!Live.Attached)app.Connect();else app.ApplySettings();
@@ -118,7 +119,7 @@ namespace Relay
                 if(msg!=statusBefore){statusBefore=msg;statusText.Text=msg;}
                 if(attachedBefore!=st.Attached)
                 {
-                    attachedBefore=st.Attached;detach.IsEnabled=st.Attached;
+                    attachedBefore=st.Attached;detach.IsEnabled=st.Attached||st.Phase=="fault";
                     Look(apply,st.Attached?"Apply route":"Connect","link",Mint,MintInk);
                 }
                 string info=st.Attached?st.Rate.ToString("N0",Inv)+" Hz   ·   "+st.Frames+" frames   ·   "+st.CallbackUs.ToString("0.#",Inv)+" µs   ·   "+st.Misses+" misses":"Audio engine  ·  "+st.Phase;
@@ -218,7 +219,7 @@ namespace Relay
             Section(panel,"Live effects");Add(panel,bank);
             Section(panel,"Neural color");
             var worker=Note("",Lilac);Add(panel,worker,6);Add(panel,neural);
-            Add(panel,Btn("Voice lab",OpenVoiceLab,"tune",Ink,Bg));
+            Add(panel,Pair(Btn("Voice lab",OpenVoiceLab,"tune",Ink,Bg),Btn("Listening test",OpenListening,"phones")));
             Add(panel,Btn("Train or import My timbre",OpenTraining,"wave"));
             Add(panel,Switch("Voice lock",S.VoiceLock,v=>{S.VoiceLock=v;app.ApplySettings();}));
             Add(panel,Note("Voice lock silences missed neural audio. Turn it off for a radio effect during worker stalls. Disconnecting Relay can restore the original microphone."));
@@ -260,6 +261,7 @@ namespace Relay
             Add(panel,save);
             Section(panel,"Make a sound");
             Add(panel,Pair(Btn("Text to speech",OpenSpeech),Btn("Create effect",OpenEffects)));
+            int replayBefore=-1;
             bool rec=!Live.Recording;
             panelTick=()=>{
                 if(rec!=Live.Recording)
@@ -268,7 +270,10 @@ namespace Relay
                     Look(capture,rec?"Finish & save":"Record mic",rec?"stop":"record",RedDim,Red);
                 }
                 cancel.IsEnabled=rec;
-                save.IsEnabled=S.Replay>0&&Live.Attached;
+                bool available=Live.Attached&&!Live.Muted&&!Live.Recording;
+                if(choices[1].IsEnabled!=available)for(int i=1;i<choices.Count;i++)choices[i].IsEnabled=available;
+                if(replayBefore!=S.Replay){replayBefore=S.Replay;repaint();}
+                save.IsEnabled=S.Replay>0&&Live.Attached&&!Live.Muted&&!Live.Recording;
                 elapsed.Text=rec?"●  "+Time(app.CaptureSeconds):Live.Attached?"Ready":"Offline";
                 capture.IsEnabled=(Live.Attached||rec)&&!Live.Loopback;
             };

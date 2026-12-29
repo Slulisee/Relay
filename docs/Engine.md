@@ -15,6 +15,37 @@ python .\native\tests\Smoke.py ([Security.Principal.WindowsIdentity]::GetCurrent
 
 The [build script](../native/build.ps1) locates MSVC using vswhere. Its default direct build links the static CRT. The optional [CMake project](../native/CMakeLists.txt) is also supplied. A local environment that blocks per-user named pipes can prevent the smoke test or a compiler service from starting. Run in an ordinary signed-in desktop session. No audio driver installation or change to the Windows default endpoint is needed to run tests.
 
+For isolated performance and playback checks use the Test configuration.
+
+```powershell
+.\native\build.ps1 -Config Test
+.\native\out\Test\RelayTests.exe --compare-paths
+.\native\out\Test\RelayTests.exe --eight-hour-equivalent
+.\native\out\Test\RelayTests.exe --diagnose-timing
+.\tests\PriorityTests.ps1 -Config Test
+.\tests\TransportTests.ps1 -Config Test
+python .\native\tests\Smoke.py ([Security.Principal.WindowsIdentity]::GetCurrent().User.Value) --exe .\native\out\Test\RelayEngine.exe
+```
+
+[Performance tests](../native/tests/PerformanceTests.inl) compare the optimized mixer against its scalar reference over 2,250 deterministic blocks at 44.1, 48 and 96 kHz, including odd frame counts, independent sends, crossfades, limiter behavior, requests to stop and changes in gain. The check compares all 64 output planes bit for bit and instruments ordinary and aligned C++ allocation and deletion on the calling thread. Ring tests also cross two stream wraps.
+
+`--compare-paths` times the current scalar and optimized paths separately for Clean and 16 or 32 ready clips with Dispatch. `--eight-hour-equivalent` renders 2,700,000 synthetic blocks at 48 kHz with 512 frames, Dispatch, ducking, 16 ready stereo clips and headphone monitoring. It checks untouched planes and finite samples every 1,000 blocks. The harness commits its timing log before collecting Windows private-byte readings at 10,000-block intervals. The timing report uses unrounded 20% and 35% period limits at p99 and p99.9, with any callback at or over one period counted as a miss. Check the printed budget result alongside the exit code. This accelerated run measures mixer code and includes scheduling delays during that code. It omits the physical host, endpoint transport, game workload and eight hours of elapsed wall time.
+
+`--diagnose-timing` runs the same number of blocks separately on Windows. The harness reads the test thread's CPU cycle count on each side of the measured wall interval. It reports the mean, the slowest wall interval, the most cycles and the first 32 over-budget intervals, including whether each spans a source loop boundary. This instrumentation runs only in the test program. A long wall interval with a typical cycle count warrants investigating scheduling and system contention. The counters alone cannot identify the cause. The harness counts every missed period against the original wall-time budget.
+
+### Development measurements for 0.4
+
+The following local runs used the 2,700,000-block workload. Times are microseconds per block. The period is 10,666.67 µs. The archived 0.3.0 result and a repeat of the previous Test binary show run-to-run variation.
+
+| Synthetic run | Median | p99 | p99.9 | Maximum | Period misses |
+|---|---:|---:|---:|---:|---:|
+| Archived 0.3.0 | 72.9 | 240.9 | 549.9 | 22,482.2 | 7 |
+| Previous Test binary, repeated | 66.1 | 186.5 | 428.9 | 10,507.2 | 0 |
+| Optimized Test build | 33.1 | 90.5 | 227.7 | 19,271.1 | 2 |
+| Optimized Test build with cycle diagnostics | 33.2 | 98.8 | 241.7 | 15,213.4 | 2 |
+
+The optimized median and p99 were about half the previous Test run. **Both optimized runs failed the zero-miss requirement.** Neither showed sampled private-memory growth after warmup. During the diagnostic run the two misses consumed 298,620 and 270,480 test-thread cycles, compared with a 165,041-cycle mean. Neither crossed a loop boundary. The largest cycle count occurred during a separate 362.3 µs loop-boundary block. Keep wall-time misses visible even when the cycle count is low. These results do not establish eight-hour live stability.
+
 - [RelayTests](../native/tests/MixerTests.cpp) owns a deterministic fake 64-plane host. It checks all 24 combinations of 44.1/48/96 kHz and 64/128/256/480/512/960/1024/2048 samples, cross-plane aliases, clean identity, preview isolation through arming, voice filtering before clips, mic capture, mute, saturated queues, release, invalid formats and sample bounds. Its optional numeric argument runs a processor benchmark for that many wall-clock seconds. A further argument selects 32 overlapping voices. The live default is 16. The printed timings measure block code only.
 - [Smoke.py](../native/tests/Smoke.py) launches a uniquely named fake host beside any live instance. It uses two simultaneous pipe clients and a temporary directory, including a 351-second PCM fixture. It checks duplicate process refusal, commands, trim, group behavior, playback, mute, replay, recording, voice loss policy, stream lifetime and clean reconnect. Its fake source is a generated test signal. No sound devices or microphone are opened in that mode.
 - Both suites passed locally, including 16 concurrent streamed instances, a seven-frame cold loop and a missing locked neural profile. The smoke test required a normal Windows pipe-capable process. These tests are separate from physical receiver, game-load, hardware and endurance testing.
@@ -48,6 +79,10 @@ The [Windows adapter](../native/standalone/Standalone.cpp) uses shared-mode WASA
 
 [The mixer](../native/Mixer.cpp) receives bounded commands through a 1,024-entry single-producer queue and consumes at most 64 per block. Mute, stop generation and route invalidation are independent of ordinary queue capacity. A trigger owns a clip reference until released, including while paused or fading. The control side retires media only after callback ownership ends. Stop fades use about 3 ms. Mute and route invalidation purge sends instead of allowing tails to replay.
 
+The normal budget is 16 live slots, one preview and eight short release tails. The stress harness can run 32 live slots. After free and releasing slots, automatic replacement considers only unprotected sounds of equal or lower priority. A paused sound or one whose last block peaked below approximately −50 dBFS after pad gain and the louder send receives preference. Lower priority and then older start order resolve ties. A full tail pool can also reject a replacement. A pad's own copy limit and explicit stops take precedence over protection. The [desktop](../desktop/Transport/State.cs) surfaces the rejection counter as a message. The separate preview and emergency controls stay available.
+
+Clean pass-through skips the output mix when no audio needs adding. Input meters and duck detection remain active. For steady live blocks the engine checks every source span before moving any cursor. It computes the voice and duck curve once, then accumulates interleaved stereo frames with baseline x64 SSE2 in playback order. Matching headphone and live sends share a sum. Independent sends have separate sums and retain their pan. The scalar path handles boundaries, release tails, gain transitions, private previews and stream wraps. Both paths use the same output guard and advance a given playhead only once.
+
 A selected mic channel feeds one [voice processor](../native/dsp/Voice.h). Speech drives the duck envelope before clips enter. Each playback head advances once regardless of how many destinations hear it. The local mix limits the added signal against the existing A1 program. The live mix uses a sample guard followed by a stereo-linked, in-block estimate of intersample peaks at four times the host rate. This leaves dry-only frames untouched. It is an estimate, with an endpoint approximation at block boundaries. A downstream compressor, master gain, resampler, codec or unmodified dry signal can still clip.
 
 [The controller](../native/Commands.cpp) reads interleaved stereo 48 kHz float32 little-endian files from absolute local paths. It validates finite PCM on read and resamples via a windowed-sinc table when the host rate differs. Source offsets always use 48 kHz frames. Clips up to eight seconds stay resident. For larger sources up to four hours the cache retains the first 250 ms at the requested trim start. The file remains open for later pages.
@@ -65,6 +100,7 @@ Mic replay is opt-in. The ring stores pre-voice, pre-pad samples, with optional 
 | Command and ordered fields | Behavior |
 |---|---|
 | STATUS | Read the status record below. |
+| HEALTH | Version 1 record. After OK and version come the recent attachment's observed callback count, histogram median, p99 and p99.9 upper bounds in microseconds, period misses, dropped plays, queue overflows, live guard gain, B1 master gain in dB, bus EQ flag, mic correlation, rate and frames. Standalone reports −1 for the unavailable EQ flag. |
 | BACKEND VM or BACKEND WASAPI | Select a backend while disconnected. |
 | WASAPI DEVICES | Returns triples of direction, endpoint ID, display name. |
 | WASAPI CONFIG mic monitor output | A dash selects a default mic or headphones and disables the live destination. The input ID `none` means pads only. |
@@ -73,7 +109,7 @@ Mic replay is opt-in. The ring stores pre-voice, pre-pad samples, with optional 
 | OPTIONS channel monitor listen liveGain localGain duckDb center | Channel 0 keeps stereo dry and blocks voice effects. 1 uses left, 2 right, 3 the average. Switches are 0/1. Gains are 0–4 linear. Ducking is 0–40 dB. |
 | VOICE id amount pitch tone room [lock [studio formant]] | 0 Clean, 1–20 DSP, 21–24 neural color. Amount, tone and room span 0–1, pitch −12 to +12 semitones. Lock defaults to 1. Locked warm-up or a missing profile can hold speech silent. Select Clean or another valid voice to clear. Lock 0 permits aligned fallback on neural misses. The optional studio flag and formant shift from −6 to +6 semitones apply to neural IDs only. |
 | LOAD id path [startFrame], CACHED id, UNLOAD id | Load an .f32 clip, check current-rate availability or retire a cached clip. Active instances keep their reference. |
-| PLAY id token preview loop gain pan startFrame endFrame fadeInMs fadeOutMs group maxCopies [liveSend monitorSend duck otherPads crossfadeMs] | Positive ID and token. Preview 1 uses only A1, even when disarmed. Gain 0–4 linear. Local pan −1 to +1. End 0 means file end, otherwise exclusive. Group 0 means none. Maximum copies 1–32 within the active slot budget. The optional five fields are a single extension. Both sends use 0–2 linear, duck is 0 or 1, otherPads is 0 mix / 1 mute / 2 stop, crossfade spans 0–200 ms. Defaults are 1, 1, 1, 0, 0. |
+| PLAY id token preview loop gain pan startFrame endFrame fadeInMs fadeOutMs group maxCopies [liveSend monitorSend duck otherPads crossfadeMs [priority protect]] | Positive ID and token. Preview 1 uses only A1, even when disarmed. Gain 0–4 linear. Local pan −1 to +1. End 0 means file end, otherwise exclusive. Group 0 means none. Maximum copies 1–32 within the active slot budget. Both sends use 0–2 linear, duck is 0 or 1, otherPads is 0 mix / 1 mute / 2 stop, crossfade spans 0–200 ms. The final optional pair selects priority 0 low / 1 normal / 2 high and protection 0 or 1. Defaults for the two extensions are 1, 1, 1, 0, 0 and 1, 0. |
 | RELEASE token, STOPID id, STOPGROUP group, PAUSE id | Release one token, stop live copies of a clip, stop a positive live group, or toggle pause for live copies. |
 | SEEK token frame | Jump inside this copy's current selection. The offset is measured in 48 kHz frames from the trim start, with an exclusive upper bound. The selected start, end and loop points survive the jump. |
 | PAUSETOKEN token value | Set this copy's paused state explicitly, 1 paused or 0 running. Seeking a paused copy leaves it paused. |
@@ -82,7 +118,7 @@ Mic replay is opt-in. The ring stores pre-voice, pre-pad samples, with optional 
 | SOLO token privateToken | Fork a live playhead into the single private preview slot, using a distinct positive token. Requires a valid monitor, armed and unmuted route. See [Now playing](Transport.md). |
 | REPLAY seconds, SAVE seconds path | Select 0, 5, 15 or 30 seconds of mic history. Save up to the last requested 1–30 seconds to a new .wav file. |
 | CAPTURE BEGIN, CAPTURE END path, CAPTURE CANCEL | Begin a mic recording, save as a new WAV, or discard. |
-| LOCK, UNLOCK | Local session transitions. Lock invalidates live playback and history. |
+| LOCK, UNLOCK, SUSPEND | Local session transitions. Lock and suspend invalidate live playback and history. Unlock leaves playback disarmed. |
 
 The [pad controls](PadMix.md) share a single playhead per trigger. Crossfaded loops consume the blended head at the seam. Streamed clips require the overlap to fit the 250 ms resident region. LOAD with the intended trim start before triggering a streamed crossfade.
 
@@ -96,6 +132,8 @@ STATUS reports these tab-delimited fields at zero-based positions.
 | 17–20 | Neural state 0 offline / 1 warm / 2 paused, L/R correlation, dropped instances, command overflows |
 | 21–26 | Total callbacks, peak callback microseconds, history mode (256 is recording), held speech silence, active stream rings, intersample guard gain |
 | 27 | Comma-separated playheads. Each record is `token:position:frames:flags:level:fadeMs`. Position and duration use the trimmed 48 kHz timeline. Flags sum 1 paused, 2 looping, 4 preview, 8 solo, 16 fading. Level is the target multiplier in thousandths. Fade time remaining rounds up to whole milliseconds. Empty when idle. |
+| 28 | Cumulative plays refused at capacity, also included in the dropped instance count. |
+| 29–30 | Session interruption count and current lock state. |
 
 Playback commands use the token from PLAY or SOLO. The client must issue distinct tokens for all active and queued copies, including previews. [Commands.cpp](../native/Commands.cpp) resolves the token to its published instance sequence and original clip. A streamed seek or solo allocates a new reader on the control thread, preserving the original trim range on subsequent loops. [Mixer.cpp](../native/Mixer.cpp) checks the sequence again before applying the request. Stops and route changes invalidate queued jumps. A released or replaced item cannot receive a late edit. A successful response means queued, with the result visible on a later STATUS poll.
 

@@ -274,7 +274,18 @@ std::string Controller::status()const{
                 <<':'<<std::lround(row.level*1000)<<':'<<(int64_t(row.fadeLeft)*1000+rate-1)/rate;
         }
     }
+    result<<'\t'<<m.rejected.load()<<'\t'<<interruptions<<'\t'<<locked;
     return result.str();
+}
+std::string Controller::health()const{
+    const auto& m=mixer.metrics;
+    const auto times=m.timing.summarize();
+    std::ostringstream out;
+    out<<"OK\t1\t"<<times.total<<'\t'<<times.median<<'\t'<<times.p99<<'\t'<<times.p999
+       <<'\t'<<m.misses.load()-initialMisses<<'\t'<<m.drops.load()-initialDrops<<'\t'<<m.overflows.load()-initialOverflows
+       <<'\t'<<std::setprecision(7)<<m.guardGain.load()<<'\t'<<route.masterDb<<'\t'<<(windowsMode?-1:route.equalizer)
+       <<'\t'<<m.correlation.load()<<'\t'<<m.rate.load()<<'\t'<<m.frames.load();
+    return out.str();
 }
 std::string Controller::inspect(){
     if(attached){poll(true);return phase=="attached"?"OK":"ERR\t"+note;}
@@ -292,6 +303,9 @@ std::string Controller::open(){
     if(attached)return phase=="attached"?"OK":"ERR\tDisconnect and retry";
     require(!locked,"Unlock Windows before connecting");
     auto check=inspect();if(check!="OK")return check;
+    require(!vm.isOpen(),"Disconnect the previous audio callback before attaching");
+    mixer.metrics.timing.clear();
+    initialMisses=mixer.metrics.misses.load();initialDrops=mixer.metrics.drops.load();initialOverflows=mixer.metrics.overflows.load();
     mixer.fault=NoFault;
     mixer.enabled=false;
     mixer.changeFlags(0,FlagMask,true);
@@ -388,11 +402,13 @@ std::string Controller::dispatch(const Args& a,std::unique_ptr<Clip>& incoming,u
     auto& op=a[0];
     const auto arity=[&](size_t n){require(a.size()==n,"Incorrect number of parameters");};
     if(op=="STATUS"){arity(1);return status();}
+    if(op=="HEALTH"){arity(1);return health();}
     if(op=="QUIT"){arity(1);auto r=close();if(r=="OK")quitting=true;return r;}
     require(!quitting,"Engine closing");
-    if(op=="LOCK"||op=="UNLOCK"){
-        locked=op=="LOCK";
-        if(locked){mixer.changeFlags(0,Live,true);mixer.stopSounds();}
+    if(op=="LOCK"||op=="UNLOCK"||op=="SUSPEND"){
+        arity(1);
+        if(op!="SUSPEND")locked=op=="LOCK";
+        if(locked||op=="SUSPEND"){++interruptions;mixer.changeFlags(0,Live,true);mixer.stopSounds();}
         return "OK";
     }
     if(op=="INSPECT"){arity(1);return inspect();}
@@ -478,7 +494,7 @@ std::string Controller::dispatch(const Args& a,std::unique_ptr<Clip>& incoming,u
         require(!c.voice.id||settings.channel,"Confirm a microphone channel first");
         require(!c.voice.id||((flags&Live)&&!(flags&Mute)),"Arm B1 before selecting a voice");
     }else if(op=="PLAY"){
-        require(a.size()==13||a.size()==18,"Incorrect number of PLAY parameters");
+        require(a.size()==13||a.size()==18||a.size()==20,"Incorrect number of PLAY parameters");
         auto& p=c.play;
         p.id=id(a[1]);p.token=id(a[2]);p.preview=flag(a[3]);p.loop=flag(a[4]);
         require(p.preview?bool(flags&Headphones):((flags&Live)&&!(flags&Mute)),
@@ -497,7 +513,7 @@ std::string Controller::dispatch(const Args& a,std::unique_ptr<Clip>& incoming,u
         p.fadeIn=int(double(num(a[9],0.f,300000.f))*sr*.001);
         p.fadeOut=int(double(num(a[10],0.f,300000.f))*sr*.001);
         p.group=num(a[11],0,INT_MAX);p.copies=num(a[12],1,32);
-        if(a.size()==18){
+        if(a.size()>=18){
             p.liveSend=num(a[13],0.f,2.f);
             p.monitorSend=num(a[14],0.f,2.f);
             p.duck=flag(a[15]);
@@ -505,6 +521,7 @@ std::string Controller::dispatch(const Args& a,std::unique_ptr<Clip>& incoming,u
             int overlap=int(std::lround(double(num(a[17],0.f,200.f))*sr*.001));
             if(p.loop)p.crossfade=std::min(overlap,(p.end-p.start)/2);
         }
+        if(a.size()==20){p.priority=num(a[18],0,2);p.protect=flag(a[19]);}
         if(p.clip->stream){
             const auto headEnd=p.clip->headStart+int(p.clip->pcm.size()/2);
             p.residentEnd=p.start>=p.clip->headStart&&p.start<headEnd?std::min(headEnd,p.end):p.start;

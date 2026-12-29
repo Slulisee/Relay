@@ -73,8 +73,8 @@ namespace Relay
                     main.Loaded+=(s,e)=>app.Start();
                     main.Closed+=(s,e)=>{keys?.Dispose();keys=null;};
                     SystemEvents.SessionSwitch+=(s,e)=>{
-                        if(e.Reason==SessionSwitchReason.SessionLock)
-                            wpf.Dispatcher.BeginInvoke(new Action(()=>{if(app.State.Recording)app.CaptureCancel();app.Stop();if(app.State.Armed)app.Arm(false);}));
+                        if(e.Reason==SessionSwitchReason.SessionLock||e.Reason==SessionSwitchReason.RemoteDisconnect||e.Reason==SessionSwitchReason.ConsoleDisconnect)
+                            wpf.Dispatcher.BeginInvoke(new Action(()=>{if(app.State.Recording)app.CaptureCancel();app.ClearCaptureSession();app.Stop();if(app.State.Armed)app.Arm(false);}));
                     };
                     return wpf.Run(main);
                 }catch(Exception e){

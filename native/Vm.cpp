@@ -39,6 +39,7 @@ Vm::~Vm(){
     if(fakeThread.joinable()){fakeRun=false;fakeThread.join();}
     if(library&&!logged&&!owned&&!started&&!inFlight.load())FreeLibrary(library);
 }
+#ifndef RELAY_VM_FIXTURE
 bool Vm::load(){
     if(library)return true;
     wchar_t uninstall[32768]{};
@@ -72,6 +73,7 @@ bool Vm::load(){
     }
     return true;
 }
+#endif
 std::string Vm::inspect(){
     if(simulated)return "OK";
     if(!load())return "ERR\tVoicemeeter Remote x64 installation unavailable";
@@ -95,6 +97,7 @@ std::wstring Vm::readText(const char* parameter){
     if(label(parameter,text)!=0)return {};
     text[1023]=0;return text;
 }
+#ifndef RELAY_VM_FIXTURE
 std::string Vm::inspectEndpoints(const std::wstring& source,const std::wstring& headphones,std::wstring& keys){
     ComPtr<IMMDeviceEnumerator> e;
     if(FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator),nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&e))))
@@ -115,7 +118,11 @@ std::string Vm::inspectEndpoints(const std::wstring& source,const std::wstring& 
             std::wstring* dest=nullptr;
             if(flow==eCapture){
                 if(_wcsicmp(title.c_str(),source.c_str())==0)dest=&micId;
-                else if(contains(title,L"voicemeeter out b1"))dest=&b1;
+                else {
+                    auto shortName=title.substr(0,title.find(L" ("));
+                    if(_wcsicmp(shortName.c_str(),L"Voicemeeter Out B1")==0||
+                       _wcsicmp(title.c_str(),L"Voicemeeter Output (VB-Audio Voicemeeter VAIO)")==0)dest=&b1;
+                }
             }else if(_wcsicmp(title.c_str(),headphones.c_str())==0)dest=&a1;
             if(!dest)continue;
             if(!dest->empty())return "Ambiguous Windows device identity";
@@ -128,6 +135,7 @@ std::string Vm::inspectEndpoints(const std::wstring& source,const std::wstring& 
     if(a1.empty())return "A1 headphones missing in Windows";
     keys=micId+L"|"+b1+L"|"+a1;return {};
 }
+#endif
 RouteCheck Vm::poll(bool force){
     if(simulated)return {true,true,"SIMULATION - synthetic stereo mic, B1 and A1",L"fake"};
     RouteCheck check;
@@ -142,7 +150,8 @@ RouteCheck Vm::poll(bool force){
     auto problem=[&](std::string why){if(issue.empty())issue=why;};
     auto get=[&](const std::string& name){
         float v=0;
-        if(number(name.c_str(),&v)!=0||!std::isfinite(v))problem("Cannot verify "+name);
+        if(number(name.c_str(),&v)!=0||!std::isfinite(v)||
+           (name.find(".Return")==std::string::npos&&v!=0.f&&v!=1.f))problem("Cannot verify "+name);
         return v;
     };
     auto virtualDevice=[](const std::wstring& label) {
@@ -167,6 +176,13 @@ RouteCheck Vm::poll(bool force){
     if(get("Bus[0].mode.normal")<.5f)problem("A1 must use normal mode");
     for(auto item:{"ReturnReverb","ReturnDelay","ReturnFX1","ReturnFX2"})
         if(get(std::string("Bus[5].")+item)>.001f)problem("Unexpected B1 effect return");
+    // A bus fader and EQ follow our insert. These readings are advisory:
+    // an unavailable level must not be presented as a measured zero dB gain.
+    float gain=0,eq=0;
+    if(number("Bus[5].Gain",&gain)==0&&gain>=-60.f&&gain<=12.f&&
+       number("Bus[5].EQ.on",&eq)==0&&(eq==0.f||eq==1.f)){
+        check.masterDb=gain;check.equalizer=eq>.5f?1:0;
+    }
     if(force||now-devicesChecked>1000||input!=cachedMic||dest!=cachedA1){
         deviceKeys.clear();
         endpointIssue=inspectEndpoints(input,dest,deviceKeys);

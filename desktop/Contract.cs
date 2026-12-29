@@ -15,6 +15,8 @@ namespace Relay
         // Field initializers preserve both sends and normal ducking for older libraries and packs.
         public double LiveSend=1, MonitorSend=1, LoopCrossfadeMs;
         public bool DuckUnderSpeech=true, VolumeLocked;
+        public int Priority=1; // 0 low, 1 normal, 2 high
+        public bool ProtectPlayback;
         public int OtherPads; // 0 mix, 1 mute during playback, 2 stop when triggered
         public int MaxCopies=2, Uses;
         public long LastUsed;

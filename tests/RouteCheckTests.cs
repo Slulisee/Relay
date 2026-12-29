@@ -37,6 +37,9 @@ namespace Relay
                 var active=B1Report.Query(true,true,CancellationToken.None);
                 Check(active.Status=="ok"&&active.Sessions==3&&active.Clients==2&&!active.Partial&&active.Peak==.5,
                     "fixture peak maximum, duplicate clients, inactive sessions, locale");
+                Check(!active.NearFullScale&&new B1Report{Peak=1}.NearFullScale&&
+                    new B1Report{Peak=.989}.NearFullScale&&!new B1Report{Peak=.988}.NearFullScale,
+                    "warning at minus 0.1 dBFS with adjacent levels");
                 var idle=B1Report.Query(false,true,CancellationToken.None);
                 Check(idle.Status=="ok"&&idle.Sessions==0&&idle.Clients==0&&idle.Peak==-1,"fixture no active sessions, meter skipped");
                 Check(Read("quiet").Peak==0,"quiet meter distinct from unavailable");
@@ -97,7 +100,7 @@ namespace Relay
             };
             wait("No active sessions reported");
             RouteChildren<Button>(openPanel).First(b=>AutomationProperties.GetName(b)=="Peak · 1 s").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            wait("-6 dBFS");pump();
+            wait("-6.02 dBFS");pump();
             RouteCheckTests.Check(!Live.Attached&&!Live.Armed&&!Live.Recording,"simulated peak display leaves route disconnected");
             var bmp=new RenderTargetBitmap(1150,830,96,96,PixelFormats.Pbgra32);
             bmp.Render(chrome);

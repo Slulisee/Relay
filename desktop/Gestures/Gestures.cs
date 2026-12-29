@@ -21,7 +21,7 @@ namespace Relay
         public string Key="",Mode="Press",Target="Preview pad";
         public int Id;
         internal static readonly string[] Modes={"Press","On release","Double tap","While held","Toggle"};
-        internal static readonly string[] Targets={"Preview pad","Play pad","Switch voice","Stop sounds","Clean voice","Mute only","Random pad"};
+        internal static readonly string[] Targets={"Preview pad","Play pad","Switch voice","Stop sounds","Clean voice","Mute only","Random pad","Save recent audio"};
         internal bool Valid {get{
             int n=Array.IndexOf(Targets,Target);
             return !String.IsNullOrWhiteSpace(Key)&&Key.Length<=72&&Modes.Contains(Mode)&&n>=0&&
@@ -30,7 +30,7 @@ namespace Relay
         }}
         internal bool Private {get{return Target=="Preview pad";}}
         internal bool Emergency {get{return Target=="Stop sounds"||Target=="Clean voice"||Target=="Mute only";}}
-        internal bool Permitted(State s){return Emergency||s.Attached&&(Private||s.Armed&&!s.Muted);}
+        internal bool Permitted(State s){return Emergency||s.Attached&&(Private||Target=="Save recent audio"&&!s.Muted||s.Armed&&!s.Muted);}
         internal string Signature {get{return Key+"/"+Mode+"/"+Target+"/"+Id;}}
     }
 
@@ -78,6 +78,7 @@ namespace Relay
                 case "Stop sounds":Stop();return null;
                 case "Clean voice":Voice(0);return null;
                 case "Mute only":if(!State.Muted)Mute(true);return null;
+                case "Save recent audio":SaveReplay(Settings.Replay);return null;
                 case "Random pad":RandomPad();return null;
                 case "Switch voice":
                     if(!pair){Voice(g.Id);return null;}

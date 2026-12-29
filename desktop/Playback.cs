@@ -24,6 +24,7 @@ namespace Relay
         readonly Dictionary<int,Instance> entries=new Dictionary<int,Instance>();
         readonly Dictionary<int,int> heldPads=new Dictionary<int,int>(),pendingPads=new Dictionary<int,int>();
         readonly Dictionary<int,Pad> launching=new Dictionary<int,Pad>();
+        readonly Dictionary<int,TaskCompletionSource<bool>> admissions=new Dictionary<int,TaskCompletionSource<bool>>();
         readonly Dictionary<int,string> loaded=new Dictionary<int,string>();
         readonly Dictionary<int,long> lastPress=new Dictionary<int,long>();
         readonly Dictionary<string,int> groupIds=new Dictionary<string,int>(StringComparer.OrdinalIgnoreCase);
@@ -36,6 +37,7 @@ namespace Relay
             p.LiveSend=Wire.Clamp(p.LiveSend,0,2);
             p.MonitorSend=Wire.Clamp(p.MonitorSend,0,2);
             p.LoopCrossfadeMs=Wire.Clamp(p.LoopCrossfadeMs,0,200);
+            if(p.Priority<0||p.Priority>2)p.Priority=1;
             if(p.OtherPads<0||p.OtherPads>2)p.OtherPads=0;
         }
         internal static void KeepLockedMix(Pad oldPad,Pad update){
@@ -69,6 +71,8 @@ namespace Relay
         }
         void Purge(){
             ResetGestures();
+            foreach(var pending in admissions.Values)pending.TrySetResult(false);
+            admissions.Clear();
             CancelLoopback();
             CancelSetlist(bulkStop:true);
             CancelScene(bulkStop:true);
@@ -76,8 +80,9 @@ namespace Relay
             entries.Clear();loaded.Clear();heldPads.Clear();pendingPads.Clear();launching.Clear();voiceHolds.Clear();
         }
         void SyncTokens(string list){
-            if(entries.Count==0)return;
+            if(entries.Count==0&&admissions.Count==0)return;
             var ids=new HashSet<int>(list.Split(',').Select(I));
+            foreach(var pending in admissions)if(ids.Contains(pending.Key))pending.Value.TrySetResult(true);
             foreach(var pair in entries.ToArray()){
                 var v=pair.Value;
                 if(ids.Contains(pair.Key)){v.Started=true;continue;}
@@ -143,6 +148,9 @@ namespace Relay
             if(!State.Attached){Message("Connect an audio route first.");return;}
             if(!preview&&(!State.Armed||State.Muted||RouteKey()!=connectedRoute)){Message("Enable live output first. Nothing has been queued.");return;}
             if(p.Missing){Message("Relink this missing sound in Edit.");return;}
+            if(!preview&&!prioritySupported&&(p.Priority!=1||p.ProtectPlayback)){
+                Message("Update the audio engine to use protected playback or priority.");return;
+            }
             if(!preview&&p.LiveSend<=0&&(p.MonitorSend<=0||!Settings.Monitor)){
                 Message("Both pad sends are silent. Check pad levels and monitoring.");return;
             }
@@ -175,6 +183,8 @@ namespace Relay
             Func<bool> valid=()=>!closing&&State.Attached&&revision==generation&&(run==null||run.Tokens.ContainsKey(me))&&(preview?seq==previewSeq:
                 State.Armed&&!State.Muted&&launching.ContainsKey(me)&&pendingPads.ContainsKey(p.Id)&&(p.Mode=="Overlap"||pendingPads[p.Id]==me)
                 &&(!Hold(p)||(heldPads.ContainsKey(p.Id)&&heldPads[p.Id]==me)));
+            bool heldVoice=false;
+            TaskCompletionSource<bool> admitted=null;
             try{
                 int group=0;
                 string groupName=(p.Group??"").Trim();
@@ -182,34 +192,56 @@ namespace Relay
                     group=groupIds.Count+1;groupIds[groupName]=group;
                 }
                 bool loop=preview?repeatPreview:p.Mode=="Loop"||p.Mode=="Hold loop";
-                bool voiceOnPlay=!preview&&VoiceOnPlay(p),heldVoice=false;
+                bool voiceOnPlay=!preview&&VoiceOnPlay(p);
                 int a=Media.Baked(p)?0:(int)Math.Round(p.Start*Media.Hz),b=Media.Baked(p)?0:(int)Math.Round(p.End*Media.Hz);
                 for(int attempt=0;attempt<2;attempt++){
                     await Load(p,id,attempt!=0);
                     if(!valid())return;
                     if(!preview&&time.ElapsedMilliseconds-start>250){Message("Clip loaded too late. Press again to play.");return;}
                     try{
-                        if(voiceOnPlay&&!heldVoice){HoldVoice("scene/"+me,p.SceneVoice,true);heldVoice=true;}
-                        await engine.Send("PLAY",id,me,preview?1:0,loop?1:0,Wire.F(Media.Gain(p)),Wire.F(p.Pan),a,b,(int)p.FadeInMs,(int)p.FadeOutMs,group,p.Mode=="Overlap"?p.MaxCopies:1,
-                            Wire.F(p.LiveSend),Wire.F(p.MonitorSend),p.DuckUnderSpeech?1:0,p.OtherPads,Wire.F(p.LoopCrossfadeMs));
+                        // A queued PLAY at capacity may still be rejected by the
+                        // callback. Wait for its own token before changing the
+                        // linked voice or counting a play. Reuse normal polling.
+                        if(!preview&&prioritySupported&&admitted==null&&
+                           Math.Max(State.Playing,entries.Values.Count(x=>!x.Preview))+launching.Count>16){
+                            admitted=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                            admissions[me]=admitted;
+                        }
+                        if(voiceOnPlay&&!heldVoice&&admitted==null){HoldVoice("scene/"+me,p.SceneVoice,true);heldVoice=true;}
+                        object[] play={"PLAY",id,me,preview?1:0,loop?1:0,Wire.F(Media.Gain(p)),Wire.F(p.Pan),a,b,(int)p.FadeInMs,(int)p.FadeOutMs,group,p.Mode=="Overlap"?p.MaxCopies:1,
+                            Wire.F(p.LiveSend),Wire.F(p.MonitorSend),p.DuckUnderSpeech?1:0,p.OtherPads,Wire.F(p.LoopCrossfadeMs)};
+                        if(!preview&&(p.Priority!=1||p.ProtectPlayback)){
+                            Array.Resize(ref play,20);
+                            play[18]=p.Priority;play[19]=p.ProtectPlayback?1:0;
+                        }
+                        await engine.Send(play);
                         break;
                     }catch(InvalidOperationException e)when(attempt==0&&(e.Message.ToLowerInvariant().Contains("load")||e.Message.ToLowerInvariant().Contains("cache"))){
                         loaded.Remove(id);
                         if(heldVoice){HoldVoice("scene/"+me,p.SceneVoice,false);heldVoice=false;}
                     }
                 }
+                long queued=time.ElapsedMilliseconds;
+                if(admitted!=null&&valid()){
+                    await Task.WhenAny(admitted.Task,Task.Delay(350));
+                    if(!admitted.Task.IsCompleted||!admitted.Task.Result){
+                        if(!closing&&revision==generation)await Send("RELEASE",me);
+                        return;
+                    }
+                }
                 if(!valid()){await Send("RELEASE",me);if(heldVoice)HoldVoice("scene/"+me,p.SceneVoice,false);return;}
-                entries[me]=new Instance{Pad=p,Token=me,Time=time.ElapsedMilliseconds,Preview=preview,Loop=loop};
+                if(voiceOnPlay&&!heldVoice){HoldVoice("scene/"+me,p.SceneVoice,true);heldVoice=true;}
+                entries[me]=new Instance{Pad=p,Token=me,Time=queued,Preview=preview,Loop=loop,Started=admitted!=null};
                 if(!preview){
                     if(p.LiveSend>0&&p.OtherPads==2)CancelLaunching(x=>x.Id!=p.Id);
                     p.Uses++;p.LastUsed=DateTime.UtcNow.Ticks;recentChanges.Add(p.Id);saveTimer.Stop();saveTimer.Start();
                 }
                 Meters?.Invoke();
             }catch(Exception e){
-                if(!preview&&VoiceOnPlay(p))HoldVoice("scene/"+me,p.SceneVoice,false);
+                if(heldVoice)HoldVoice("scene/"+me,p.SceneVoice,false);
                 Message(e.Message);
             }finally{
-                launching.Remove(me);
+                admissions.Remove(me);launching.Remove(me);
                 int held;
                 if(!preview&&!entries.ContainsKey(me)&&heldPads.TryGetValue(p.Id,out held)&&held==me)heldPads.Remove(p.Id);
             }

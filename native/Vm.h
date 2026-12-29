@@ -11,6 +11,8 @@ struct RouteCheck {
     bool verified=false,phones=false;
     std::string note;
     std::wstring identities;
+    float masterDb=0;
+    int equalizer=-1;
 };
 class Vm {
     Mixer& mixer;

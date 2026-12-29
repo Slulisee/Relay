@@ -2,6 +2,7 @@
 #include "dsp/Voice.h"
 #include "dsp/Rack.h"
 #include "Streaming.h"
+#include "CallbackStats.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -78,6 +79,8 @@ struct Play {
     float liveSend=1,monitorSend=1;
     bool duck=true;
     int others=Mix,crossfade=0;
+    int priority=1;
+    bool protect=false;
     void releaseClip() noexcept {
         if(stream){stream->release();stream=nullptr;}
         if(clip){clip->refs.fetch_sub(1,std::memory_order_release);clip=nullptr;}
@@ -137,11 +140,13 @@ public:
     std::vector<float> snapshot(int seconds,int rate) const;
 };
 struct Metrics {
+    CallbackStats timing;
     std::atomic<float> left{0},right{0},b1{0},a1{0},correlation{0};
     std::atomic<float> guardGain{1};
     std::atomic<int> rate{0}, frames{0}, voice{0},count{0};
     std::atomic<bool> preview{false};
     std::atomic<uint64_t> callbacks{0}, misses{0}, drops{0}, overflows{0}, peakUs{0}, lastUs{0}, totalUs{0};
+    std::atomic<uint64_t> rejected{0};
     std::array<std::atomic<int>,34> tokens{};
     void duration(uint64_t micros,int sampleRate,int n) noexcept;
 };
@@ -155,6 +160,7 @@ class Mixer {
         bool solo=false,streamPrimed=false;
         int fadeLeft=0,fadeLength=0,seekAttack=0;
         float sourceGain=1,level=1,targetLevel=1;
+        float recentPeak=1;
         void clear() noexcept {
             releaseClip();
         }
@@ -162,6 +168,16 @@ class Mixer {
     static constexpr int MaxPads=32, TailCount=8;
     static constexpr int Preview=MaxPads, Tails=MaxPads+1;
     std::array<Slot,Tails+TailCount> slots{};
+    using Active=std::array<Slot*,Tails+TailCount>;
+    using SourceSpans=std::array<const float*,Tails+TailCount>;
+    struct Scratch {
+        alignas(32) std::array<float,maxFrames*2> live{},headphones{},duck{};
+        std::array<float,maxFrames> voice{};
+    } scratch;
+    bool optimize=true;
+    bool canBatch(const Active& playing,int count,int frames,SourceSpans& spans,bool& common) noexcept;
+    template<bool Common>
+    bool mixBatch(const Active& playing,int count,int frames,const SourceSpans& spans) noexcept;
     std::array<PublishedItem,Tails> published{};
     std::atomic<uint64_t> publication{0};
     std::atomic<int> itemCount{0};
@@ -202,7 +218,7 @@ public:
     std::atomic<uint64_t> silenceUntilReady{0};
     History history;
     Metrics metrics;
-    explicit Mixer(int voices=16);
+    explicit Mixer(int voices=16,bool optimized=true);
     ~Mixer();
     void changeFlags(uint64_t set,uint64_t clear,bool invalidate) noexcept;
     void fail(Fault reason) noexcept;

@@ -4,13 +4,13 @@
 
 A free Windows soundboard and live voice changer. Preview a clip in your headphones, perform it through your chat mic, and get back to a clean voice with one key. No account, subscription or cloud processing.
 
-**[Download the Windows x64 preview](https://github.com/Slulisee/Relay/releases/tag/v0.3.0)** · [Installation and handbook](docs/Handbook.md) · [What's been tested](docs/Testing.md) · [MIT license](LICENSE)
+**[Download the Windows x64 preview](https://github.com/Slulisee/Relay/releases/tag/v0.4.0)** · [Installation and handbook](docs/Handbook.md) · [What's been tested](docs/Testing.md) · [MIT license](LICENSE)
 
 ![Relay's eight starter pads in the Paper theme, rendered in the offline test harness](docs/images/board.png)
 
 ## First sound in headphones
 
-1. Get **RelaySetup.exe** from [Releases](https://github.com/Slulisee/Relay/releases/tag/v0.3.0) and choose **Install Relay**. The installer follows Windows and has a four-language selector. The preview is unsigned. Checksums and a portable ZIP are included with the release.
+1. Get **RelaySetup.exe** from [Releases](https://github.com/Slulisee/Relay/releases/tag/v0.4.0) and choose **Install Relay**. The installer follows Windows and has a four-language selector. The preview is unsigned. Checksums and a portable ZIP are included with the release.
 2. Open **Audio setup → Windows audio**. Choose headphones for the monitor and leave the broadcast output empty. Click **Connect** in the panel.
 3. Click the **headphones** on Glass ping. You should hear a short cue locally. Use **Enable Local** to play the board without a broadcast device.
 
@@ -26,7 +26,15 @@ A free Windows soundboard and live voice changer. Preview a clip in your headpho
 
 Run **Check microphone**, select the correct voice channel and apply the route. Enable the output only when ready. An ordinary pad press now sends audio. The headphones button remains local. **Stop sounds** stops clips, **Clean** removes voice processing. Use a hardware or mixer master mute for privacy because the original Potato mic can return on disconnect.
 
-## New in 0.3
+## New in 0.4
+
+- **[Stem separation](docs/Stems.md)** pulls out percussion or learns room noise offline. Add your own supported speech or vocal model for two more methods. Preview the parts and keep the original pad.
+- **[Listening test](docs/Listening.md)** lets you compare voices blind, rate what you heard and measure delay from a paired recording.
+- **[Playback priority](docs/PadMix.md)** protects a cue when all live slots are occupied. The mixer now handles common playback loops in batches.
+- **[Signal check](docs/Signal.md)** shows callback timing, limiter action and available B1 master settings. Mute has a dedicated connection.
+- Bind **Save recent audio** to a key or mouse button. It only works after you switch on mic replay and never plays the saved clip automatically.
+
+## Editing and performance
 
 - **[Clip Studio](docs/ClipStudio.md)** lets you split and rearrange a recording. Compare the cut privately and save a new pad or a whole set of slices.
 - **[Voice rack](docs/Rack.md)** lets you move the voice effect between processors, compare two versions and save your own chains. **Clean** bypasses the rack.

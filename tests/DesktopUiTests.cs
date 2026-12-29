@@ -155,7 +155,7 @@ namespace Relay
             monitor.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Require(S.Monitor!=before,"monitor action");
             monitor.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            OpenRoutes();RenderView("potato");
+            OpenRoutes();RenderView("potato");OpenSignal();RenderView("signal-offline");
             S.Standalone=true;S.MicDevice="none";app.Inputs["none"]="Pads only · no mic";
             app.Outputs["dummy"]="Local monitor · simulated";
             OpenRoutes();RenderView("windows");

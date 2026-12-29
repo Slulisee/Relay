@@ -42,6 +42,8 @@ In **App profiles**, enter a file name ending in `.exe`, pick a board and choose
 
 ## Keyboard and mouse gestures
 
+To clip a recent phrase, enable 5, 15 or 30 seconds in **Capture → Instant replay**. Bind **Save recent audio** to **Press**, **On release** or **Double tap**. This saves available microphone history without playing anything. It cannot turn on replay, capture an application or unmute you. See [session controls](Signal.md#session-controls).
+
 Open **Hotkeys → Gestures**. Pick a side button or click the shortcut field and press a chord. Choose a timing, action and target. Click **Add gesture** for each binding, then **Save shortcuts**. To remove an assignment, use the cross beside it and save. Assignments are local to this library. Search the board first to narrow the 64 pad choices. A saved gesture follows its pad ID when you switch boards.
 
 | Timing | What happens |
