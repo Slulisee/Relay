@@ -23,8 +23,12 @@ namespace Relay
             Directory.CreateDirectory(Files); Directory.CreateDirectory(Work);
         }
         public string Temp(string ext){return Path.Combine(Work,Guid.NewGuid().ToString("N")+ext);}
+        internal static void ValidateHash(string hash){
+            if(hash==null||hash.Length!=64)throw new InvalidDataException("Invalid media digest");
+            foreach(char c in hash)if(!(c>='0'&&c<='9'||c>='a'&&c<='f'))throw new InvalidDataException("Invalid media digest");
+        }
         public string Content(string hash){
-            if(hash==null||hash.Length!=64||!hash.All(c=>c>='0'&&c<='9'||c>='a'&&c<='f'))throw new InvalidDataException("Invalid media digest");
+            ValidateHash(hash);
             return Path.Combine(Files,hash+".f32");
         }
         static string Hash(Stream f){using(var sha=SHA256.Create())return BitConverter.ToString(sha.ComputeHash(f)).Replace("-","").ToLowerInvariant();}

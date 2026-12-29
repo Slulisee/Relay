@@ -1,7 +1,8 @@
 [CmdletBinding()]
-param([string]$Configuration='Release',[switch]$Offline,[switch]$Saturated,[switch]$Pressure,[ValidateSet("bench","seed","warm","legacy","faults")][string]$Mode="bench",[ValidatePattern("^[a-zA-Z0-9-]+$")][string]$Label="current")
+param([string]$Configuration='Release',[switch]$Offline,[switch]$Saturated,[switch]$Pressure,[ValidateSet("bench","seed","warm","legacy","distinct","distinct-warm","faults")][string]$Mode="bench",[ValidatePattern("^[a-zA-Z0-9-]+$")][string]$Label="current")
 $ErrorActionPreference='Stop'
 if ($Configuration -notin @('Test','Debug','Release','RelWithDebInfo')) { throw 'Expected a native build configuration.' }
+if ($Mode -like 'distinct*' -and $Pressure) {throw 'Use the shared reference recordings for pressure tests.'}
 if ($Pressure -and ($Offline -or $Mode -in @('seed','faults'))) { throw 'Pressure requires a running synthetic engine.' }
 $root=(Get-Item (Join-Path $PSScriptRoot '..')).FullName
 $destination=Join-Path $root 'build\responsiveness-tests'
@@ -21,6 +22,17 @@ if ($LASTEXITCODE -ne 0) {throw "Responsiveness test compilation failed ($LASTEX
 if ($Mode -eq 'faults') {
     & $exe faults
     if ($LASTEXITCODE -ne 0) {throw "Cache tests failed ($LASTEXITCODE)."}
+    return
+}
+if ($Mode -like 'distinct*') {
+    # Never point the ordinary playback trial at the impulse-only database.
+    $key='unique-'+$Label
+    if ($Mode -eq 'distinct') {
+        & $exe seed $key distinct
+        if ($LASTEXITCODE) {throw 'Distinct media preparation failed'}
+    }
+    & $exe distinct $key
+    if ($LASTEXITCODE) {throw 'Distinct media verification failed'}
     return
 }
 if (!$Offline -and $Mode -ne 'seed') {

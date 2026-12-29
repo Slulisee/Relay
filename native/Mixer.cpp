@@ -32,44 +32,78 @@ inline float cue(float old,float added) noexcept {
 inline void ramp(float& a,float b,float step) noexcept {a+=std::clamp(b-a,-step,step);}
 inline float db(float decibels){return std::pow(10.f,decibels*.05f);}
 }
+bool CapturePages::prepare(int seconds,int rate){
+    if(seconds<1||seconds>31||!supported(rate)||(active&&active->rate!=rate))return false;
+    if(!active){
+        auto bank=std::make_shared<Bank>(rate);
+        owner.store(bank);
+        active=bank.get();
+    }
+    // Value-initialize every atomic cell and explicitly fault in every page.
+    // A failed growth leaves the preceding published range intact.
+    for(;prepared<seconds;++prepared){
+        auto page=std::make_unique<Frame[]>(rate);
+        for(int i=0;i<rate;i+=4096/sizeof(Frame))page[i].store(0,std::memory_order_relaxed);
+        page[rate-1].store(0,std::memory_order_relaxed);
+        active->pages[prepared]=std::move(page);
+    }
+    return true;
+}
+bool History::start(uint32_t seconds,int rate){
+    if(seconds!=5&&seconds!=15&&seconds!=30&&seconds!=recording)return false;
+    auto prior=request.load();
+    if(!ring.prepare(seconds==recording?30:int(seconds)+1,rate))return false;
+    // A simultaneous format or device fault must win over a pending request.
+    return request.compare_exchange_strong(prior,((prior&~0xffffffffULL)+increment)|seconds);
+}
 void History::push(const float* l,const float* r,int n,int rate,int channel) noexcept {
     const auto req=request.load(std::memory_order_acquire);
-    if(!uint32_t(req))return;
+    if(!uint32_t(req)||rate!=ring.writer().rate)return;
     if(req!=active){active=req;written=0;}
     const bool record=uint32_t(req)==recording;
     if(record)n=std::min(n,30*rate-int(written));
     if(n<=0)return;
-    for(int i=0;i<n;++i){
-        float a=clean(l[i]),b=clean(r[i]);
-        if(channel)a=b=choose(a,b,channel);
-        auto pair=std::bit_cast<uint32_t>(a)|(uint64_t(std::bit_cast<uint32_t>(b))<<32);
-        ring[(written+i)%total].store(pair,std::memory_order_relaxed);
-    }
+    const int span=record?30:int(uint32_t(req))+1;
+    ring.writer().visit(int(written%(span*rate)),n,span,[&](auto* dst,int amount){
+        for(int i=0;i<amount;++i){
+            float a=clean(*l++),b=clean(*r++);
+            if(channel)a=b=choose(a,b,channel);
+            auto pair=std::bit_cast<uint32_t>(a)|(uint64_t(std::bit_cast<uint32_t>(b))<<32);
+            dst[i].store(pair,std::memory_order_relaxed);
+        }
+    });
     written+=n;
-    if(written>=0xffffffffULL){configure(0);return;} // exceeds twelve hours at 96 kHz
+    if(written>=0xffffffffULL){cancel();return;} // exceeds twelve hours at 96 kHz
     published.store((active&~0xffffffffULL)|written,std::memory_order_release);
 }
-std::vector<float> History::snapshot(int seconds,int rate)const {
+std::vector<float> History::snapshot(int seconds,int rate,uint64_t expected)const {
     auto req=request.load(),reported=published.load(std::memory_order_acquire);
     const auto mode=uint32_t(req);
-    if(!mode || uint32_t(reported>>32)!=uint32_t(req>>32) || !supported(rate))return {};
+    if(!mode||(expected&&req!=expected)||uint32_t(reported>>32)!=uint32_t(req>>32)||!supported(rate))return {};
+    auto bank=ring.pin();
+    if(!bank||bank->rate!=rate||req!=request.load())return {};
     const uint32_t end=uint32_t(reported);
     int count=std::min({int(std::min<uint32_t>(end,30U*rate)),seconds*rate,
                         (mode==recording?30:int(mode))*rate});
     if(count<=0)return {};
     std::vector<float> samples(size_t(count)*2);
-    for(int i=0;i<count;++i){
-        uint64_t v=ring[(uint64_t(end)-count+i)%total].load(std::memory_order_relaxed);
-        samples[size_t(i)*2]=std::bit_cast<float>(uint32_t(v));
-        samples[size_t(i)*2+1]=std::bit_cast<float>(uint32_t(v>>32));
-    }
-    if(req!=request.load() || uint64_t(uint32_t(published.load()))+maxFrames>uint64_t(end)-count+total)return {};
+    const int span=mode==recording?30:int(mode)+1,total=span*rate;
+    auto dst=samples.data();
+    bank->visit(int((end-count)%total),count,span,[&](const auto* src,int amount){
+        for(int i=0;i<amount;++i){
+            uint64_t v=src[i].load(std::memory_order_relaxed);
+            *dst++=std::bit_cast<float>(uint32_t(v));
+            *dst++=std::bit_cast<float>(uint32_t(v>>32));
+        }
+    });
+    if(req!=request.load()||(mode!=recording&&
+       uint64_t(uint32_t(published.load()))+maxFrames>uint64_t(end)-count+total))return {};
     return samples;
 }
 bool MixTake::start(int seconds,int rate){
     if(seconds<1||seconds>10||!supported(rate)||uint32_t(ticket()))return false;
     scrub();
-    if(!samples)samples=std::make_unique<std::atomic<uint64_t>[]>(maximum);
+    if(!samples.prepare(seconds,rate))return false;
     dirty=seconds*rate;
     const uint64_t tag=(ticket()&generationMask)+generation;
     requested.store(tag|(uint32_t(seconds)<<20)|uint32_t(rate),std::memory_order_release);
@@ -79,7 +113,9 @@ void MixTake::scrub() noexcept {
     if(!dirty||uint32_t(ticket()))return;
     // Never called from process(). A late callback zeros its own small span
     // below if invalidation races this control-thread scrub.
-    for(int i=0;i<dirty;i++)samples[i].store(0,std::memory_order_relaxed);
+    samples.writer().visit(0,dirty,10,[](auto* dst,int count){
+        for(int i=0;i<count;++i)dst[i].store(0,std::memory_order_relaxed);
+    });
     dirty=0;
 }
 void MixTake::cancel() noexcept {
@@ -103,13 +139,17 @@ void MixTake::push(uint64_t id,const float* l,const float* r,int n,int rate) noe
     if(current!=id){current=id;written=0;}
     n=std::min(n,rate*int(uint32_t(id)>>20)-written);
     if(n<=0)return;
-    for(int i=0;i<n;i++){
-        auto bits=std::bit_cast<uint32_t>(clean(l[i]))|
-            (uint64_t(std::bit_cast<uint32_t>(clean(r[i])))<<32);
-        samples[written+i].store(bits,std::memory_order_relaxed);
-    }
+    samples.writer().visit(written,n,10,[&](auto* dst,int count){
+        for(int i=0;i<count;++i){
+            auto bits=std::bit_cast<uint32_t>(clean(*l++))|
+                (uint64_t(std::bit_cast<uint32_t>(clean(*r++)))<<32);
+            dst[i].store(bits,std::memory_order_relaxed);
+        }
+    });
     if(ticket()!=id){
-        for(int i=0;i<n;i++)samples[written+i].store(0,std::memory_order_relaxed);
+        samples.writer().visit(written,n,10,[](auto* dst,int count){
+            for(int i=0;i<count;++i)dst[i].store(0,std::memory_order_relaxed);
+        });
         return;
     }
     written+=n;
@@ -119,12 +159,17 @@ std::vector<float> MixTake::snapshot(View take)const {
     const auto now=view();
     if(!take.ticket||take.ticket!=now.ticket||take.rate!=now.rate||
        take.frames<now.rate||take.frames>now.frames)return {};
+    auto bank=samples.pin();
+    if(!bank||bank->rate!=take.rate||take.ticket!=ticket())return {};
     std::vector<float> out(size_t(take.frames)*2);
-    for(int i=0;i<take.frames;i++){
-        const auto bits=samples[i].load(std::memory_order_relaxed);
-        out[2*i]=std::bit_cast<float>(uint32_t(bits));
-        out[2*i+1]=std::bit_cast<float>(uint32_t(bits>>32));
-    }
+    auto dst=out.data();
+    bank->visit(0,take.frames,10,[&](const auto* src,int amount){
+        for(int i=0;i<amount;++i){
+            const auto bits=src[i].load(std::memory_order_relaxed);
+            *dst++=std::bit_cast<float>(uint32_t(bits));
+            *dst++=std::bit_cast<float>(uint32_t(bits>>32));
+        }
+    });
     if(take.ticket!=ticket()){
         std::fill(out.begin(),out.end(),0.f);
         return {};
@@ -139,8 +184,15 @@ void Metrics::duration(uint64_t micros,int sampleRate,int n) noexcept {
     totalUs.fetch_add(micros);
     if(sampleRate>0&&n>0&&micros*sampleRate>=uint64_t(n)*1000000)++misses;
 }
-Mixer::Mixer(int voicesAllowed,bool optimized):optimize(optimized),limit(std::clamp(voicesAllowed,1,MaxPads)){
+Mixer::Session::Session(){
     voices[0].prepare(44100);voices[1].prepare(48000);voices[2].prepare(96000);
+}
+void Mixer::prepare(){
+    if(!session)session=std::make_unique<Session>();
+}
+Mixer::Mixer(int voicesAllowed,bool optimized,Preparation when):optimize(optimized),
+        deferred(when==Preparation::OnAttach),limit(std::clamp(voicesAllowed,1,MaxPads)){
+    if(!deferred)prepare();
     // Three quarter-frame offsets plus the original samples yield four
     // candidate peaks per interval. Coefficients are built off the audio path.
     for(int phase=0;phase<3;phase++){
@@ -161,7 +213,7 @@ void Mixer::resetVoices()noexcept {
     for(auto& s:slots)s.clear();
     effect={};
     if(voice)voice->reset();
-    rack.reset();
+    if(session)session->rack.reset();
     env=0;duck=1;hold=0;voiceMonitor=0;
     prior={};guardGain=1;metrics.guardGain=1;
     metrics.voice=0;metrics.count=0;metrics.preview=false;
@@ -172,7 +224,8 @@ void Mixer::cleanup()noexcept {
     resetVoices();
     Command c;
     while(queue.pop(c))if(c.op==Op::Trigger||c.op==Op::Seek||c.op==Op::Solo)c.play.releaseClip();
-    history.configure(0);mix.cancel();mix.scrub();sr=0;voice=nullptr;
+    history.release();mix.release();sr=0;voice=nullptr;
+    if(deferred)session.reset();
     settings={};duckTarget=db(-settings.duckDb);
     metrics.left=0;metrics.right=0;metrics.a1=0;metrics.b1=0;metrics.correlation=0;metrics.rate=0;metrics.frames=0;
 }
@@ -184,7 +237,7 @@ void Mixer::changeFlags(uint64_t set,uint64_t clear,bool invalidate)noexcept {
         if(status.compare_exchange_weak(s,next))break;
     }
     if(invalidate||(set&Mute)||(clear&(Live|Online|Route)))mix.cancel();
-    if(invalidate){history.configure(0);silenceUntilReady=0;++voiceSerial;}
+    if(invalidate){history.cancel();silenceUntilReady=0;++voiceSerial;}
 }
 void Mixer::fail(Fault reason)noexcept {
     if(fault.exchange(reason)==NoFault)changeFlags(0,Online|Route|Live|Headphones,true);
@@ -391,6 +444,7 @@ void Mixer::transport(Command& c,uint64_t state)noexcept {
     if(c.play.stream)c.play.stream->release();
 }
 void Mixer::consume(uint64_t state)noexcept {
+    auto& rack=session->rack;
     if(epoch(state)!=lastEpoch){resetVoices();lastEpoch=epoch(state);}
     const auto stop=stopRequest.load();
     if(stop!=lastStop){
@@ -464,6 +518,7 @@ void Mixer::consume(uint64_t state)noexcept {
 }
 
 bool Mixer::copy(Block& b)noexcept {
+    auto& aliasScratch=session->aliasScratch;
     if(b.frames<=0||b.frames>65536)return false;
     bool ok=b.inputs==outputs&&b.outputs==outputs&&b.frames<=maxFrames&&b.frames>=64&&supported(b.rate);
     int nr=std::clamp(b.inputs,0,capacity),nw=std::clamp(b.outputs,0,capacity);
@@ -496,7 +551,7 @@ bool Mixer::copy(Block& b)noexcept {
 void Mixer::process(Block& b)noexcept {
     FpuGuard fpu;
     const auto take=mix.ticket();
-    if(!copy(b)){
+    if(!session||!copy(b)){
         fail(InvalidLayout);
         return;
     }
@@ -505,7 +560,7 @@ void Mixer::process(Block& b)noexcept {
     if(sr&&sr!=b.rate)fail(FormatChanged);
     if(!sr){
         sr=b.rate;
-        voice=&voices[sr==44100?0:sr==48000?1:2];
+        voice=&session->voices[sr==44100?0:sr==48000?1:2];
         releaseFrames=sr*3/1000;
         attack=1-std::exp(-1.f/(sr*.010f));decay=1-std::exp(-1.f/(sr*.180f));
         duckTarget=db(-settings.duckDb);
@@ -643,6 +698,7 @@ bool Mixer::mixBatch(const Active& playing,int count,int frames,const SourceSpan
     return active;
 }
 void Mixer::render(Block& b,uint64_t state)noexcept {
+    auto& rack=session->rack;
     float *l=b.write[mic],*r=b.write[mic+1],*a=b.write[0],*z=b.write[1];
     const bool live=has(state,Live|Route)&&!(state&Mute);
     const bool phones=state&Headphones;

@@ -152,7 +152,7 @@ class Voice final {
         Head main,lowHarmony,highHarmony;
         Pole envelope,bottom,split,ssl,damp,motion,slow,noiseHp;
         float osc{},osc2{},hold{},drop{1.f},squelch{};
-        int counter{},blank{},clock{},quiet{};
+        int counter{},blank{},clock{},quiet{},carrierGap{},attack{};
         uint32_t noise{0x9E3779B9u};
         float random() noexcept {
             noise ^= noise<<13;
@@ -181,7 +181,7 @@ class Voice final {
     void install(bool keepPause=false) noexcept {
         if(!keepPause)neuralColor.reset();
         rack=Rack{};
-        rack.quiet=int(framesMs*40.f);
+        rack.quiet=rack.carrierGap=int(framesMs*40.f);
         buffer->speech.reset();
         buffer->reserveVoice.reset();
         buffer->reflections.reset();
@@ -229,6 +229,22 @@ class Voice final {
         --rack.clock;
         return rack.hold;
     }
+    // A slow carrier can pass near zero exactly as speech returns. Keep
+    // 6 ms of the filtered attack, then blend back over 4 ms. Oscillator
+    // phase and sustain stay intact. The detector follows the shifted signal.
+    float attackGain(float sample,float modulated) noexcept {
+        const int quiet=int(framesMs*40.f);
+        if(std::abs(sample)<=.001f){
+            if(rack.carrierGap<quiet)++rack.carrierGap;
+        }else{
+            if(rack.carrierGap>=quiet)rack.attack=int(framesMs*10.f);
+            rack.carrierGap=0;
+        }
+        if(!rack.attack)return modulated;
+        const float weight=clamp(float(rack.attack)*fadeStep,0.f,1.f);
+        --rack.attack;
+        return lerp(modulated,1.f,smooth(weight));
+    }
     float compress(float x,float level,float threshold,float strength,float makeup) const noexcept {
         if (level <= threshold) return x*makeup;
         return x*makeup*(1.f-strength+strength*threshold/level);
@@ -245,7 +261,9 @@ class Voice final {
         // A downward splice skips a short part of the source. When both
         // grain readers have been silent for 40 ms, put the next attack in
         // the middle of a grain instead of skipping a leading consonant.
-        if(pitched&&id<21){
+        // Live neural colors use the same pitch reader as the offline preview.
+        // Anchor before enqueuing their source so the model sees the attack.
+        if(pitched){
             const int gap=int(framesMs*40.f);
             if(std::abs(dry)<=.0001f){
                 if(m.quiet<gap)++m.quiet;
@@ -299,7 +317,7 @@ class Voice final {
             break;
         case 4: {
             const float carrier=oscillate(m.osc,20.f+44.f*tone);
-            x=quantize(x*(.53f+.95f*carrier),1,512.f-360.f*room);
+            x=quantize(x*attackGain(base,.53f+.95f*carrier),1,512.f-360.f*room);
             break;
         }
         case 5: {
@@ -379,12 +397,12 @@ class Voice final {
             break;
         }
         case 16:
-            x=bend(x*(.80f+.28f*oscillate(m.osc,8.f+tone*8.f)));
+            x=bend(x*attackGain(base,.80f+.28f*oscillate(m.osc,8.f+tone*8.f)));
             echo=.49f*room*tap(184.f);
             feed=.36f*echo;
             break;
         case 17:
-            x*=.68f+(.19f+.47f*room)*oscillate(m.osc,2.f+tone*13.f);
+            x*=attackGain(base,.68f+(.19f+.47f*room)*oscillate(m.osc,2.f+tone*13.f));
             break;
         case 18:
             echo=room*(.51f*tap(41.f)+.32f*tap(68.f)+.25f*tap(93.f));

@@ -121,32 +121,72 @@ enum Fault : int {NoFault, FormatChanged, InvalidLayout, Ended, SignalLost};
 constexpr bool has(uint64_t f,uint64_t m) noexcept {return (f&m)==m;}
 constexpr uint64_t epoch(uint64_t f) noexcept {return f&~FlagMask;}
 
+// One-second blocks grow only on the control thread, before publishing a
+// capture ticket. No block is replaced or freed while a callback can run.
+// Only file exporters and the control owner use shared ownership. The audio
+// path sees an immutable address until successful host detachment.
+class CapturePages {
+public:
+    using Frame=std::atomic<uint64_t>;
+    struct Bank {
+        const int rate;
+        std::array<std::unique_ptr<Frame[]>,31> pages{};
+        explicit Bank(int hz):rate(hz){}
+        template<typename F>
+        void visit(int first,int count,int span,F fn)const noexcept {
+            int page=first/rate,offset=first%rate;
+            while(count>0){
+                const int amount=std::min(count,rate-offset);
+                fn(pages[page].get()+offset,amount);
+                count-=amount;offset=0;
+                if(++page==span)page=0;
+            }
+        }
+    };
+private:
+    std::atomic<std::shared_ptr<Bank>> owner;
+    Bank* active=nullptr;
+    int prepared=0;
+public:
+    bool prepare(int seconds,int rate);
+    int seconds()const noexcept{return prepared;} // control thread only
+    const Bank& writer()const noexcept{return *active;}
+    std::shared_ptr<const Bank> pin()const noexcept{return owner.load();}
+    void release()noexcept{active=nullptr;prepared=0;owner.store(nullptr);}
+};
+
 // Atomic cells let the UI take a consistent snapshot without a lock or file
 // write on the host's deadline. A spare second covers reads near wraparound.
 class History {
-    static constexpr int total=31*96000;
-    std::unique_ptr<std::atomic<uint64_t>[]> ring{new std::atomic<uint64_t>[total]{}};
+    CapturePages ring;
     std::atomic<uint64_t> published{0}; // generation number, then visible frame count
     std::atomic<uint64_t> request{0}; // generation number, then seconds or record bit
     uint64_t active=0, written=0;
 public:
     static constexpr uint32_t recording=256;
     static constexpr uint64_t increment=uint64_t(1)<<32;
-    void configure(uint32_t seconds) noexcept {
+    bool start(uint32_t mode,int rate);
+    void cancel() noexcept {
         uint64_t prev=request.load();
-        do {} while(!request.compare_exchange_weak(prev,((prev&~0xffffffffULL)+increment)|seconds));
+        do {} while(!request.compare_exchange_weak(prev,(prev&~0xffffffffULL)+increment));
+    }
+    void release()noexcept{cancel();ring.release();}
+    int preparedSeconds()const noexcept{return ring.seconds();}
+    uint64_t ticket()const noexcept{return request.load();}
+    bool finish(uint64_t expected)noexcept{
+        const auto idle=(expected&~0xffffffffULL)+increment;
+        return uint32_t(expected)==recording&&request.compare_exchange_strong(expected,idle);
     }
     uint32_t mode()const noexcept{return uint32_t(request.load());}
     void push(const float* l,const float* r,int n,int rate, int channel) noexcept;
-    std::vector<float> snapshot(int seconds,int rate) const;
+    std::vector<float> snapshot(int seconds,int rate,uint64_t expected=0) const;
 };
 // One explicit, non-wrapping stereo take. A ticket identifies both the
 // generation and requested format. An inactive take has zero low bits.
 class MixTake {
-    static constexpr int maximum=10*96000;
     static constexpr uint64_t generation=uint64_t(1)<<32;
     static constexpr uint64_t generationMask=~uint64_t(0xffffffff);
-    std::unique_ptr<std::atomic<uint64_t>[]> samples;
+    CapturePages samples;
     std::atomic<uint64_t> requested{0},published{0};
     int dirty=0; // control thread only, maximum number of cells to scrub
     uint64_t current=0; // callback only
@@ -155,6 +195,8 @@ public:
     struct View {uint64_t ticket=0;int rate=0,frames=0,target=0;};
     // Control owner only. Allocate and touch all pages on first explicit use.
     bool start(int seconds,int rate);
+    int preparedSeconds()const noexcept{return samples.seconds();}
+    void release()noexcept{cancel();scrub();samples.release();}
     void scrub() noexcept;
     // Cancellation also runs from fault paths on the audio thread. It must
     // invalidate access immediately without touching the bulk of the buffer.
@@ -209,9 +251,15 @@ class Mixer {
     std::atomic<int> itemCount{0};
     void publishItems() noexcept;
     void transport(Command& c,uint64_t state) noexcept;
-    std::array<Voice,3> voices{};
+    struct Session {
+        std::array<Voice,3> voices{};
+        VoiceRack rack;
+        std::array<std::array<float,maxFrames>,outputs> aliasScratch{};
+        Session();
+    };
+    std::unique_ptr<Session> session;
+    bool deferred=false;
     Voice* voice=nullptr;
-    VoiceRack rack;
     uint64_t playingOrder=0, lastEpoch=0, lastStop=0;
     int sr=0, releaseFrames=0, limit=16;
     float env=0,duck=1,attack=0,decay=0,duckTarget=1;
@@ -230,7 +278,6 @@ class Mixer {
     static constexpr unsigned commandBudget=64;
     std::atomic<uint64_t> stopRequest{0};
     uint64_t producerStop=0;
-    std::array<std::array<float,maxFrames>,outputs> aliasScratch{};
     void resetVoices() noexcept;
     void trigger(const Play& p) noexcept;
     void fade(Slot& s) noexcept;
@@ -246,8 +293,12 @@ public:
     History history;
     MixTake mix;
     Metrics metrics;
-    explicit Mixer(int voices=16,bool optimized=true);
+    enum class Preparation { Immediate, OnAttach };
+    explicit Mixer(int voices=16,bool optimized=true,Preparation when=Preparation::Immediate);
     ~Mixer();
+    // Control thread only, before handing out a callback or starting WASAPI.
+    void prepare();
+    bool prepared()const noexcept{return bool(session);}
     void changeFlags(uint64_t set,uint64_t clear,bool invalidate) noexcept;
     bool arm(const Options& current) noexcept;
     void fail(Fault reason) noexcept;

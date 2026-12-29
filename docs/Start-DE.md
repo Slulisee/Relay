@@ -2,13 +2,13 @@
 
 Mit Relay kannst du Sounds über dein Mikrofon abspielen und deine Stimme verändern. Zum Ausprobieren reichen Kopfhörer. Für den Sprachchat brauchst du Voicemeeter Potato oder ein virtuelles Audiokabel.
 
-[Download für Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.6.2) · [Handbuch auf Englisch](Handbook.md) · [Zurück zur Übersicht](../README.md)
+[Download für Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.6.3) · [Handbuch auf Englisch](Handbook.md) · [Zurück zur Übersicht](../README.md)
 
 ## Installation
 
 1. Lade unter **Assets** die Datei **RelaySetup.exe** und die Prüfsummen **SHA256SUMS.txt** herunter. Diese Vorabversion ist unsigniert. Öffne PowerShell im Downloadordner und vergleiche die Ausgabe von `Get-FileHash .\RelaySetup.exe` mit der Zeile für den Installer.
 2. Öffne die EXE und wähle **Relay installieren**. Alternativ kannst du **Relay-Windows-x64.zip** vollständig entpacken und **Relay.exe** starten. Beide Varianten speichern deine Bibliothek unter `%LOCALAPPDATA%\Relay`.
-3. Über das Reglersymbol oben rechts gelangst du zu **Preferences → Appearance & language → Language → Deutsch**. Unter **Einstellungen → Design & Sprache** kannst du auch Farben, Pad-Größe und Bewegungen anpassen.
+3. Über das Reglersymbol oben rechts gelangst du zu **Preferences → Appearance & language → Language → Deutsch**. Unter **Einstellungen → Design & Sprache** kannst du auch Farben, Pad-Größe und Bewegungen anpassen. Standardmäßig zeichnet Relay die Oberfläche ohne GPU, um Arbeitsspeicher zu sparen. Mit **GPU nach Neustart** kannst du die Hardwarebeschleunigung einschalten. Beende Relay dafür über das Symbol im Infobereich und öffne es erneut.
 
 ## Erst mal nur auf dem Kopfhörer
 

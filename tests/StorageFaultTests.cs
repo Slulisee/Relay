@@ -62,12 +62,64 @@ namespace Relay
                     "re-opening after a single edit preserves other shapes");
             }
         }
+        static void CheckDeferredShapes(string home){
+            string folder=Path.Combine(home,"waveforms");
+            Directory.CreateDirectory(folder);
+            using(var db=new Storage(Path.Combine(folder,"Relay.db"))){
+                db.Load();
+                db.EnablePadView();
+                db.Tx(()=>{
+                    db.Set("seed","1");
+                    for(int i=1;i<=600;i++){
+                        var p=new Pad{Id=i,Hash=i.ToString("x64"),Name="Row "+i,Tags="check",Source=@"C:\elsewhere\Cut.wav",Peaks=new float[320]};
+                        p.Peaks[319]=i/1024f;
+                        db.Put(p);
+                    }
+                });
+                var rows=db.Load(true).OrderBy(x=>x.Id).ToArray();
+                var a=rows.Last();
+                var b=a.Clone();
+                Check(rows.Count(x=>x.Deferred)==472&&a.Deferred&&b.Deferred,"warm library defers cold shapes and the clone stays lazy");
+                var sql=typeof(Storage).GetMethod("Sql",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic);
+                sql.Invoke(db,new object[]{"UPDATE pad_view_1 SET payload=zeroblob(45) WHERE id=600",new string[0]});
+                Check(b.Peaks[319]==600/1024f&&!a.Deferred&&a.Peaks==b.Peaks,"a damaged view falls back to one shared canonical shape");
+                sql.Invoke(db,new object[]{"DELETE FROM pad_view_1 WHERE id=599",new string[0]});
+                Check(rows[598].Peaks[319]==599/1024f,"a missing view falls back to canonical peaks");
+                var old=rows[597];
+                var next=old.Clone();next.Hash=new string('a',64);next.Peaks=new float[]{.25f};
+                db.Tx(()=>db.Put(next));
+                Check(old.Peaks[319]==598/1024f&&next.Peaks.Single()==.25f,"replacing a sound retains its unread waveform for undo");
+                var restore=rows[596].Clone();
+                db.Tx(()=>db.Delete(restore.Id));
+                db.Tx(()=>{db.Put(restore);db.Put(old);});
+                Check(restore.Peaks[319]==597/1024f,"delete and undo preserve an unread waveform");
+            }
+            var owner=new Controller();
+            try{
+                owner.Initialize(folder,true);
+                var pad=owner.Pads.Single(x=>x.Id==596);
+                var copy=pad.Clone();copy.File="preview.f32";
+                Check(pad.Deferred&&pad.Missing&&pad.File.EndsWith(pad.Hash+".f32")&&copy.File=="preview.f32",
+                    "lazy path preserves missing flags and an explicit clone path");
+                Check(owner.Search("file:cut").Count()==600&&!owner.Search("file:elsewhere").Any()&&
+                    owner.Search("\"596 check\"").Single().Id==596&&pad.Deferred,"filters and phrases preserve results without loading waveform buffers");
+                owner.Bulk(null,new List<int>{596});
+                owner.Undo();
+                var restored=owner.Pads.Single(x=>x.Id==596);
+                var parsed=Wire.Read<Pad>(Wire.Json(restored));
+                Check(parsed.Peaks[319]==596/1024f&&parsed.File==pad.File,"controller undo and serialized pads retain original peaks and file");
+            }finally{owner.Shutdown();}
+            bool invalid=false;
+            try{Media.ValidateHash(new string('a',63)+"/");}catch(InvalidDataException){invalid=true;}
+            Check(invalid,"an invalid digest fails even before a large library builds any path");
+        }
         static async Task Run(){
             string home=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"fixture-"+Guid.NewGuid().ToString("N"));
             string folder=Path.Combine(home,"Profile"),backup=Path.Combine(home,"known-good.zip");
             Environment.SetEnvironmentVariable("RELAY_DATA",folder);
             Open(folder);string old=c.Pads[0].Name;
             CheckLibraryMemory(home);
+            CheckDeferredShapes(home);
             await c.BackupLibrary(backup);
             string hash=Media.Digest(backup);
             var field=typeof(Controller).GetField("db",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic);

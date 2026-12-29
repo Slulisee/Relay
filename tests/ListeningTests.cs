@@ -88,6 +88,19 @@ namespace Relay
                 var r=result[i];Check(r.Values.Length==100&&r.P95<50,labels[i]+" 100 offline attacks p50 "+r.P50.ToString("0.00")+" p95 "+r.P95.ToString("0.00")+" p99 "+r.P99.ToString("0.00")+" max "+r.Worst.ToString("0.00")+" ms, correlation "+r.Correlated);
             }
             Check(result[0].Worst==0&&result[4].P50>4&&result[5].P50>4,"Pitch adds delay, Clean adds zero frames");
+            // The picker checks the first changed samples. A carrier near
+            // zero can still suppress the next few milliseconds of a word.
+            foreach(int id in new[]{4,16,17}){
+                DelaySeries measured;
+                if(id==4)measured=result[3];
+                else{
+                    var processed=(float[])signal.Clone();
+                    CallerRenderer.Voice(processed,id,new Settings(),none);
+                    measured=DelayProbe.Measure(signal,processed,none);
+                }
+                Check(measured.P95<=5&&measured.Values.Length==100,
+                    Controller.Voices[id]+" sustained attack p95 "+measured.P95.ToString("0.00")+" ms");
+            }
         }
         static void Ballots(LabControls controls){
             var random=new Random(249);

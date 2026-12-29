@@ -1,6 +1,6 @@
 # Build, tests and remaining work
 
-Relay 0.6.2 is a **Windows x64 preview**. Use these results as examples from specific runs. It has separate simulated-host and hardware tests. No test in the default build opens a real audio callback or arms a real microphone.
+Relay 0.6.3 is a **Windows x64 preview**. Use these results as examples from specific runs. It has separate simulated-host and hardware tests. No test in the default build opens a real audio callback or arms a real microphone.
 
 ## Build from a checkout
 
@@ -24,6 +24,13 @@ The last command opens a separate simulation library and synthetic host. Exit th
 The extensions suite runs 50 [OBS checks](../tests/ObsTests.cs) against a fake WebSocket server on loopback. It requires Node.js 22+ and free loopback port 47632. The VST3 build and packaging retrieve pinned interface headers on first use and check a fixed SHA-256 digest. The Stream Deck packaging command installs a pinned Elgato CLI under build. For the optional Windows ML comparison see [voice test requirements](Voices.md). FFmpeg with libopus and a Windows desktop speech recognizer enable the optional codec and dictation checks.
 
 Packaging creates `dist\RelaySetup.exe`, a portable ZIP and SHA256SUMS.txt. The Stream Deck plugin is separate and included in the hashes if built first. Build the installer from a clean checkout. The installer refuses a staging payload whose file list disagrees with its allowlist.
+
+## 0.6.3 short sounds and idle memory
+
+- [Voice timing](../native/tests/VoiceTimingQuality.cpp) checks 1,408 short neural attacks against the direct pitch reader and the local CPU worker. It varies silence before a 4 ms impulse. It also checks sustained onset after a quiet gap for Automaton, Submarine and Tremolo. This measures a generated signal inside Relay. End-to-end call latency and speech quality require a separate listening test.
+- [Audio preparation](../native/tests/PreparationTests.inl) covers 44.1, 48 and 96 kHz, wraparound at each replay length, capture, overlapping reads, disconnection and reuse. [Host tests](../tests/PotatoTests.cpp) include a callback that outlives a failed startup.
+- [Library recovery](../tests/StorageFaultTests.cs) tests missing and damaged waveform rows, replacement before first view, deletion, undo and serialization. [Large-library trials](Performance.md#reproduce) include an optional 50,000-file check. [Keyboard checks](../tests/KeyboardTests.cs) exercise the drawing preference and [integration](../tests/Integration.cs) verifies persistence.
+- These are short, isolated tests. The eight-hour run remains a separate opt-in check. A simulated host does not verify a physical mic, downstream game processing, graphics load during a game or the experience of using a screen reader.
 
 ## 0.6.2 worker recovery and controls
 

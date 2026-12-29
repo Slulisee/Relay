@@ -16,7 +16,7 @@ struct CacheItem {
 };
 class Controller {
     using Args=std::vector<std::string>;
-    Mixer mixer;
+    Mixer mixer{16,true,Mixer::Preparation::OnAttach};
     Streamer streamer;
     Vm vm;
 #ifdef RELAY_STANDALONE

@@ -13,10 +13,14 @@ namespace Relay
 {
     public sealed partial class MainWindow
     {
-        internal static string VoiceDelay(int rate,int frames)
+        internal static string VoiceDelay(int rate,int frames,bool pitched=false)
         {
             double ms=VoiceCompare.Delay(rate,frames);
-            return ms>0?ms.ToString("0.#",Inv)+" ms": "32–76 ms";
+            string value=ms>0?ms.ToString("0.#",Inv)+" ms":"32–76 ms";
+            string label=Loc.Text("Worker reserve")+" "+value;
+            if(!pitched)return label;
+            return label+" · "+Loc.Text(VoiceCompare.PitchMayExceedBudget(rate,frames,true)
+                ?"Pitch may push delay over 80 ms":"Pitch adds delay");
         }
         void OpenVoiceLab(){ShowVoiceLab(LabControls.Current(S),null);}
         void ShowVoiceLab(LabControls lab,Pad initial)
@@ -56,7 +60,9 @@ namespace Relay
                 save.IsEnabled=blind.IsEnabled=results!=null&&idle;
                 for(int i=0;i<3;i++)if(buttons[i]!=null)buttons[i].IsEnabled=results!=null&&Live.Attached&&idle;
                 live.IsEnabled=idle&&Live.Attached&&Live.Armed&&!Live.Muted&&S.Channel!=0;
-                header.Text="CPU live · "+VoiceDelay(Live.Rate,Live.Frames)+" · "+(Math.Abs(lab.Amount*lab.Pitch)>.015?"Pitch adds delay":"No pitch delay");
+                bool pitched=Math.Abs(lab.Amount*lab.Pitch)>.015;
+                header.Text="CPU live · "+VoiceDelay(Live.Rate,Live.Frames,pitched);
+                header.Foreground=B(VoiceCompare.PitchMayExceedBudget(Live.Rate,Live.Frames,pitched)?Gold:Lilac);
                 worker.Text=(Live.Neural==1?"Worker ready":Live.Neural==2?"Worker paused, reselect to retry":"Worker offline")+
                     " · "+(S.VoiceLock?"Silence on missed audio":"Radio on missed audio");
                 worker.Foreground=B(Live.Neural==2?Gold:Muted);

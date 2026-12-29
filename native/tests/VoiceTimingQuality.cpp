@@ -1,5 +1,6 @@
-// DSP-only regression fixtures. No endpoint, host or neural runtime.
+// In-memory regressions. No endpoint, host, worker process or GPU.
 #include "dsp/Voice.h"
+#include "dsp/Model.h"
 #include <algorithm>
 #include <array>
 #include <cstdio>
@@ -66,6 +67,61 @@ static void transients(int rate,int id,float pitch,bool secondPhrase=false){
         secondPhrase?"after a phrase":"at startup",rate,id,pitch,missed,trials,late,1000.*firstMax/rate,weakest);
     check(!missed&&!late&&weakest>.01f,"a quiet-start attack was skipped, weak or late");
 }
+// Run the actual live pitch reader, packet client and CPU model. A synchronous
+// worker isolates dropped consonants from OS scheduling and worker startup.
+static void liveAttacks(int rate,int id,int pitch){
+    namespace n=relay::neural;
+    struct TestLink {
+        std::unique_ptr<n::Shared> data=std::make_unique<n::Shared>();
+        TestLink(){n::link=data.get();n::paused=0;}
+        ~TestLink(){n::link=nullptr;n::paused=0;}
+    } link;
+    auto& sh=*link.data;
+    const int hop=n::hopFor(rate);
+    sh.reserve=2+(512+hop-1)/hop;
+    Voice live,preview;
+    live.prepare(rate);preview.prepare(rate);
+    n::Spectral model;
+    model.prepare(rate);
+    n::Profile synthetic{};
+    for(int k=0;k<30;k++)synthetic.projection[k][48]=float(k-15)/5;
+    constexpr int trials=128;
+    std::array<int,trials> onsets{};
+    int lost=0,weak=0;
+    for(int trial=0;trial<trials;trial++){
+        model.reset();live.reset();preview.reset();
+        while(sh.output.read())sh.output.pop();
+        live.setStudio(true,0.f);live.set(id,1,float(pitch),.5f,.5f);
+        preview.set(0,1,float(pitch),.5f,.5f);
+        const int silence=rate/16+(trial*1979)%(rate/7);
+        float peak=0;
+        int first=-1;
+        std::array<float,512> expected{};
+        for(int i=-silence;i<rate/8;i++){
+            float x=i>=0&&i<rate/250?marker(i,rate):0;
+            float response=live.process(x);
+            check(std::isfinite(response),"invalid neural response");
+            peak=std::max(peak,std::abs(response));
+            if(first<0&&std::abs(response)>.001f)first=i;
+            expected[(i+silence)%hop]=preview.process(x);
+            if((i+silence+1)%hop)continue;
+            auto raw=sh.input.read();
+            check(raw&&!n::paused.load(),"missing client packet");
+            auto p=*raw;sh.input.pop();
+            check(std::equal(p.pcm,p.pcm+hop,expected.begin()),"live pitch differs from preview");
+            check(model.run(p.pcm,p.pcm,int(p.color),p.amount,p.tone,p.room,&synthetic,p.studio!=0,p.formant),"model failed");
+            check(sh.output.send(p),"synthetic reply queue full");
+        }
+        if(first<0)lost++;
+        if(peak<.01f)weak++;
+        onsets[trial]=first;
+    }
+    std::sort(onsets.begin(),onsets.end());
+    int p95=onsets[(95*trials+99)/100-1];
+    std::printf("Live 4 ms attacks %d/512 id=%d pitch=%+d lost=%d/%d weak=%d p95=%.3f ms misses=%u\n",
+        rate,id,pitch,lost,trials,weak,1000.*p95/rate,sh.misses.load());
+    check(!lost&&!weak&&!sh.misses.load()&&p95<=rate*.080,"dropped, weak or late neural attack");
+}
 int main(){
     try{
         for(int rate:{44100,48000,96000}){
@@ -74,7 +130,10 @@ int main(){
             transients(rate,7,-12);
             transients(rate,8,12);
             for(int id:{7,11})transients(rate,id,0,true);
+            liveAttacks(rate,21,-12);
         }
+        for(int id:{22,23,24})liveAttacks(48000,id,-12);
+        for(int shift:{-6,-3,0,3,12})liveAttacks(48000,21,shift);
         return 0;
     } catch(const std::exception& e){std::fprintf(stderr,"FAIL %s\n",e.what());return 1;}
 }

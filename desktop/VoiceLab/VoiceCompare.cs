@@ -72,6 +72,12 @@ namespace Relay
 
     internal static class VoiceCompare
     {
+        internal const double LiveBudgetMs=80;
+        // The pitch target is a planning allowance. Only the listening test
+        // measures a particular voice's response to a set of markers.
+        internal static bool PitchMayExceedBudget(int rate,int frames,bool pitched){
+            return pitched&&Delay(rate,frames)+35>LiveBudgetMs;
+        }
         internal static double Delay(int rate,int frames){
             if(rate!=44100&&rate!=48000&&rate!=96000||frames<1||frames>2048)return 0;
             int hop=rate>48000?512:256;

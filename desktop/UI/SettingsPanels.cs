@@ -282,7 +282,7 @@ namespace Relay
             Add(panel,Btn("Train or import My timbre",OpenTraining,"wave"));
             Add(panel,Switch("Voice lock",S.VoiceLock,v=>{S.VoiceLock=v;app.ApplySettings();}));
             Add(panel,Note("Voice lock silences missed neural audio. Turn it off for a radio effect during worker stalls. Disconnecting Relay can restore the original microphone."));
-            int voice=-1,lastWorker=-1,previousFrames=-1,previousRate=-1;bool wasReady=false;
+            int voice=-1,lastWorker=-1,previousFrames=-1,previousRate=-1;bool wasReady=false,wasPitched=false;
             panelTick=()=>{
                 if(voice!=Live.Voice||wasReady!=Live.Armed)
                 {
@@ -291,7 +291,13 @@ namespace Relay
                     current.Text=Live.Armed?"Live voice · "+VoiceName(voice):"Select a mic channel and enable "+Send+" to perform.";
                     for(int i=0;i<all.Count;i++){all[i].Background=B(i==voice?MintDim:Tile);all[i].Foreground=B(i==voice?Mint:Ink);}
                 }
-                if(lastWorker!=Live.Neural||previousFrames!=Live.Frames||previousRate!=Live.Rate){previousFrames=Live.Frames;previousRate=Live.Rate;lastWorker=Live.Neural;worker.Foreground=B(Live.Neural==2?Gold:Lilac);worker.Text=(Live.Neural==1?"Active":Live.Neural==2?"Worker paused, reselect to retry":"Offline")+"  ·  "+Loc.Text("Local timbre effects")+"  ·  "+VoiceDelay(Live.Rate,Live.Frames);}
+                bool pitched=Math.Abs(S.Amount*S.Pitch)>.015;
+                if(lastWorker!=Live.Neural||previousFrames!=Live.Frames||previousRate!=Live.Rate||wasPitched!=pitched){
+                    previousFrames=Live.Frames;previousRate=Live.Rate;lastWorker=Live.Neural;wasPitched=pitched;
+                    worker.Foreground=B(Live.Neural==2||VoiceCompare.PitchMayExceedBudget(Live.Rate,Live.Frames,pitched)?Gold:Lilac);
+                    worker.Text=(Live.Neural==1?"Active":Live.Neural==2?"Worker paused, reselect to retry":"Offline")+
+                        " · "+VoiceDelay(Live.Rate,Live.Frames,pitched);
+                }
             };
             panelTick();
         }

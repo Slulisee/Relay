@@ -56,6 +56,12 @@ namespace Relay
                 Math.Abs(VoiceCompare.Delay(44100,256)-34.83)<.005&&
                 Math.Abs(VoiceCompare.Delay(96000,1024)-37.333333)<.001&&VoiceCompare.Delay(48000,0)==0,
                 "UI playout estimates for supported rates and fallback");
+            Check(VoiceCompare.PitchMayExceedBudget(48000,2048,true)&&
+                VoiceCompare.PitchMayExceedBudget(44100,2048,true)&&
+                !VoiceCompare.PitchMayExceedBudget(48000,512,true)&&
+                !VoiceCompare.PitchMayExceedBudget(44100,2048,false)&&
+                !VoiceCompare.PitchMayExceedBudget(0,0,true),
+                "Only warn on pitched voices that may exceed the live timing target");
             var trio=await app.CompareVoices(p,controls,false,CancellationToken.None);
             double diff=trio.Max(r=>r.Variant.Loudness)-trio.Min(r=>r.Variant.Loudness);
             Check(trio.Length==3&&diff<.20&&trio.All(r=>r.Samples.Length==samples.Length&&r.Variant.PeakDb<=-1.95)&&

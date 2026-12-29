@@ -8,7 +8,15 @@ namespace Relay
     public sealed class Pad
     {
         public int Id;
-        public string Name="", Board="Favorites", Tags="", File="", Source="", Hash="", Key="", Group="", Mode="Restart", Color="#8CE9C5";
+        public string Name="", Board="Favorites", Tags="", Source="", Hash="", Key="", Group="", Mode="Restart", Color="#8CE9C5";
+        // Stored pads share a media root. An explicit path (draft, render or
+        // relink) always replaces the binding, including on a cloned pad.
+        object file="";
+        public string File {
+            get{return file is Media media?media.Content(Hash):(string)file;}
+            set{file=value;}
+        }
+        internal void BindMedia(Media media){file=media;}
         public double Duration, Start, End, GainDb, Pan, FadeInMs=4, FadeOutMs=8, Speed=1, Pitch, CooldownMs;
         public double PeakDb, Loudness;
         public bool Favorite, Reverse, Normalize, Missing;
@@ -22,7 +30,13 @@ namespace Relay
         public long LastUsed;
         // A published waveform is shared by clones and identical library rows.
         // Analysis always assigns a new buffer before it writes a single peak.
-        public float[] Peaks=Array.Empty<float>();
+        object peaks=Array.Empty<float>();
+        public float[] Peaks {
+            get{return peaks is Storage.DeferredShape shape?shape.Resolve():(float[])peaks;}
+            set{peaks=value;}
+        }
+        internal void DeferShape(Storage.DeferredShape shape){peaks=shape;}
+        internal bool Deferred=>peaks is Storage.DeferredShape shape&&!shape.Loaded;
         public int SceneVoice=-1, Artwork=-1;
         public string Transcript="";
         public Pad Clone(){return (Pad)MemberwiseClone();}
@@ -32,7 +46,7 @@ namespace Relay
     {
         public int Channel, Voice, Replay;
         public string Theme="Paper", PadDesign="Print", Accent="Signal";
-        public bool Sidebar=true, ShowTiming=true, ShowMeters=true, QuietMotion, QuickVoices=true, RememberBoard=true;
+        public bool Sidebar=true, ShowTiming=true, ShowMeters=true, QuietMotion, GpuDrawing, QuickVoices=true, RememberBoard=true;
         public int PadDensity=1;
         public bool Standalone;
         public string MicDevice="",MonitorDevice="",OutputDevice="";

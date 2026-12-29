@@ -14,7 +14,9 @@ using namespace std;
 namespace fixture{
 #define REQUIRE(x) do{if(!(x))throw runtime_error("line "+to_string(__LINE__)+" " #x);}while(false)
 enum Case {Normal,Extra,StripLost,Solo,Direct,StripMono,StripMute,B1Mute,A1Mute,Mode,Return,Unreadable,BadFlag,
-    Virtual,Missing,Identity,Disconnected,CallbackBusy,StartFailed,Format,End,ClockStopped,StopFailed,Boost,EQ,SwappedA1,Moved};
+    Virtual,Missing,Identity,Disconnected,CallbackBusy,StartFailed,PendingCallback,Format,End,ClockStopped,StopFailed,Boost,EQ,SwappedA1,Moved};
+atomic<unsigned>* callbacksInFlight=nullptr;
+Mixer* attachedMixer=nullptr;
 atomic<int> state{Normal},registrations{0},starts{0},stops{0},releases{0},logouts{0},actions{0};
 atomic<bool> running{false},silenced{false},identityOK{true},dry{false};
 atomic<bool> betweenBlocks{false};
@@ -89,6 +91,7 @@ long __stdcall fakeRegister(long mode,Fn f,void* arg,char* owner){
 }
 long __stdcall fakeStart(){
     ++starts;if(state==StartFailed)return -1;
+    if(state==PendingCallback){++*callbacksInFlight;return -1;}
     if(audio.joinable())return -1;
     running=true;audio=thread(fakeAudio);return 0;
 }
@@ -105,6 +108,7 @@ long __stdcall fakeRelease(){
 namespace relay{
 bool Vm::load(){
     using namespace fixture;
+    callbacksInFlight=&inFlight;attachedMixer=&mixer;
     login=fakeLogin;logout=fakeLogout;dirty=fakeDirty;type=fakeType;version=fakeVersion;
     label=fakeText;number=fakeRead;subscribe=fakeRegister;start=fakeStart;stop=fakeStop;unregister=fakeRelease;
     return true;
@@ -142,6 +146,13 @@ void tests(){
     state=StartFailed;send("ATTACH",false);REQUIRE(releases==1&&!running);
     send("DETACH");
     cout<<"PASS occupied callback and failed start never unregister someone else's slot"<<endl;
+    // A failed startup unregisters the slot but a previously entered
+    // callback may still have the mixer's working buffers on its stack.
+    state=PendingCallback;send("ATTACH",false);
+    const bool retained=attachedMixer->prepared();
+    --*callbacksInFlight;
+    send("DETACH");REQUIRE(retained&&!attachedMixer->prepared());
+    cout<<"PASS failed startup retains prepared storage until the final callback leaves"<<endl;
     for(auto condition:{Virtual,Unreadable,Missing,StripLost,Direct,Solo,StripMono,Return,BadFlag,Moved,Extra}){
         int n=registrations;state=condition;
         auto rejected=send("ATTACH",false);

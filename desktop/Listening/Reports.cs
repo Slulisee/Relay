@@ -153,8 +153,11 @@ namespace Relay
                 for(int i=0;i<series.Length;i++)display(output,titles[i],series[i]);
                 double reserve=VoiceCompare.Delay(Live.Rate,Live.Frames);
                 if(Live.Attached&&reserve>0){
+                    double estimate=reserve+series.Last().P95;
+                    bool delayed=estimate>VoiceCompare.LiveBudgetMs;
                     Add(output,T("Estimated live onset",15,Ink,true));
-                    Add(output,Note(ListeningNumber(reserve+series.Last().P95)+" ms   ·   "+Loc.Text("Offline p95 plus worker reserve"),Mint,13),4);
+                    Add(output,Note((delayed?Loc.Text("Delayed")+" · ":"")+ListeningNumber(estimate)+
+                        " ms   ·   "+Loc.Text("Offline p95 plus worker reserve"),delayed?Gold:Mint,13),4);
                 }
                 report("Offline only. Device and mixer delay excluded.",Mint);
             });

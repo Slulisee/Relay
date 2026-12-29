@@ -392,6 +392,11 @@ namespace Relay
         void CheckQuiet(){
             OpenAppearance();Settle();
             Audit(openPanel,"Appearance");
+            var draw=Descend<Button>(openPanel).First(b=>ReadName(b).StartsWith("GPU drawing after restart"));
+            Check(!S.GpuDrawing&&ReadName(draw).EndsWith("Off"),"Software drawing default");
+            Invoke(draw);
+            Check(S.GpuDrawing&&ReadName(draw).EndsWith("On"),"GPU preference exposed after UIA Invoke");
+            Invoke(draw);
             var quiet=Descend<Button>(openPanel).First(b=>ReadName(b).StartsWith("Reduce motion"));
             Check(!S.QuietMotion&&ReadName(quiet).EndsWith("Off"),"Reduced motion default exposed");
             Invoke(quiet);

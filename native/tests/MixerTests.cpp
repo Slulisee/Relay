@@ -157,7 +157,7 @@ void tests(){
     CHECK(m.send(pad(clip)));m.process(f.b);f.preserved(true,true);
     CHECK(std::abs(f.b.write[40][120]-f.b.write[41][120])>.025f);
     m.stopSounds();m.process(f.b);CHECK(m.metrics.voice==1);
-    m.history.configure(5);m.process(f.b);
+    CHECK(m.history.start(5,48000));m.process(f.b);
     auto rec=m.history.snapshot(5,48000);
     CHECK(rec.size()==1024&&rec[0]==f.b.read[40][0]&&rec[1]==rec[0]);
     m.changeFlags(Mute,Live,true);m.process(f.b);f.preserved(false,false,true);
@@ -217,6 +217,7 @@ void tests(){
     std::cout<<"PASS reconstructed peak, fault teardown, anti-phase warning, pending lock and Clean\n";
 }
 #include "PerformanceTests.inl"
+#include "PreparationTests.inl"
 #include "MixTakeTests.inl"
 #include "VoicePrivacyTests.inl"
 void benchmark(int seconds,int n,bool endurance=false,bool optimized=true,bool diagnose=false){
@@ -306,7 +307,7 @@ void benchmark(int seconds,int n,bool endurance=false,bool optimized=true,bool d
 #include "TransportTests.inl"
 int main(int argc,char** argv){
     try{
-        tests();padMixTests();transportTests();priorityTests();streamSpanTests();referenceTests();mixTakeTests();voicePrivacy::run();
+        tests();padMixTests();transportTests();priorityTests();streamSpanTests();referenceTests();preparationTests();mixTakeTests();voicePrivacy::run();
         if(argc>1&&std::string(argv[1])=="--eight-hour-equivalent")benchmark(0,16,true);
         else if(argc>1&&std::string(argv[1])=="--diagnose-timing")benchmark(0,16,true,true,true);
         else if(argc>1&&std::string(argv[1])=="--compare-paths"){

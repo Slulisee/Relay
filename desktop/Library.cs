@@ -187,7 +187,7 @@ namespace Relay
             public Pad Pad;
             public int Position,Uses;
             public long Last;
-            public string File,Text;
+            public readonly string File;
             public readonly string TagsKey,BoardKey,GroupKey,FileKey;
             public readonly bool Loop;
             // Keep the original OrdinalIgnoreCase semantics for Unicode. For
@@ -202,10 +202,26 @@ namespace Relay
                 }
                 return upper?value.ToLowerInvariant():value;
             }
-            public SearchRow(Pad p,int n){
-                Pad=p;Position=n;File=Storage.FileLabel(p.Source);
-                Text=String.Join(" ",p.Name,p.Tags,p.Transcript,p.Board,p.Key,File);
-                TagsKey=Fold(p.Tags);BoardKey=Fold(p.Board);GroupKey=Fold(p.Group);FileKey=Fold(File);
+            static bool Has(string field,string term)=>field!=null&&field.IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0;
+            internal bool Contains(string term){
+                if(term.IndexOf(' ')>=0)return Has(Storage.Words(Pad),term);
+                return Has(Pad.Name,term)||Has(Pad.Tags,term)||Has(Pad.Transcript,term)||
+                    Has(Pad.Board,term)||Has(Pad.Key,term)||Has(File,term);
+            }
+            static string FoldLabel(string text,Dictionary<string,string> labels){
+                if(labels==null||String.IsNullOrEmpty(text))return Fold(text);
+                if(labels.TryGetValue(text,out var key))return key;
+                key=Fold(text);
+                if(labels.Count<256)labels.Add(text,key);
+                return key;
+            }
+            public SearchRow(Pad p,int n,Dictionary<string,string> labels=null){
+                Pad=p;Position=n;string label=Storage.FileLabel(p.Source);
+                // Keep one filename for typed filters. A full joined copy of
+                // every transcript and label is only needed for a phrase that
+                // may cross field boundaries when SQLite cannot serve it.
+                TagsKey=Fold(p.Tags);BoardKey=FoldLabel(p.Board,labels);GroupKey=FoldLabel(p.Group,labels);FileKey=Fold(label);
+                File=FileKey??label;
                 Loop=(p.Mode??"").IndexOf("loop",StringComparison.OrdinalIgnoreCase)>=0;
                 Last=p.LastUsed;Uses=p.Uses;
             }
@@ -240,7 +256,8 @@ namespace Relay
             var snapshot=Pads.ToArray();
             Task.Run(()=>{
                     var rows=new SearchRow[snapshot.Length];
-                    for(int i=0;i<snapshot.Length;i++)rows[i]=new SearchRow(snapshot[i],i);
+                    var labels=new Dictionary<string,string>(StringComparer.Ordinal);
+                    for(int i=0;i<snapshot.Length;i++)rows[i]=new SearchRow(snapshot[i],i,labels);
                     var sorted=(SearchRow[])rows.Clone();
                     Array.Sort(sorted,CompareSearch);
                     // The initial window may not yet have a synchronization context.
@@ -287,7 +304,7 @@ namespace Relay
                 }
                 var ids=db!=null&&Pads.Count>500?db.Find(term):null;
                 if(ids!=null)items=items.Where(r=>ids.Contains(r.Pad.Id));
-                else items=items.Where(r=>r.Text.IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0);
+                else items=items.Where(r=>r.Contains(term));
             }
             var matches=new List<Pad>();List<Pad> favorite=null,ordinary=null;
             int split=0;

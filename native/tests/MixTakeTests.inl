@@ -18,7 +18,7 @@ static void mixTakeTests(){
             Command options;options.op=Op::SetOptions;options.options.local=1;options.options.duckDb=0;
             CHECK(m.send(options));
             process(f);
-            m.history.configure(History::recording);
+            CHECK(m.history.start(History::recording,rate));
             CHECK(m.mix.start(1,rate));CHECK(!m.mix.start(5,rate));
             auto p=pad(live,61);p.play.monitorSend=0;CHECK(m.send(p));
             p.play.token=62;p.play.gain=.5f;CHECK(m.send(p));
@@ -59,7 +59,7 @@ static void mixTakeTests(){
     CHECK(m.send(options));CHECK(m.send(v));process(f);
     for(int i=0;i<16;i++)CHECK(m.send(pad(live,i+1)));
     CHECK(m.send(pad(cue,75,true)));
-    m.history.configure(5);
+    CHECK(m.history.start(5,48000));
     CHECK(m.mix.start(10,48000));
     std::vector<float> expected;
     expected.reserve(2*480000);

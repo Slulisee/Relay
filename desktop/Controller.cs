@@ -35,7 +35,28 @@ namespace Relay
                 return (simulated?"--fake-test "+testTag+" ":"")+"--owner "+owner.Id.ToString(CultureInfo.InvariantCulture);
         }
         internal event Action HotkeysChanged;
-        internal bool Hidden;
+        bool hidden,trimmedStartup;
+        int hideTicket;
+        internal bool Hidden {
+            get{return hidden;}
+            set{
+                if(hidden==value)return;
+                hidden=value;
+                int ticket=++hideTicket;
+                if(hidden&&!trimmedStartup&&Pads.Count>=5000)ReleaseStartupScratch(ticket);
+            }
+        }
+        async void ReleaseStartupScratch(int ticket){
+            // After a large open, release temporary directory and row maps
+            // once, only while idle and disconnected. Keep the search order
+            // ready. Never collect during a query, on restore or in the mixer.
+            await Task.Delay(1000);
+            if(ticket!=hideTicket||closing||!hidden||connecting||State.Attached||State.Armed||
+                State.Busy||State.Playing!=0||db==null||db.Warming||rank==null)return;
+            trimmedStartup=true;
+            db.ReleaseCache();
+            GC.Collect(2,GCCollectionMode.Forced,true,true);
+        }
         public Controller(){}
         internal void Initialize(string path,bool fake=false){
             simulated=State.Simulated=fake;
@@ -67,24 +88,23 @@ namespace Relay
             if(Boards.Count==0)Boards.Add("Favorites");
             NormalizeCollections();
             Board=Settings.RememberBoard&&(Boards.Contains(Settings.SelectedBoard)||Virtual(Settings.SelectedBoard))?Settings.SelectedBoard:Boards[0];
-            Pads=db.Load();
-            var resolved=new Dictionary<string,string>(StringComparer.Ordinal);
-            var absent=new HashSet<string>(StringComparer.Ordinal);
-            HashSet<string> files=null;
+            Pads=db.Load(true);
+            HashSet<string> present=null;
             if(Pads.Count>=500){
-                // One directory listing for large libraries. Do not open each
-                // media file or load audio into memory to verify presence.
-                try{files=new HashSet<string>(Directory.EnumerateFiles(media.Files,"*.f32"),StringComparer.OrdinalIgnoreCase);}
+                // Retain only the digest during the presence check. Materialize
+                // full paths on demand for playback, backup and editing.
+                try{present=new HashSet<string>(Directory.EnumerateFiles(media.Files,"*.f32")
+                    .Where(x=>x.EndsWith(".f32",StringComparison.OrdinalIgnoreCase))
+                    .Select(Path.GetFileNameWithoutExtension),StringComparer.OrdinalIgnoreCase);}
                 catch(Exception e)when(e is IOException||e is UnauthorizedAccessException){}
             }
             foreach(var p in Pads){
-                string path;
-                if(!resolved.TryGetValue(p.Hash,out path)){
-                    path=media.Content(p.Hash);
-                    resolved.Add(p.Hash,path);
-                    if(files!=null?!files.Contains(path):!File.Exists(path))absent.Add(p.Hash);
+                if(present!=null){
+                    Media.ValidateHash(p.Hash);
+                    p.BindMedia(media);p.Missing=!present.Contains(p.Hash);
+                }else{
+                    p.File=media.Content(p.Hash);p.Missing=!File.Exists(p.File);
                 }
-                p.File=path;p.Missing=absent.Contains(p.Hash);
                 nextId=Math.Max(nextId,p.Id+1);
             }
             db.EnablePadView();
@@ -100,7 +120,7 @@ namespace Relay
                     WriteOrder();db.Set("seed","1");
                 });
             }
-            if(db.Read("release")!="0.6.2")db.Set("release","0.6.2");
+            if(db.Read("release")!="0.6.3")db.Set("release","0.6.3");
             PrimeSearch();
         }
         internal void Start(){

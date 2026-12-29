@@ -212,6 +212,7 @@ Show sidebar|Seitenleiste anzeigen|Afficher le volet|Mostrar barra lateral
 Voice shortcuts|Stimmkürzel|Raccourcis vocaux|Atajos de voz
 Sound durations|Sounddauer|Durée des sons|Duración de sonidos
 Level meters|Pegelanzeigen|Indicateurs de niveau|Medidores de nivel
+GPU drawing after restart|GPU nach Neustart|Rendu GPU au redémarrage|Usar GPU al reiniciar
 Reduce motion|Bewegung reduzieren|Réduire les animations|Reducir movimiento
 Reopen last board|Letztes Board öffnen|Rouvrir le dernier tableau|Reabrir último tablero
 Reset appearance|Design zurücksetzen|Réinitialiser l’affichage|Restablecer diseño

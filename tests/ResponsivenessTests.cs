@@ -121,7 +121,7 @@ namespace Relay
                 try{
                     app=new Controller();app.Initialize(Folder,true);
                     if(seed){
-                        app.SeedFifty(args.Contains("legacy"));File.WriteAllText(pointer,directory);
+                        app.SeedFifty(args.Contains("legacy"),args.Contains("distinct"));File.WriteAllText(pointer,directory);
                         Console.WriteLine("Seeded 50,000 rows with peaks in "+Elapsed());result=0;return;
                     }
                     Console.WriteLine("Loaded "+app.Pads.Count+" pads in "+Elapsed());
@@ -130,6 +130,12 @@ namespace Relay
                     var window=new MainWindow(app);
                     window.FirstDraw();
                     Console.WriteLine("First WPF board drawn at "+Elapsed());
+                    if(args[0]=="distinct"){
+                        app.Hidden=true;
+                        await Task.Delay(1500);
+                        app.CheckDistinct();
+                        result=0;return;
+                    }
                     if(args[0]=="pressure"){
                         app.Hidden=true;app.Start();
                         await app.ReferenceWorkload(window);
@@ -180,7 +186,7 @@ namespace Relay
             await BeginPressure(60000);
             await Task.Delay(1650);
             TakeReading("Active");
-            Console.WriteLine("Distinct waveform buffers "+Pads.Select(p=>p.Peaks).Distinct().Count());
+            Console.WriteLine("Distinct waveform buffers "+Pads.Where(p=>!p.Deferred).Select(p=>p.Peaks).Distinct().Count()+" on demand "+Pads.Count(p=>p.Deferred));
             ResponsivenessTests.Require(State.Playing==16&&State.Armed&&State.Voice==1,"Lost reference work");
             Hidden=false;
             await ui.MeasureQueries(false);
@@ -203,7 +209,39 @@ namespace Relay
         internal bool PinnedReady(){return loaded.ContainsKey(1);}
         internal int ReadHits()=>db.CachedRows;
         internal bool IsRebuilding()=>db.Warming;
-        internal void SeedFifty(bool legacy)
+        // Each asset contains two impulses. The test only opens its own
+        // media directory and database. It never starts an audio process.
+        void DistinctMedia(Pad p,int i){
+            var frames=new float[640];
+            int x=i%320;
+            frames[2*x]=frames[2*x+1]=.5f;
+            frames[2*((x+41)%320)]=.000005f*(1+i);
+            p.Duration=320d/48000;p.Start=p.End=0;
+            Media.Analyse(p,frames);
+            var bytes=new byte[frames.Length*4];
+            Buffer.BlockCopy(frames,0,bytes,0,bytes.Length);
+            using(var sha=System.Security.Cryptography.SHA256.Create()){
+                p.Hash=BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-","").ToLowerInvariant();
+            }
+            p.File=media.Content(p.Hash);
+            File.WriteAllBytes(p.File,bytes);
+        }
+        internal void CheckDistinct(){
+            int cold=Pads.Count(p=>p.Deferred);
+            using(var process=Process.GetCurrentProcess())
+                Console.WriteLine("Hidden desktop only {0:F2} MiB, deferred {1}",process.PrivateMemorySize64/1048576d,cold);
+            ResponsivenessTests.Require(Fake&&audio==null&&cold>=49000&&Pads.All(p=>!p.Missing)&&
+                Pads.Select(p=>p.Hash).Distinct().Count()==50000,"Expected 50,000 unique warm files");
+            Hidden=false;
+            ResponsivenessTests.Require(Search("01200").Single().Id==1201&&Pads.Count(p=>p.Deferred)==cold,"Lookup read a shape");
+            foreach(var p in Pads){
+                int i=p.Id-1;
+                var x=p.Peaks;
+                ResponsivenessTests.Require(x.Length==320&&x[i%320]==1f&&Math.Abs(x[(i+41)%320]-.00001f*(i+1))<.000001f,"Wrong waveform "+p.Id);
+            }
+            Console.WriteLine("PASS 50,000 distinct files and restored waveforms");
+        }
+        internal void SeedFifty(bool legacy,bool distinct)
         {
             if(legacy){db.Dispose();db=new Storage(Path.Combine(Root,"Relay.db"));}
             Settings.Language="en";Settings.Theme="Paper";Settings.SelectedBoard=Board="Stage 00";
@@ -221,12 +259,13 @@ namespace Relay
                     p.Transcript=i%31==0?"Straße 東京 phrase "+i:"An example phrase "+(i%113);
                     p.Uses=i%6;p.LastUsed=i%3==0?1000000+i%307:0;
                     p.Start=(i%47)*.0001;p.End=0;
+                    if(distinct)DistinctMedia(p,i);
                     list.Add(p);db.Put(p);
                     if(i%10000==9999)Console.WriteLine("Inserted "+(i+1)+" rows");
                 }
                 Pads=list;WriteOrder();
             });
-            Console.WriteLine("FTS "+db.Fts+", 8 shared assets, "+list[0].Peaks.Length+" peaks per pad");
+            Console.WriteLine("FTS "+db.Fts+(distinct?", 50,000 distinct assets, ":", 8 shared assets, ")+list[0].Peaks.Length+" peaks per pad");
         }
         internal void VerifyChanges(){
             var p=Pads[128];

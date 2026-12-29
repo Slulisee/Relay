@@ -22,6 +22,8 @@ Reveal voices|Auflösen|Révéler|Mostrar voces
 Apply live|Live anwenden|Appliquer en direct|Aplicar en vivo
 CPU live|Live per CPU|Direct sur CPU|Directo por CPU
 Pitch adds delay|Tonhöhe erhöht die Latenz|La hauteur ajoute un délai|El tono añade retardo
+Pitch may push delay over 80 ms|Die Tonhöhenänderung kann die Latenz auf über 80 ms erhöhen|Le changement de hauteur peut porter le délai au-delà de 80 ms|El cambio de tono puede elevar el retardo por encima de 80 ms
+Delayed|Verzögert|Retardé|Con retardo
 No pitch delay|Kein Tonhöhenversatz|Sans délai de hauteur|Sin retardo de tono
 Worker ready|Prozess bereit|Moteur prêt|Motor listo
 Worker offline|Prozess inaktiv|Moteur inactif|Motor inactivo

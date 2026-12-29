@@ -27,7 +27,7 @@ Time in milliseconds from the test program's managed entry point. The harness co
 | 0.6 warm reopen B | 417.6 | 731.1 | 869.4 |
 | 0.6 warm reopen C | 453.2 | 787.2 | 915.6 |
 
-The idle refill finished at 2,750.1 ms in the first-pass run. These figures exclude process creation, the system tray and physical audio connections. The OS file cache was warm. A cold disk, 50,000 separate media files and actual Voicemeeter attachment remain unmeasured.
+The idle refill finished at 2,750.1 ms in the first-pass run. These figures exclude process creation, the system tray and physical audio connections. The OS file cache was warm. These startup rows exclude a cold disk, 50,000 separate media files and actual Voicemeeter attachment.
 
 ### Search through drawing
 
@@ -65,6 +65,18 @@ On the shared-asset fixture, the initial 0.6.1 run used 320.78 MiB with playback
 
 On load, Relay reuses a waveform only when the asset, array length and every byte agree. The 50,000-pad fixture has eight distinct audio assets. An edit that analyzes new audio gets its own buffer. The pool is bounded, belongs to one open and keeps no names alive across sessions. A compact set of matching IDs reduces the cost of broad indexed searches. Sparse IDs outside the first 65,536 positions use a separate set. A collection with 50,000 distinct recordings will have fewer opportunities to share data.
 
+## Memory in 0.6.3
+
+The native audio process now prepares session data on connection. Replay, mic capture and mix review reserve their buffers when requested. A larger buffer can be reused during the connection. Disconnect releases the session once the callback and outstanding exports finish. Across five fresh synthetic launches the median idle engine used 2.38 MiB of private memory, down from 26.91 MiB in 0.6.2. The connected engine used 4.50 MiB, five-second replay 6.71 MiB and thirty-second replay followed by ten-second mix capture 19.59 MiB. Those numbers exclude the desktop.
+
+On a warm reopen the desktop retains commonly reused waveform arrays and reads additional shapes from the database on demand. A checksum mismatch or missing cache row leads back to the original JSON record. Replacing a sound or removing it preserves the original peaks for undo. Full media paths can be derived from validated file identifiers. The first open of an older library still has to read its original records.
+
+For large libraries the desktop keeps search ranking available across a tray restore. Once after startup it releases temporary maps and asks SQLite to return unused pages, provided the board stays hidden for a second with the mixer disconnected and no job running. Software drawing is the default. **GPU drawing after restart** in Appearance & language restores hardware drawing where Windows supports it.
+
+In a 0.6.3 development run the shared-asset fixture drew its first board in 586 ms. The two processes used 106.68 MiB while disconnected, 159.12 MiB with the reference mix running and 178.53 MiB after 200 searches. The p95 times through drawing were 31.81 ms and 32.35 ms. The slowest query took 101.23 ms. The simulator reported zero missed periods, drops or overflows across 745 measured callbacks. This offscreen test does not measure a game or the Windows shell.
+
+A separate warm reopen with **50,000 distinct files** drew the first board in 857 ms. The offscreen desktop alone used 120.79 MiB after hiding, with 49,872 waveforms still deferred. The test read and checked all 50,000 shapes after that measurement. This is a different fixture from the eight-asset pressure test above.
+
 ## Reproduce
 
 Use the repository root in PowerShell with Visual Studio Build Tools and a matching native test or release build. The harness creates its own fixtures under `build\responsiveness-tests`. It never points the controller at the active library. Allow space for a roughly 560 MiB database plus transient SQLite files per fixture.
@@ -73,11 +85,14 @@ Use the repository root in PowerShell with Visual Studio Build Tools and a match
 ./tests/ResponsivenessTests.ps1 -Mode legacy -Label upgrade
 ./tests/ResponsivenessTests.ps1 -Mode warm -Label upgrade -Saturated
 ./tests/ResponsivenessTests.ps1 -Mode faults
+./tests/ResponsivenessTests.ps1 -Mode distinct -Label separate
+./tests/ResponsivenessTests.ps1 -Mode distinct-warm -Label separate
 ```
 
 - `legacy` writes 50,000 uncached records in a separate process and times the first reopen. The small fault fixture also verifies an older database without the optional cache schema.
 - `warm` reuses the fixture identified by its label. Each normal pass writes `<label>-100.csv`. The additional stress pass writes `<label>-saturated-100.csv`. Reusing a label replaces the report.
 - The default mode creates a fresh cached fixture and reopens it. `-Offline` omits engine startup and the pin acknowledgement. `-Configuration Test` selects the native Test build.
+- `distinct` writes 50,000 separate 320-frame stereo impulse files and reopens the library. It draws one board, measures the hidden desktop, searches and checks both generated peaks in every row. It never starts the audio process. `distinct-warm` repeats verification on the same label. The fixture measures file count and waveform variety. It cannot predict decoding time for long recordings.
 - `faults` checks migration, invalidation, damaged view bytes, an incomplete trigram index when available, malformed cache schema, invalid original records, rejected writes and a SQLite page-limited cache failure. It uses dedicated disposable database copies and never fills the physical disk.
 
 The [test harness](../tests/ResponsivenessTests.cs) and [launcher](../tests/ResponsivenessTests.ps1) contain the exact query set and measurement code.

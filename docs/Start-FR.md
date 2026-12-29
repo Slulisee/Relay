@@ -2,13 +2,13 @@
 
 Relay permet de déclencher des sons et de transformer votre voix. Pour commencer, un casque suffit. Pour envoyer le résultat à une application de discussion, utilisez Voicemeeter Potato ou un câble audio virtuel.
 
-[Télécharger pour Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.6.2) · [Manuel en anglais](Handbook.md) · [Accueil](../README.md)
+[Télécharger pour Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.6.3) · [Manuel en anglais](Handbook.md) · [Accueil](../README.md)
 
 ## Installation
 
 1. Dans **Assets**, téléchargez **RelaySetup.exe** et **SHA256SUMS.txt**. Cette préversion est non signée. Ouvrez PowerShell dans le dossier de téléchargement et comparez la valeur de `Get-FileHash .\RelaySetup.exe` à celle du fichier de contrôle.
 2. Lancez le programme et choisissez **Installer Relay**. Pour la version portable, extrayez tout le contenu de **Relay-Windows-x64.zip**, puis ouvrez **Relay.exe**. Les deux versions utilisent la bibliothèque `%LOCALAPPDATA%\Relay`.
-3. Cliquez sur l’icône des réglages en haut à droite puis sur **Preferences → Appearance & language → Language → Français**. Dans **Préférences → Affichage et langue**, adaptez aussi les couleurs, la taille des pads et les animations.
+3. Cliquez sur l’icône des réglages en haut à droite puis sur **Preferences → Appearance & language → Language → Français**. Dans **Préférences → Affichage et langue**, adaptez aussi les couleurs, la taille des pads et les animations. Par défaut, Relay économise de la mémoire en dessinant son interface sans le GPU. Pour activer l’accélération graphique, sélectionnez **Rendu GPU au redémarrage**, quittez Relay depuis la zone de notification et relancez-le.
 
 ## Écouter au casque
 

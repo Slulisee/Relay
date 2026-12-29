@@ -102,13 +102,13 @@ namespace Relay
             c.SaveBoard("Second");c.Generate("Thunder");await Wait(()=>c.Search("").Count()==1,"Second board");
             Assert(c.Search("tag:effect <3s").Any(),"Search tags and duration");
             c.SetBoard("Favorites");c.RenameBoard("Second","Archive");
-            c.Settings.Theme="Graphite";c.Settings.Language="de";c.Settings.QuietMotion=true;c.Settings.PadDesign="Waveforms";
+            c.Settings.Theme="Graphite";c.Settings.Language="de";c.Settings.QuietMotion=true;c.Settings.GpuDrawing=true;c.Settings.PadDesign="Waveforms";
             c.Disconnect();await Wait(()=>!c.State.Attached,"Clean shutdown of stream");
             await Task.Delay(200);
             c.Shutdown();c=new Controller();c.Initialize(root,true);
             Assert(c.Pads.Count==11&&c.Boards.Contains("Archive")&&c.Pads[0].Reverse,"SQLite persistence including edit");
             Assert(!c.State.Armed&&c.Settings.Voice==0&&!c.Settings.Listen&&c.Settings.Replay==0,"Reopen without sending, recording or listening");
-            Assert(c.Settings.Theme=="Graphite"&&c.Settings.Language=="de"&&c.Settings.QuietMotion&&c.Settings.PadDesign=="Waveforms","Persist appearance, language and accessibility");
+            Assert(c.Settings.Theme=="Graphite"&&c.Settings.Language=="de"&&c.Settings.QuietMotion&&c.Settings.GpuDrawing&&c.Settings.PadDesign=="Waveforms","Persist appearance, language and accessibility");
             Console.WriteLine("PASS integration complete");
         }
     }

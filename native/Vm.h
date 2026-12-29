@@ -43,7 +43,8 @@ class Vm {
 public:
     explicit Vm(Mixer&,bool simulated=false);
     ~Vm();
-    bool isOpen()const {return owned||started;}
+    // Unregister can return before the last callback leaves the host.
+    bool isOpen()const {return owned||started||inFlight.load()!=0;}
     std::string inputId() const {return simulated?"synthetic-mic-v1":captureId;}
     std::string inspect();
     RouteCheck poll(bool force=false);

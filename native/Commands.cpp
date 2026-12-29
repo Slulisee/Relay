@@ -350,15 +350,17 @@ std::string Controller::execute(std::string line){
         }
         if(op=="MIX"&&args.size()==3&&args[1]=="END")return endMix(args[2],snapshot);
         if((op=="SAVE"&&args.size()==3)||(op=="CAPTURE"&&args.size()==3&&args[1]=="END")){
-            auto mode=mixer.history.mode();
+            const auto take=mixer.history.ticket();
+            const auto mode=uint32_t(take);
             const auto recording=op=="CAPTURE";
             require(mode&&recording==(mode==History::recording),"Enable replay or start recording first");
             auto rate=mixer.metrics.rate.load();
             require(has(snapshot,Route|Online)&&!(snapshot&Mute),"No recordable mic");
-            auto samples=mixer.history.snapshot(recording?30:num(args[1],1,30),rate);
+            auto samples=mixer.history.snapshot(recording?30:num(args[1],1,30),rate,take);
+            WipeOnExit<float> clear{samples};
             require(epoch(snapshot)==epoch(mixer.status),"Recording invalidated by a route change");
             saveWav(args[2],rate,samples);
-            if(recording)mixer.history.configure(0);
+            if(recording)mixer.history.finish(take);
             return "OK";
         }
         std::packaged_task<std::string()> task([&]{
@@ -435,6 +437,7 @@ std::string Controller::open(){
     require(!locked,"Unlock Windows before connecting");
     auto check=inspect();if(check!="OK")return check;
     require(!vm.isOpen(),"Disconnect the previous audio callback before attaching");
+    mixer.prepare();
     mixer.metrics.timing.clear();
     initialMisses=mixer.metrics.misses.load();initialDrops=mixer.metrics.drops.load();initialOverflows=mixer.metrics.overflows.load();
     mixer.fault=NoFault;
@@ -636,21 +639,25 @@ std::string Controller::dispatch(const Args& a,std::unique_ptr<Clip>& incoming,u
         selectedChannel=options.channel;settings=options;
         return "OK";
     }
-    if(op=="CAPTURE"&&a.size()==2&&a[1]=="CANCEL"){mixer.history.configure(0);return "OK";}
-    if(op=="REPLAY"&&a.size()==2&&a[1]=="0"){mixer.history.configure(0);return "OK";}
+    if(op=="CAPTURE"&&a.size()==2&&a[1]=="CANCEL"){mixer.history.cancel();return "OK";}
+    if(op=="REPLAY"&&a.size()==2&&a[1]=="0"){mixer.history.cancel();return "OK";}
     require(attached&&phase=="attached"&&!locked,"Connect a valid route first");
     auto flags=mixer.status.load();
     if(op=="CAPTURE"||op=="REPLAY"){
         arity(2);
         require(!(flags&Mute)&&has(flags,Route|Online),"No recordable mic");
         require(mixer.history.mode()!=History::recording,"Finish the current recording first");
+        uint32_t mode=History::recording;
         if(op=="CAPTURE"){
             require(a[1]=="BEGIN","Expected BEGIN, END or CANCEL");
-            mixer.history.configure(History::recording);
         }else{
             int seconds=num(a[1],5,30);
             require(seconds==5||seconds==15||seconds==30,"Use a 5, 15 or 30 second replay");
-            mixer.history.configure(seconds);
+            mode=uint32_t(seconds);
+        }
+        require(mixer.history.start(mode,mixer.metrics.rate.load()),"Cannot prepare replay or recording");
+        if(flags!=mixer.status.load()||mixer.fault.load()){
+            mixer.history.cancel();return "ERR\tAudio route changed before recording";
         }
         return "OK";
     }

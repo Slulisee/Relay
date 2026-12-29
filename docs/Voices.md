@@ -27,6 +27,14 @@ For a private recording test first, open [Listen as caller](Caller.md) on any pa
 
 Check the delay under a preset before selecting it. Relay shows the higher p95 onset from two [synthetic default-preset tests](VoiceTiming.md) at 48 kHz and 512 frames. These figures exclude audio drivers, custom rack settings and network delay. A pitch change or even a different input can move the onset. The neural worker has separate buffering. To measure a complete path, use the [Listening test](Listening.md).
 
+**Short words after a pause.** Automaton, Submarine and Tremolo keep the filtered start of a phrase at neutral modulation gain for 6 ms and blend back to their normal modulation over 4 ms. This applies at startup and after 40 ms at or below −60 dBFS. The oscillator keeps running. The effect is gentler on the first consonant.
+
+The picker checks when the first samples change. **Listening test → Measure offline** also checks when the response stays strong enough for three consecutive 1 ms windows. These can differ considerably when a voice fades in and out. In 100 generated attacks at 48 kHz, Automaton's sustained onset improved from 12.91 ms p95 in 0.6.2 to 0.97 ms. Its picker still reads **<1 ms**. The same [attack check](../tests/ListeningTests.cs) measured 2.54 ms for Submarine and 0.31 ms for Tremolo.
+
+**Lowering a neural voice.** The live pitch reader now uses the same restart point as the preview after 40 ms at or below −80 dBFS. In a 48 kHz / 512-frame simulation at −12 semitones, each neural voice previously lost 54 of 128 brief attacks. The updated [CPU model and packet test](../native/tests/VoiceTimingQuality.cpp) preserved all 128 on each voice, with p95 onset between 50.23 and 51.98 ms. The test uses a synthetic personal profile and supplies worker replies on time. Background noise above the threshold keeps the normal pitch cycle running.
+
+**Worker reserve** shows the scheduled neural delay. With pitch active, Voice studio and Voice lab warn if that reserve plus a 35 ms pitch allowance could exceed 80 ms. For a closer estimate, run **Measure offline** with the chosen settings. It adds the measured offline p95 to the reserve and marks estimates above 80 ms **Delayed**. Try zero extra pitch or a direct DSP voice if timing matters. These estimates exclude microphone and chat latency.
+
 ## Voice bank
 
 | IDs | Presets | Character |
@@ -136,11 +144,14 @@ The spectral timeline uses 256-sample hops at 44.1/48 kHz and 512-sample hops at
 Run from the repository root with Windows x64, MSVC 2022 Build Tools, Windows SDK and Python 3. The normal tests use only the Python standard library. The optional parity check uses C++/WinRT and Windows ML. All audio inputs are generated, no device is opened and profile checks use a temporary isolated library.
 
 ```powershell
+.\native\tests\VoiceTiming.ps1
 .\native\dsp\test.ps1
 .\native\dsp\test.ps1 -DirectX
 .\tests\VoiceLabTests.ps1
 .\tests\VoiceLabTests.ps1 -Cuda
 ```
+
+The voice timing script runs the DSP and live neural attack checks in memory. It also measures all 21 direct paths with 16 simultaneous pads. For the sustained attack checks, build the release helpers first and run `.\tests\ListeningTests.ps1 -OfflineOnly`.
 
 The DSP script compiles fresh binaries and writes results under `build\voice`. Use `-Onnx` instead of `-DirectX` for the CPU-only graph check. [export_colors.py](../native/dsp/export_colors.py) rebuilds the exact [manifest](../native/dsp/colors.json) and ONNX reference graph from Colors.h. The graph is only used for parity testing. The checker verifies size and SHA-256 before invoking Windows ML. The live worker uses compiled CPU coefficients with no external model dependencies. The optional [training script](../native/dsp/fit_colors.py) needs NumPy. Running it rewrites Colors.h, so use a separate checkout when experimenting.
 

@@ -234,6 +234,7 @@ namespace Relay
                 p.Hash=Share(p.Hash);p.Mode=Share(p.Mode);p.Color=Share(p.Color);
                 p.Transcript=Share(p.Transcript);
             }
+            internal bool Cold(string asset)=>shapes.Count>=128&&!shapes.ContainsKey(asset);
             internal float[] Peaks(string asset,byte[] source,int offset,int size,float[] decoded=null){
                 if(size==0)return Array.Empty<float>();
                 bool share=size<=compare.Length&&!String.IsNullOrEmpty(asset)&&asset.Length<=128;
@@ -252,13 +253,61 @@ namespace Relay
                 return result;
             }
         }
-        Pad ReadView(IntPtr st,int id,LoadPool pool){
+        // Only the desktop opts into this path. All access stays on the
+        // controller thread. A clone shares the handle until it gets a new
+        // waveform. Preserve the old shape before a replace or delete so an
+        // undo never depends on a row which no longer exists.
+        internal sealed class DeferredShape
+        {
+            Storage storage;
+            readonly int id;
+            readonly string hash;
+            readonly uint stamp;
+            float[] data;
+            internal bool Loaded=>data!=null;
+            internal DeferredShape(Storage owner,int key,string asset,uint check){
+                storage=owner;id=key;hash=asset;stamp=check;
+            }
+            internal float[] Resolve(){
+                if(data==null){
+                    data=storage.ReadShape(id,hash,stamp);
+                    storage.unread.Remove(id);
+                    storage=null;
+                }
+                return data;
+            }
+        }
+        readonly Dictionary<int,DeferredShape> unread=new Dictionary<int,DeferredShape>();
+        void KeepShape(int id){
+            if(unread.TryGetValue(id,out var pending))pending.Resolve();
+        }
+        float[] ReadShape(int id,string hash,uint stamp){
+            if(db==IntPtr.Zero)throw new ObjectDisposedException(nameof(Storage));
+            try{
+                IntPtr st;
+                Check(sqlite3_prepare16_v2(db,"SELECT id,payload FROM pad_view_1 WHERE id=?",-1,out st,IntPtr.Zero));
+                try{
+                    Check(sqlite3_bind_int(st,1,id));
+                    if(sqlite3_step(st)==100){
+                        var p=ReadView(st,id,new LoadPool(),false,stamp);
+                        if(p!=null&&p.Hash==hash)return p.Peaks;
+                    }
+                }finally{sqlite3_finalize(st);}
+            }catch(Exception e)when(e is IOException||e is FormatException||e is ArgumentException){}
+            var json=Sql("SELECT item FROM pads WHERE id=?",id.ToString(CultureInfo.InvariantCulture)).SingleOrDefault();
+            var row=json==null?null:ReadLegacy(json);
+            if(row==null||row.Id!=id||row.Hash!=hash||row.Peaks==null)
+                throw new InvalidDataException("This sound changed on disk. Reopen the library.");
+            return row.Peaks;
+        }
+        Pad ReadView(IntPtr st,int id,LoadPool pool,bool defer,uint? expected=null){
             int count=sqlite3_column_bytes(st,1);
             if(count<32||count>512*1024)return null;
             scratch.Position=0;scratch.SetLength(count);
             var bytes=scratch.GetBuffer();
             Marshal.Copy(sqlite3_column_blob(st,1),bytes,0,count);
-            if(Checksum(bytes,count-4)!=BitConverter.ToUInt32(bytes,count-4))return null;
+            uint stamp=BitConverter.ToUInt32(bytes,count-4);
+            if((expected.HasValue&&expected.Value!=stamp)||Checksum(bytes,count-4)!=stamp)return null;
             var r=new BinaryReader(scratch,Encoding.UTF8,true);
             if(r.ReadInt32()!=id)return null;
             var p=new Pad{
@@ -274,7 +323,11 @@ namespace Relay
             int n=r.ReadInt32();
             if(n<0||n>32768||n%4!=0||scratch.Position+n!=count-4)return null;
             pool.Metadata(p);
-            p.Peaks=pool.Peaks(p.Hash,bytes,(int)scratch.Position,n);
+            if(defer&&n>=512&&pool.Cold(p.Hash)){
+                var shape=new DeferredShape(this,id,p.Hash,stamp);
+                unread.Add(id,shape);
+                p.DeferShape(shape);
+            }else p.Peaks=pool.Peaks(p.Hash,bytes,(int)scratch.Position,n);
             return p;
         }
         internal int CachedRows{get;private set;}
@@ -293,7 +346,8 @@ namespace Relay
             }
             return Wire.Read<int[]>(json);
         }
-        public List<Pad> Load(){
+        public List<Pad> Load(bool deferShapes=false){
+            foreach(var pending in unread.Values.ToArray())pending.Resolve();
             var ids=Order(Read("order"));
             view=Installed();viewSchema=Sql("PRAGMA schema_version")[0];CachedRows=0;
             var byId=new Dictionary<int,Pad>(ids.Length);
@@ -307,7 +361,7 @@ namespace Relay
                     while((r=sqlite3_step(st))==100){
                         int id=sqlite3_column_int(st,0);
                         Pad p=null;
-                        try{p=ReadView(st,id,pool);}catch(Exception e)when(e is IOException||e is FormatException||e is ArgumentException){}
+                        try{p=ReadView(st,id,pool,deferShapes);}catch(Exception e)when(e is IOException||e is FormatException||e is ArgumentException){}
                         if(p!=null)byId.Add(id,p);
                     }
                     if(r!=101)Check(r);
@@ -326,7 +380,7 @@ namespace Relay
             foreach(int id in allIds)if(!byId.ContainsKey(id))misses.Add(id);
             if(byId.Count+misses.Count!=allIds.Length){
                 var valid=new HashSet<int>(allIds);
-                foreach(var id in byId.Keys.Where(i=>!valid.Contains(i)).ToArray())byId.Remove(id);
+                foreach(var id in byId.Keys.Where(i=>!valid.Contains(i)).ToArray()){byId.Remove(id);unread.Remove(id);}
             }
             CachedRows=byId.Count;
             for(int offset=0;offset<misses.Count;offset+=1024){
@@ -380,6 +434,7 @@ namespace Relay
         }
         public static string Words(Pad p){return String.Join(" ",new[]{p.Name,p.Tags,p.Transcript,p.Board,p.Key,FileLabel(p.Source)});}
         public void Put(Pad p){
+            KeepShape(p.Id);
             string id=p.Id.ToString(CultureInfo.InvariantCulture);
             Sql("INSERT OR REPLACE INTO pads(id,item) VALUES(?,?)",id,Wire.Json(p));
             if(Fts)Sql("INSERT OR REPLACE INTO terms(rowid,content) VALUES(?,?)",id,Words(p));
@@ -387,6 +442,7 @@ namespace Relay
             if(view)pendingView[p.Id]=p;
         }
         public void Delete(int id){
+            KeepShape(id);
             if(Warming)changed.Add(id);
             pendingView.Remove(id);
             Sql("DELETE FROM pads WHERE id=?",id.ToString());
@@ -419,6 +475,9 @@ namespace Relay
                     return ids;
                 }finally{sqlite3_finalize(st);}
             }catch(IOException){return null;}
+        }
+        internal void ReleaseCache(){
+            try{Sql("PRAGMA shrink_memory");}catch(IOException){}
         }
         public void Dispose(){if(db!=IntPtr.Zero){sqlite3_close_v2(db);db=IntPtr.Zero;}}
     }
