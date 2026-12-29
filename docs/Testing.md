@@ -1,6 +1,6 @@
 # Build, tests and remaining work
 
-Relay 0.7.0 is a **Windows x64 preview**. Use these results as examples from specific runs. It has separate simulated-host and hardware tests. No test in the default build opens a real audio callback or arms a real microphone.
+Relay 0.8.0 is a **Windows x64 preview**. Use these results as examples from specific runs. It has separate simulated-host and hardware tests. No test in the default build opens a real audio callback or arms a real microphone.
 
 ## Build from a checkout
 
@@ -24,6 +24,14 @@ The last command opens a separate simulation library and synthetic host. Exit th
 The extensions suite runs 50 [OBS checks](../tests/ObsTests.cs) against a fake WebSocket server on loopback. It requires Node.js 22+ and free loopback port 47632. The VST3 build and packaging retrieve pinned interface headers on first use and check a fixed SHA-256 digest. The Stream Deck packaging command installs a pinned Elgato CLI under build. For the optional Windows ML comparison see [voice test requirements](Voices.md). FFmpeg with libopus and a Windows desktop speech recognizer enable the optional codec and dictation checks.
 
 Packaging creates `dist\RelaySetup.exe`, a portable ZIP and SHA256SUMS.txt. The Stream Deck plugin is separate and included in the hashes if built first. Build the installer from a clean checkout. The installer refuses a staging payload whose file list disagrees with its allowlist.
+
+## 0.8.0 private scene mix and short peaks
+
+- [Scene rehearsal](../tests/SceneAuditionTests.ps1) combines a synthetic temporary phrase with a saved scene. It checks private monitoring, arm rejection, cancellation, unchanged usage counts and a second audition. The native stream tests cover isolated trigger timing, gain, linked voice priority, held endings, malformed data and capacity errors.
+- [Prefix tests](../tests/MediaPrefixTests.ps1) compare bounded reads with normal pad preparation. They cover short clips, long sources, reverse, speed and pitch changes. [Scene actions](../tests/SceneActionTests.ps1) check deterministic random choices, prompts, overlapping holds and cancellation.
+- [Signal tests](../tests/SignalTests.cs) check the optional one-second maxima across mute, route changes and gaps. [Search measurements](Performance.md) distinguish search cost from drawing the first board image.
+
+The new scene worker opens no audio devices. The simulator tests do not establish end-to-end delay, real controller timing, private hardware monitoring or remote call delivery.
 
 ## 0.7.0 comparisons, mixer levels and profiles
 

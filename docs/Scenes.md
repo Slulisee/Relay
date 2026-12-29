@@ -7,17 +7,31 @@ Scenes are reusable sequences of sounds and temporary voice changes. Each one ca
 1. Open **Scenes** from the board menu or preferences. The first visit offers a radio dispatch draft and a chain of board sounds. **New scene** starts empty.
 2. Enter a name and length in milliseconds. Use a length between 100 and 180,000 ms.
 3. Choose an absolute start time by typing milliseconds or clicking the timeline. Choose an action and click **Add cue**. Each scene holds up to 64 cues. Simultaneous cues run in list order.
-4. Choose **Rehearse** to hear individual sounds privately on A1 or your Windows monitor. Rehearsal skips live voice changes, simultaneous mixing and looping. A connected monitor is required.
+4. Choose **Rehearse** to hear individual sounds privately on A1 or your Windows monitor and see timed prompts in Relay. Rehearsal skips live voice changes, simultaneous mixing and looping. A connected monitor is required.
 5. Assign an optional shortcut and choose **Save scene**. Enable live output separately before performing. **Live** starts a scene, and a second press stops it. An ordinary scene replaces the current performance. Up to four different scenes marked **Hold to run** can play together.
 
 | Cue | Action |
 |---|---|
 | Play sound | Starts the selected sound. Search by name or tag in **Find sound**, then open the chooser. A blank search uses your current board. The chooser shows the first 80 matches. |
+| Pick one | Starts one of 2–12 different pads at the cue time. Rehearsing leaves the upcoming choice intact. |
+| Show prompt | Displays a short line inside Relay for 250–15,000 ms or until the scene ends. |
 | Stop sound | Releases that scene’s instances of the selected sound. |
 | Hold voice | Places a temporary voice over your selected voice. Choose a mic channel in Audio setup first. |
 | Restore voice | Releases the temporary scene voice. Any other held voice remains eligible. |
 
 A live scene uses the same clip edits, gain, cooldown, groups and fade settings as the board. A play cue requests a fresh start even for toggle pads. Scene end releases the sounds it started, including loop pads. Leave time for the last sound to finish. A deleted or missing source causes a validation error. Restore the sound or remove its cue.
+
+## Alternate takes and an on-screen reminder
+
+1. In the scene editor, set **At · ms** to 0 and choose **Pick one**. Use **Add a choice** to select each take. Search by name or tag to include sounds from other boards. The × beside a choice removes it from the cue. Choose **Add cue**.
+2. Set **At · ms** back to 0. Choose **Show prompt**, type a reminder such as *Hold talk now* and enter 1500 for **Display time · ms**. Choose **Add cue** again. The prompt and sound share the same scheduled start. Device buffering and a cold clip load can delay the audible sound.
+3. Choose **Rehearse**. Repeating the rehearsal gives you the same upcoming choice. Save the scene to use it live. For a private comparison with a temporary recording, **Voice studio → Try my voice → Hear scene** mixes the first three seconds of a saved scene with your phrase. It uses the same sound choices and skips visual prompts.
+
+A live pick advances the draw when the cue is due, even if a pad’s cooldown or playback limit prevents an audible start. Cancel before the cue to keep that draw. Within each scene Relay avoids the previous pick whenever possible. With two choices this can mean alternating between them. The saved starting sequence returns when you restart Relay. Pick history stays in memory. All candidates must be available. Each group counts as a single cue toward the scene limit.
+
+A prompt accepts one line up to 64 characters. It appears above Relay’s status area without switching windows or sending text to a game, chat or OBS. Keep Relay visible to see it. For overlapping held scenes, the newest scene with an active prompt takes precedence. An older prompt returns only if its own time remains. Within one scene each new prompt replaces the previous one, so the last prompt at a shared time wins. **Stop sounds**, mute, disarm and route loss clear the prompts.
+
+## Hold scenes together
 
 **Hold to run** applies to the assigned keyboard, MIDI or gamepad button. Releasing it cancels future cues and releases that scene’s sounds and temporary voice. Click **Controllers** to learn a hardware assignment. See [Controller setup](Controllers.md). With two held scenes, the most recent active voice wins. Release the older scene first and the newer voice stays. Release the newer scene first and the older voice returns. A fifth simultaneous held scene is declined. Shared pad groups and the maximum copy limit still apply across scenes.
 
@@ -51,3 +65,5 @@ After building the current native release, run `powershell -NoProfile -File .\te
 The [native mixer tests](../native/tests/MixerTests.cpp) fill the ordinary queue with 1,024 voice changes during live and private playback. Once the engine receives Clean, the next audio block restores the dry voice while keeping both sounds. A later voice selection or pending voice lock still takes priority.
 
 The [held-ending test](../tests/SceneEndTests.ps1) runs separately with a private simulated engine and temporary library. It checks the actual synthetic mix before, during and after the click, runs 1,000 cancel and re-press cycles with stale releases, and exercises overlapping scenes, interrupted loads, mute, controller loss and four interface languages. It does not measure a physical keyboard, controller, audio device or chat application.
+
+The [scene action test](../tests/SceneActionTests.ps1) checks 1,000 reproducible choices, a full 64-cue plan, prompt expiry and priority, late cancellation, saved settings and four localized editors. It also checks the frequency of the selected sound against the two unselected sounds in the simulator’s processed mix.

@@ -60,7 +60,7 @@ namespace Relay
             chrome.Background=B(Bg);
             Ui.Scrollbars(chrome);
             Content=chrome;
-            BuildRail();BuildHeader();BuildVoices();BuildTransport();BuildBoard();
+            BuildRail();BuildHeader();BuildVoices();BuildTransport();BuildBoard();InstallScenePrompts();
             StartControlSupport();
             app.Notify+=Message;app.Changed+=Changed;app.Meters+=Tick;
             dismiss.Tick+=(s,e)=>{dismiss.Stop();NoteStatus();};

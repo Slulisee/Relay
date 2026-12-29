@@ -2,12 +2,12 @@
 
 Start with headphones and a low monitor level. Pick **one** route below. If other people are listening, wait until you can test privately before enabling a send. Even with Relay disarmed, your existing mixer may still carry your microphone.
 
-[Download the Windows build](https://github.com/Slulisee/Relay/releases/tag/v0.7.0) · [Installation](#installation) · [Headphones only](#headphones-only) · [Voicemeeter Potato](#voicemeeter-potato) · [Windows with a virtual cable](#windows-with-a-virtual-cable) · [Troubleshooting](#troubleshooting)
+[Download the Windows build](https://github.com/Slulisee/Relay/releases/tag/v0.8.0) · [Installation](#installation) · [Headphones only](#headphones-only) · [Voicemeeter Potato](#voicemeeter-potato) · [Windows with a virtual cable](#windows-with-a-virtual-cable) · [Troubleshooting](#troubleshooting)
 
 ## Installation
 
 1. Use a Windows 11 x64 PC with desktop audio and .NET Framework 4.8 or later. Windows 10, Windows on ARM, macOS and Linux have no validated release. Windows N users may need the [Media Feature Pack](https://support.microsoft.com/en-us/windows/media-feature-pack-for-windows-n-8622b390-4ce6-43c9-9b42-549e5328e407).
-2. On the [release page](https://github.com/Slulisee/Relay/releases/tag/v0.7.0), expand **Assets** and get **RelaySetup.exe**. The GitHub source archives are for developers. The preview installer is unsigned. If Windows reports an unknown publisher, check the source and verify the download against **SHA256SUMS.txt**. Keep security controls in place.
+2. On the [release page](https://github.com/Slulisee/Relay/releases/tag/v0.8.0), expand **Assets** and get **RelaySetup.exe**. The GitHub source archives are for developers. The preview installer is unsigned. If Windows reports an unknown publisher, check the source and verify the download against **SHA256SUMS.txt**. Keep security controls in place.
 3. Double-click **RelaySetup.exe**. Choose whether to add a desktop shortcut, then **Install Relay**. It installs in `%LOCALAPPDATA%\Programs\Relay` for the current account and adds a Start menu entry. No mixer or driver is installed or reconfigured.
 4. For a portable copy, extract **Relay-Windows-x64.zip** to a writable folder and run **Relay.exe**. Keep the helper programs next to it. Both editions normally use the same local library.
 5. The first launch builds eight starter sounds locally. Press **F1** for the guide. The program opens disarmed. The upper **Connect** button opens **Audio setup**. The panel has a second **Connect** button to apply your route.
@@ -116,6 +116,8 @@ Mute, a lost connection, reconnecting, locking Windows or quitting Relay clears 
 4. **Preferences → [OBS Studio](https://github.com/Slulisee/Relay/blob/main/docs/Obs.md)** offers an optional local connection. Link a program scene to an existing board. Switching the scene can switch the board without playing a sound.
 
 For a first try, leave calls, connect headphones and select a microphone channel with Relay output off. Choose **Voice studio → Try my voice** and record a three-second phrase. Compare **Hear Clean** with **Hear voice** and switch characters as often as you like within 90 seconds. Closing the panel discards the phrase. Your mixer may still send your ordinary mic to B1. [Rehearsal details](Voices.md).
+
+With a saved [scene](Scenes.md), choose **Scene mix** on the temporary take. Choose a scene, set **Release at** for a held scene and press **Hear scene**. This private mono preview covers the first three seconds, including loops, voices and the optional ending. [Step-by-step example](Voices.md#hear-a-scene-with-your-phrase).
 
 Use **Voice studio** to choose a live voice after enabling the correct route. The [timing labels](VoiceTiming.md) below the DSP names show how long the default effect took to start in a synthetic test. Your pitch settings, audio devices and chat service can change the delay. **Clean** restores the ordinary signal. **Amount**, **Pitch**, **Tone** and **Room** shape the preset. **Save preset** keeps a variation. The voice rack affects speech before mixing pads. **Listen** monitors your own mic locally. Turn off hardware monitoring first to avoid two copies of your voice.
 

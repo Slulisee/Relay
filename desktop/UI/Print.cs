@@ -10,11 +10,34 @@ namespace Relay
     // Geometry is drawn only when the tile is realized. No artwork files or animation timers.
     sealed class Print : FrameworkElement
     {
-        readonly int shape;
-        readonly Brush ink;
+        // One vector drawing per shape and board ink. Keep transforms on the
+        // element so zoom, DPI and tile size never change the cached drawing.
+        [ThreadStatic] static DrawingGroup[] dark,light;
+        int shape;
+        SolidColorBrush ink;
+        DrawingGroup drawing;
         public Print(int id, string color)
         {
-            shape=Math.Abs(id%8);ink=B(color);IsHitTestVisible=false;
+            IsHitTestVisible=false;Bind(id,color);
+        }
+        internal void Bind(int id,string color)
+        {
+            shape=Math.Abs(id%8);ink=B(color);drawing=null;
+            // Editor theme colors and system contrast brushes remain dynamic.
+            if(ink.IsFrozen&&!SystemParameters.HighContrast){
+                var bank=color=="#FF191A17"?dark??(dark=new DrawingGroup[8]):
+                    color=="#FFFEFFFA"?light??(light=new DrawingGroup[8]):null;
+                if(bank!=null){
+                    drawing=bank[shape];
+                    if(drawing==null){
+                        drawing=new DrawingGroup();
+                        using(var dc=drawing.Open())DrawShape(dc);
+                        drawing.Freeze();
+                        bank[shape]=drawing;
+                    }
+                }
+            }
+            InvalidateVisual();
         }
         protected override void OnRender(DrawingContext dc)
         {
@@ -22,6 +45,12 @@ namespace Relay
             if(scale<=0)return;
             dc.PushTransform(new TranslateTransform(0,(ActualHeight-52*scale)/2));
             dc.PushTransform(new ScaleTransform(scale,scale));
+            if(drawing==null)DrawShape(dc);
+            else dc.DrawDrawing(drawing);
+            dc.Pop();dc.Pop();
+        }
+        void DrawShape(DrawingContext dc)
+        {
             var pen=new Pen(ink,2.4);
             switch(shape)
             {
@@ -74,7 +103,6 @@ namespace Relay
                     }
                     break;
             }
-            dc.Pop();dc.Pop();
         }
     }
 

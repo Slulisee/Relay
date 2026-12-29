@@ -427,13 +427,14 @@ std::string Controller::health(int version)const{
         out<<'\t'<<usage.total<<'\t'<<usage.p99<<'\t'<<usage.p999;
     }
     if(version>=3){
-        SignalPeaks peaks;
-        const bool valid=current&&m.signal.read(flags,peaks)&&flags==mixer.status.load()&&currentTelemetry(mixer,flags);
-        if(!valid)peaks={};
+        SignalPeaks peaks,held;
+        const bool valid=current&&m.signal.read(flags,peaks,version>=4?&held:nullptr)&&flags==mixer.status.load()&&currentTelemetry(mixer,flags);
+        if(!valid){peaks={};held={};}
         const auto& c=m.packets;
         out<<'\t'<<peaks.speech<<'\t'<<peaks.pads<<'\t'<<peaks.mix<<'\t'<<peaks.monitor<<'\t'<<valid
            <<'\t'<<c.discontinuities.load()<<'\t'<<c.micMissing.load()<<'\t'<<c.sendMissing.load()
            <<'\t'<<c.micDiscarded.load()<<'\t'<<c.sendDiscarded.load()<<'\t'<<windowsMode;
+        if(version>=4)out<<'\t'<<held.speech<<'\t'<<held.pads<<'\t'<<held.mix<<'\t'<<held.monitor;
     }
     return out.str();
 }
@@ -556,6 +557,7 @@ std::string Controller::dispatch(const Args& a,std::unique_ptr<Clip>& incoming,u
     const auto arity=[&](size_t n){require(a.size()==n,"Incorrect number of parameters");};
     if(op=="STATUS"){arity(1);return status();}
     if(op=="HEALTH"){
+        if(a.size()==2&&a[1]=="HOLD")return health(4);
         if(a.size()==2&&a[1]=="SIGNAL")return health(3);
         if(a.size()==2&&a[1]=="PERIOD")return health(2);
         arity(1);return health(1);

@@ -192,15 +192,29 @@ namespace Relay
                 foreach(var k in cells.Keys.ToArray())
                 {
                     Card c=cells[k];if(k>=hits.Count||c.Pad==null)continue;
-                    if(c.Signature!=Describe(hits[k])){grid.Children.Remove(c.Root);cells.Remove(k);}
+                    if(!c.Signature.Matches(hits[k])){grid.Children.Remove(c.Root);cells.Remove(k);}
                     else c.Pad=hits[k];
                 }
             }
             LayoutBoard();UpdateTiles();
         }
-        static string Describe(Pad p)
+        // Compare the same display metadata without formatting every duration,
+        // speed and id into a temporary string each time a search card is reused.
+        readonly struct CardSignature
         {
-            return string.Join("\u001F",p.Id,p.Name,p.Key,p.Mode,p.Color,p.Favorite,p.Duration,p.Start,p.End,p.Speed,p.Missing,p.SceneVoice,p.Hash,p.Tags,p.Board,p.Artwork);
+            readonly string name,key,mode,color,hash,tags,board;
+            readonly int id,voice,artwork;
+            readonly double duration,start,end,speed;
+            readonly bool favorite,missing;
+            internal CardSignature(Pad p){
+                name=p.Name;key=p.Key;mode=p.Mode;color=p.Color;hash=p.Hash;tags=p.Tags;board=p.Board;
+                id=p.Id;voice=p.SceneVoice;artwork=p.Artwork;
+                duration=p.Duration;start=p.Start;end=p.End;speed=p.Speed;
+                favorite=p.Favorite;missing=p.Missing;
+            }
+            internal bool Matches(Pad p)=>id==p.Id&&name==p.Name&&key==p.Key&&mode==p.Mode&&color==p.Color&&
+                favorite==p.Favorite&&duration==p.Duration&&start==p.Start&&end==p.End&&speed==p.Speed&&
+                missing==p.Missing&&voice==p.SceneVoice&&tags==p.Tags&&board==p.Board&&artwork==p.Artwork&&hash==p.Hash;
         }
         void LayoutBoard()
         {
@@ -278,7 +292,8 @@ namespace Relay
             public Grid Surface;
             public TextBlock Duration,Name,Key;
             public StackPanel Tags;
-            public string Signature,Paper,TypeColor,CueIcon,CueInk;
+            public CardSignature Signature;
+            public string Paper,TypeColor,CueIcon,CueInk;
             public int State=-1,Badges=-1,Shape=-1;
             public double Percent=-1;
         }
@@ -298,14 +313,14 @@ namespace Relay
             glyph.HorizontalAlignment=HorizontalAlignment.Center;
             b.Content=Col(Space(glyph,0,0,0,8),T(labels[action],14,Muted,true));
             b.Height=Double.NaN;b.BorderBrush=B(Line);
-            return new Card{Root=b,Body=b,Signature="empty"};
+            return new Card{Root=b,Body=b};
         }
         // Search results change much more often than the visual design. Keep the
         // controls and handlers for each viewport position, rebinding every pad
         // label, color, action and accessibility name as one operation.
         void BindCard(Card c,Pad p,int index)
         {
-            c.Pad=p;c.Signature=Describe(p);c.State=-1;c.Percent=-1;
+            c.Pad=p;c.Signature=new CardSignature(p);c.State=-1;c.Percent=-1;
             string tint=p.Missing?Red:p.Color;
             bool print=!compact&&S.PadDesign=="Print"&&!SystemParameters.HighContrast;
             string paper=print?Blend(tint,"#FFFFFF",.06):Sheet;
@@ -331,10 +346,13 @@ namespace Relay
             int shape=print?Math.Abs((p.Artwork<0?p.Id-1:p.Artwork)%8):-1;
             if(!print||recolor||c.Shape!=shape){
                 c.Shape=shape;
-                c.Surface.Children.Clear();
-                if(print)c.Surface.Children.Add(new Print(shape,black){HorizontalAlignment=HorizontalAlignment.Left});
-                else if(S.PadDesign!="Plain")c.Surface.Children.Add(new Waveform(p));
-                else c.Surface.Children.Add(new Border{Background=B(p.Color),Height=5,VerticalAlignment=VerticalAlignment.Center});
+                if(print&&c.Surface.Children.Count==1&&c.Surface.Children[0] is Print art)art.Bind(shape,black);
+                else {
+                    c.Surface.Children.Clear();
+                    if(print)c.Surface.Children.Add(new Print(shape,black){HorizontalAlignment=HorizontalAlignment.Left});
+                    else if(S.PadDesign!="Plain")c.Surface.Children.Add(new Waveform(p));
+                    else c.Surface.Children.Add(new Border{Background=B(p.Color),Height=5,VerticalAlignment=VerticalAlignment.Center});
+                }
             }
             if(recolor)Look(c.Edit,"","more",Clear,subtle);
             string editLabel=Loc.ActionLabel("Edit {0}",p.Name);

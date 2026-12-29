@@ -4,13 +4,13 @@
 
 A free Windows soundboard and live voice changer. Preview a clip in your headphones, perform it through your chat mic, and get back to a clean voice with one key. No account, subscription or cloud processing.
 
-**[Download the Windows x64 preview](https://github.com/Slulisee/Relay/releases/tag/v0.7.0)** · [Installation and handbook](docs/Handbook.md) · [What's been tested](docs/Testing.md) · [MIT license](LICENSE)
+**[Download the Windows x64 preview](https://github.com/Slulisee/Relay/releases/tag/v0.8.0)** · [Installation and handbook](docs/Handbook.md) · [What's been tested](docs/Testing.md) · [MIT license](LICENSE)
 
 ![Relay's eight starter pads in the Paper theme, rendered in the offline test harness](docs/images/board.png)
 
 ## First sound in headphones
 
-1. Get **RelaySetup.exe** from [Releases](https://github.com/Slulisee/Relay/releases/tag/v0.7.0) and choose **Install Relay**. The installer follows Windows and has a four-language selector. The preview is unsigned. Checksums and a portable ZIP are included with the release.
+1. Get **RelaySetup.exe** from [Releases](https://github.com/Slulisee/Relay/releases/tag/v0.8.0) and choose **Install Relay**. The installer follows Windows and has a four-language selector. The preview is unsigned. Checksums and a portable ZIP are included with the release.
 2. Open **Audio setup → Windows audio**. Choose headphones for the monitor and leave the broadcast output empty. Click **Connect** in the panel.
 3. Click the **headphones** on Glass ping. You should hear a short cue locally. Use **Enable Local** to play the board without a broadcast device.
 
@@ -26,7 +26,16 @@ A free Windows soundboard and live voice changer. Preview a clip in your headpho
 
 Run **Check microphone**, select the correct voice channel and apply the route. Enable the output only when ready. An ordinary pad press now sends audio. The headphones button remains local. **Stop sounds** stops clips, **Clean** removes voice processing. Use a hardware or mixer master mute for privacy because the original Potato mic can return on disconnect.
 
-## New in 0.7.0
+## New in 0.8.0
+
+- **Hear a scene before you send it.** Save a scene, then record a temporary phrase in [Try my voice](docs/Voices.md#hear-a-scene-with-your-phrase). Switch to **Scene mix** to hear three seconds of speech, overlapping sounds, loops and a closing click. Set the release time without holding a key.
+- **Vary a cue and see a reminder.** [Pick one](docs/Scenes.md) chooses from two to twelve sounds. Rehearsal keeps the next choice. **Show prompt** puts a short line inside Relay at the time you choose.
+- **Catch a brief sound on a meter.** In [Signal check](docs/Signal.md), turn on **Hold peaks for 1 s**. Each source keeps its own maximum alongside its current reading.
+- **Search a large board.** [Search and drawing changes](docs/Performance.md) reduce temporary allocations. The test compares the rendered board as well as result ordering.
+
+![A temporary phrase and a held scene in Relay’s simulated headphone preview](docs/images/scene-mix.png)
+
+## Earlier in 0.7.0
 
 - **Compare a cut at equal loudness.** Press F2 on a pad. Use **A · Original** and **B · Edited** to compare in headphones. Choose **Preview** to check the actual volume before saving. [Quick edit guide](docs/ClipStudio.md#compare-a-quick-edit)
 - **See where a sound disappears.** [Signal check](docs/Signal.md) shows speech, pads, the combined mix and headphones together. The Windows route also reports capture interruptions and missing or discarded frames.

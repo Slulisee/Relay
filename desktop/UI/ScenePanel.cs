@@ -127,12 +127,21 @@ namespace Relay
             var strip=new Canvas{Height=35,ClipToBounds=true};
             var cursor=new Border{Background=B(Ink),Width=2,Height=35};
             var timeline=Box(strip,Bg,5,8,Line);Add(panel,timeline,15);
-            var position=Note("Mint · sound   /   Violet · voice   /   Amber · stop",Muted,12);
+            const string legend="Mint · sound   /   Violet · voice   /   Amber · stop or prompt";
+            var position=Note(legend,Muted,12);
             Add(panel,position,5);
             var at=Entry("0","Cue start in milliseconds");at.MaxLength=6;
-            var kindNames=new Dictionary<string,string>{{"Play sound","Play"},{"Stop sound","Stop"},{"Hold voice","Voice"},{"Restore voice","Restore"}};
+            var kindNames=new Dictionary<string,string>{{"Play sound","Play"},{"Pick one","Pick"},{"Show prompt","Prompt"},
+                {"Stop sound","Stop"},{"Hold voice","Voice"},{"Restore voice","Restore"}};
             string kind="Play";
             int target=0;
+            var choices=new List<int>();
+            var prompt=Entry("","Prompt text");prompt.MaxLength=64;
+            var showMs=Entry("2000","Display time · ms");showMs.MaxLength=5;
+            var promptFields=Col();
+            Add(promptFields,Labeled("Prompt text",Field(prompt)),0);
+            Add(promptFields,Labeled("Display time · ms",Field(showMs)),6);
+            Add(promptFields,Note("Use the same start time as a sound to show a reminder in Relay.",Muted,12),6);
             var targetBox=Col();
             var editBox=Col();Add(panel,editBox,8);
             var rows=Col();
@@ -149,8 +158,10 @@ namespace Relay
                 }
                 foreach(var cue in draft.Cues)
                 {
-                    string color=cue.Kind=="Play"?Mint:cue.Kind=="Voice"?Lilac:Gold;
-                    var bar=new Border{Background=B(color),Height=cue.Kind=="Play"?29:17,Width=4,CornerRadius=new CornerRadius(2),ToolTip=cue.At+" ms  ·  "+cue.Kind};
+                    bool sound=cue.Kind=="Play"||cue.Kind=="Pick";
+                    string color=sound?Mint:(cue.Kind=="Voice"||cue.Kind=="Restore")?Lilac:Gold;
+                    string action=kindNames.FirstOrDefault(k=>k.Value==cue.Kind).Key??cue.Kind;
+                    var bar=new Border{Background=B(color),Height=sound?29:17,Width=4,CornerRadius=new CornerRadius(2),ToolTip=cue.At+" ms  ·  "+Loc.Text(action)};
                     Canvas.SetTop(bar,35-bar.Height);Canvas.SetLeft(bar,width*Math.Min(1,cue.At/(double)Math.Max(100,ms)));strip.Children.Add(bar);
                 }
                 strip.Children.Add(cursor);Ui.Show(cursor,false);
@@ -168,6 +179,8 @@ namespace Relay
                     if(target<0||target>=Controller.Voices.Length)target=1;
                     Add(targetBox,Pick("Voice",Controller.Voices.ToList(),VoiceName(target),x=>target=Array.IndexOf(Controller.Voices,x)),0);
                 }
+                else if(kind=="Pick")BuildPickList(targetBox,choices);
+                else if(kind=="Prompt")Add(targetBox,promptFields,0);
                 else if(kind=="Play"||kind=="Stop")
                 {
                     var filter=Entry("","Find a pad by name or tag");
@@ -203,6 +216,8 @@ namespace Relay
                 pickSlot.Children.Clear();
                 string label=kindNames.FirstOrDefault(k=>k.Value==kind).Key;
                 pickSlot.Children.Add(Pick("Cue action",kindNames.Keys.ToList(),label,k=>{
+                    if(kind==kindNames[k])return;
+                    choices.Clear();prompt.Text="";showMs.Text="2000";
                     kind=kindNames[k];target=kind=="Voice"?1:0;targetPicker();
                 }));
                 targetPicker();
@@ -218,13 +233,27 @@ namespace Relay
                 {
                     var cue=item;
                     string padName=(cue.Kind=="Play"||cue.Kind=="Stop")?app.Pads.FirstOrDefault(p=>p.Id==cue.Id)?.Name??"Missing pad #"+cue.Id:"";
-                    string label=cue.Kind=="Voice"?"Voice · "+VoiceName(cue.Id):cue.Kind=="Restore"?"Restore voice":cue.Kind+" · "+padName;
+                    string label=cue.Kind=="Voice"?Loc.Text("Voice")+" · "+Loc.Text(VoiceName(cue.Id)):
+                        cue.Kind=="Restore"?Loc.Text("Restore voice"):
+                        cue.Kind=="Pick"?Loc.Text("Pick one")+" · "+(cue.Choices?.Length??0):
+                        cue.Kind=="Prompt"?Loc.Text("Show prompt")+" · "+cue.Prompt:
+                        Loc.Text(cue.Kind)+" · "+padName;
                     var edit=Btn("",()=>{
-                        editing=cue;at.Text=cue.At.ToString();kind=cue.Kind;target=cue.Id;editor();panelScroll.ScrollToTop();
-                    },"edit",Clear,Muted,"Edit cue "+label);
-                    var remove=Btn("",()=>{if(editing==cue){editing=null;editor();}draft.Cues.Remove(cue);redraw();},"close",Clear,Muted,"Remove cue "+label);
+                        choices.Clear();
+                        if(cue.Kind=="Pick"&&cue.Choices!=null)choices.AddRange(cue.Choices.Take(12));
+                        prompt.Text=cue.Kind=="Prompt"?cue.Prompt??"":"";
+                        showMs.Text=cue.Kind=="Prompt"?cue.ShowMs.ToString():"2000";
+                        editing=cue;at.Text=cue.At.ToString();kind=cue.Kind;target=cue.Id;editor();
+                        panelScroll.ScrollToVerticalOffset(Math.Max(0,editBox.TranslatePoint(new Point(),panel).Y-8));
+                    },"edit",Clear,Muted,Loc.Text("Edit cue")+" · "+label);
+                    var remove=Btn("",()=>{
+                        if(editing==cue){editing=null;choices.Clear();prompt.Text="";showMs.Text="2000";editor();}
+                        draft.Cues.Remove(cue);redraw();
+                    },"close",Clear,Muted,Loc.Text("Remove cue")+" · "+label);
                     var row=Columns(76,-1,0);Put(row,T(Ms(cue.At),12,Muted,true));
-                    Put(row,T(label,13,cue.Kind=="Play"?Mint:cue.Kind=="Voice"?Lilac:Gold),1);Put(row,Row(edit,remove),2);
+                    var summary=Loc.Raw(label,13,Ink);
+                    summary.ToolTip=label;
+                    Put(row,summary,1);Put(row,Row(edit,remove),2);
                     Add(rows,row,2);
                 }
             };
@@ -237,12 +266,24 @@ namespace Relay
                     Message("Keep one of the 64 cues free for the release sound.");return;
                 }
                 if((kind=="Play"||kind=="Stop")&&target<=0){Message("Choose a sound first.");return;}
+                if(kind=="Pick"&&(choices.Count<2||choices.Count>12||choices.Distinct().Count()!=choices.Count)){
+                    Message("Choose 2 to 12 different sounds.");return;
+                }
+                int display=0;
+                if(kind=="Prompt"){
+                    Int32.TryParse(showMs.Text,out display);
+                    var issue=Controller.PromptIssue(new SceneCue{Prompt=prompt.Text,ShowMs=display});
+                    if(issue!=null){Message(issue);return;}
+                }
                 var cue=editing??new SceneCue();
-                cue.At=ms;cue.Kind=kind;cue.Id=target;
+                cue.At=ms;cue.Kind=kind;cue.Id=kind=="Pick"||kind=="Prompt"?0:target;
+                cue.Choices=kind=="Pick"?choices.ToArray():null;
+                cue.Prompt=kind=="Prompt"?prompt.Text.Trim():null;cue.ShowMs=display;
                 if(editing==null)draft.Cues.Add(cue);
+                choices.Clear();prompt.Text="";showMs.Text="2000";
                 editing=null;at.Text=Math.Min(total-1,ms+500).ToString();editor();redraw();
             };
-            cancel.Click+=(s,e)=>{editing=null;editor();};
+            cancel.Click+=(s,e)=>{editing=null;choices.Clear();prompt.Text="";showMs.Text="2000";editor();};
             editor();redraw();
             Add(panel,Note("Use absolute times from the start. Cues run on the Windows UI clock. Scene end stops its sounds and releases temporary voices. Rehearsal plays single sounds privately and skips voices.",Muted,12));
             if(previous!=null)
@@ -281,7 +322,7 @@ namespace Relay
                 {
                     active=playing;
                     Look(rehearse,active?"Stop":"Rehearse",active?"stop":"phones",LilacDim,Lilac);
-                    if(!active)position.Text="Mint · sound   /   Violet · voice   /   Amber · stop";
+                    if(!active)position.Text=Loc.Text(legend);
                 }
                 Ui.Show(cursor,active);
                 if(active)

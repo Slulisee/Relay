@@ -487,9 +487,15 @@ namespace Relay
         {
             readonly ulong[] first=new ulong[1024];
             HashSet<int> extra;
+            internal int Count {get;private set;}
             internal void Add(int id){
-                if((uint)id<65536)first[id>>6]|=1UL<<(id&63);
-                else (extra??(extra=new HashSet<int>())).Add(id);
+                if((uint)id<65536){
+                    int page=id>>6;
+                    ulong bit=1UL<<(id&63);
+                    if((first[page]&bit)!=0)return;
+                    first[page]|=bit;
+                }else if(!(extra??(extra=new HashSet<int>())).Add(id))return;
+                Count++;
             }
             internal bool Contains(int id){
                 return (uint)id<65536?(first[id>>6]&(1UL<<(id&63)))!=0:extra!=null&&extra.Contains(id);

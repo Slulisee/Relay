@@ -7,6 +7,7 @@
 #include <memory>
 #include <array>
 #include <stdexcept>
+#include "SceneAudition.inl"
 using namespace relay;
 namespace {
 struct Owned {
@@ -155,6 +156,7 @@ int diagnostics(int seconds){
 }
 int wmain(int argc,wchar_t** argv){
     try{
+        if(argc==2&&!wcscmp(argv[1],L"--scene-audition"))return scene_audition::render();
         // CLI hosts keep their original independent lifetime. The desktop
         // opts in with an OS process handle, immune to subsequent PID reuse.
         Owned owner;

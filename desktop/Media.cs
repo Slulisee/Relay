@@ -54,19 +54,22 @@ namespace Relay
         public static double Seconds(Pad p){return ((p.End>0?p.End:p.Duration)-p.Start)/Math.Max(.25,p.Speed);}
 
         static float[] Read(string path,long start=0,long end=0,CancellationToken cancel=default){
-            long total=new FileInfo(path).Length;
-            long bytes=(end==0?total:Math.Min(end,total))-start;
-            if(bytes<8||bytes>MaxBytes||bytes%8!=0)throw new InvalidDataException("Audio must fit 128 MiB of stereo PCM, about 349 seconds.");
-            var a=new float[bytes/4];
-            var buffer=new byte[65536];
             using(var f=File.OpenRead(path)){
+                long bytes=(end==0?f.Length:Math.Min(end,f.Length))-start;
+                if(bytes<8||bytes>MaxBytes||bytes%8!=0)throw new InvalidDataException("Audio must fit 128 MiB of stereo PCM, about 349 seconds.");
                 f.Position=start;
-                for(int pos=0;pos<bytes;){
-                    cancel.ThrowIfCancellationRequested();
-                    int n=f.Read(buffer,0,(int)Math.Min(buffer.Length,bytes-pos));
-                    if(n==0)throw new EndOfStreamException();
-                    Buffer.BlockCopy(buffer,0,a,pos,n);pos+=n;
-                }
+                return ReadFrames(f,(int)(bytes/8),cancel);
+            }
+        }
+        static float[] ReadFrames(FileStream f,int frames,CancellationToken cancel){
+            cancel.ThrowIfCancellationRequested();
+            var a=new float[frames*2];
+            var buffer=new byte[65536];
+            for(int pos=0;pos<frames*8;){
+                cancel.ThrowIfCancellationRequested();
+                int n=f.Read(buffer,0,Math.Min(buffer.Length,frames*8-pos));
+                if(n==0)throw new EndOfStreamException();
+                Buffer.BlockCopy(buffer,0,a,pos,n);pos+=n;
             }
             return a;
         }
@@ -222,44 +225,82 @@ namespace Relay
                 return target;
             }finally{if(File.Exists(temp))File.Delete(temp);}
         }
-        // Overlap adjacent grains, locally searching for the closest matching waveform.
-        // Timeline and within-grain rate are independent, so speed need not change pitch.
+        const int hop=960, overlap=480, search=192, sceneFrames=3*Hz+Hz/5;
+        // The last grain needs the search margin, its entire pitched span and
+        // an interpolation neighbour. Keep true lengths for tail alignment.
+        // A reversed prefix reads backwards from the trim's end.
+        internal float[] ScenePrefix(Pad p,out int totalFrames,CancellationToken cancel){
+            cancel.ThrowIfCancellationRequested();
+            if(p==null)throw new ArgumentNullException(nameof(p));
+            if(!(p.Start>=0&&p.Start<=14400&&p.End>=0&&p.End<=14400&&
+                 p.Speed>=.25&&p.Speed<=4&&p.Pitch>=-12&&p.Pitch<=12))
+                throw new InvalidDataException("Invalid pad edits.");
+            bool baked=Baked(p);
+            float[] src;
+            int n,output;
+            using(var file=File.OpenRead(Content(p.Hash))){
+                long bytes=file.Length;
+                if(bytes<8||bytes>MaxAsset||bytes%8!=0)throw new InvalidDataException("Invalid audio length.");
+                int begin=(int)Math.Round(p.Start*Hz);
+                int end=p.End==0?(int)(bytes/8):Math.Min((int)(bytes/8),(int)Math.Round(p.End*Hz));
+                n=end-begin;
+                if(n<1||baked&&n>MaxBytes/8)throw new InvalidDataException("Invalid trim length.");
+                totalFrames=baked?RenderLength(n,p.Speed):n;
+                output=Math.Min(totalFrames,sceneFrames);
+                int count=output;
+                if(baked){
+                    int last=(output-1)/hop*hop;
+                    double pitch=Math.Pow(2,p.Pitch/12);
+                    count=Math.Min(n,(int)(last*p.Speed)+search+(int)Math.Ceiling(pitch*(hop+overlap))+1);
+                }
+                file.Position=(p.Reverse?end-count:begin)*8L;
+                src=ReadFrames(file,count,cancel);
+            }
+            foreach(var value in src)if(!(Math.Abs(value)<=32))throw new InvalidDataException("Invalid audio samples.");
+            cancel.ThrowIfCancellationRequested();
+            return baked?Transform(p,src,n,totalFrames,output,cancel):src;
+        }
+        static int RenderLength(int n,double speed){
+            int length=(int)Math.Round(n/Wire.Clamp(speed,.25,4));
+            if(length<1||length>MaxBytes/8)throw new InvalidDataException("Rendered clip exceeds the audio cache.");
+            return length;
+        }
         internal float[] Render(Pad p,CancellationToken cancel=default){
             float[] src=Read(Content(p.Hash),Math.Max(0L,(long)Math.Round(p.Start*Hz))*8L,(long)Math.Round(p.End*Hz)*8L,cancel);
-            int first=0,last=src.Length/2;
-            int n=last-first;
-            if(n<=0)throw new InvalidDataException("End must be after start.");
+            int n=src.Length/2,length=RenderLength(n,p.Speed);
+            return Transform(p,src,n,length,length,cancel);
+        }
+        // Full renders and auditions use identical overlap and candidate math.
+        // The scene cut is a whole hop, so its last search fits in the prefix.
+        static float[] Transform(Pad p,float[] src,int n,int length,int output,CancellationToken cancel){
             double pitch=Math.Pow(2,p.Pitch/12);
-            int length=(int)Math.Round(n/Wire.Clamp(p.Speed,.25,4));
-            if(length<1||length>MaxBytes/8)throw new InvalidDataException("Rendered clip exceeds the audio cache.");
-            float[] dst=new float[2*length];
-            if(p.Reverse)for(int i=0;i<n/2;i++)for(int c=0;c<2;c++){
-                int a=(first+i)*2+c,b=(last-1-i)*2+c;
+            float[] dst=new float[2*output];
+            if(p.Reverse)for(int i=0;i<src.Length/4;i++)for(int c=0;c<2;c++){
+                int a=i*2+c,b=src.Length-2-i*2+c;
                 var tmp=src[a];src[a]=src[b];src[b]=tmp;
             }
-            if(Math.Abs(p.Pitch)<.00001&&Math.Abs(p.Speed-1)<.00001){Array.Copy(src,first*2,dst,0,length*2);return dst;}
-            const int hop=960, overlap=480;
-            for(int w=0;w<length;w+=hop){
+            if(Math.Abs(p.Pitch)<.00001&&Math.Abs(p.Speed-1)<.00001&&length<=n){Array.Copy(src,dst,output*2);return dst;}
+            for(int w=0;w<output;w+=hop){
                 cancel.ThrowIfCancellationRequested();
                 int pos=(int)(w*p.Speed);
                 int max=Math.Max(0,n-(int)Math.Ceiling(pitch*Math.Min(length-w,hop+overlap))-1);
                 int anchor=Math.Min(pos,max);
                 if(w>0&&w+overlap<length&&max>400){
                     double best=Double.PositiveInfinity;
-                    for(int candidate=Math.Max(0,anchor-192);candidate<=Math.Min(max,anchor+192);candidate+=4){
+                    for(int candidate=Math.Max(0,anchor-search);candidate<=Math.Min(max,anchor+search);candidate+=4){
                         double err=0;
                         for(int i=0;i<overlap;i+=12){
-                            double x=dst[2*(w+i)]-src[2*(first+candidate+(int)(i*pitch))];err+=x*x;
+                            double x=dst[2*(w+i)]-src[2*(candidate+(int)(i*pitch))];err+=x*x;
                         }
                         if(err<best){pos=candidate;best=err;}
                     }
                 }else pos=anchor;
-                for(int i=0;i<hop+overlap&&w+i<length;i++){
+                for(int i=0;i<hop+overlap&&w+i<output;i++){
                     double index=Math.Min(n-1,pos+i*pitch);int a=(int)index;
                     float frac=(float)(index-a),blend=w==0?1:Math.Min(1,i/(float)overlap);
                     for(int c=0;c<2;c++){
                         int j=(w+i)*2+c;
-                        float x=src[(first+a)*2+c]*(1-frac)+src[(first+Math.Min(n-1,a+1))*2+c]*frac;
+                        float x=src[a*2+c]*(1-frac)+src[Math.Min(n-1,a+1)*2+c]*frac;
                         dst[j]+=blend*(x-dst[j]);
                     }
                 }

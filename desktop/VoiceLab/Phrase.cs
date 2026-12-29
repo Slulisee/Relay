@@ -77,10 +77,13 @@ namespace Relay
             cancel.ThrowIfCancellationRequested();
             Voice=voice;
         }
-        internal void Stage(string key,bool effect){
+        internal float[] CopySource(){return (float[])source.Clone();}
+        internal void Stage(string key,bool effect){StagePrivate(key,effect?changed:clean);}
+        internal static void StagePrivate(string key,float[] samples){
+            if(samples.Length!=Frames)throw new InvalidDataException();
             using(var map=Open(key))
             using(var view=map.CreateViewAccessor(0,Capacity,MemoryMappedFileAccess.ReadWrite))
-                view.WriteArray(0,effect?changed:clean,0,Frames);
+                view.WriteArray(0,samples,0,Frames);
         }
     }
 
@@ -90,6 +93,7 @@ namespace Relay
             public readonly CancellationTokenSource Stop=new CancellationTokenSource();
             public string Key;
             public PhraseAudio Audio;
+            public CancellationTokenSource Mix;
             public int Desired,Playing,Channel;
             public bool Capturing=true,Preparing;
             public long Since;
@@ -97,10 +101,11 @@ namespace Relay
         }
         PhraseRun rehearsal;
         internal bool InPhrase {get{return rehearsal!=null;}}
+        internal int PhraseSecondsLeft=>rehearsal==null?0:Math.Max(0,90-(int)((time.ElapsedMilliseconds-rehearsal.Since)/1000));
         internal bool PhraseCapturing {get{return rehearsal!=null&&rehearsal.Capturing;}}
         internal bool PhrasePlaying {get{return rehearsal!=null&&rehearsal.Playing!=0;}}
         internal bool PhraseReady {get{return rehearsal!=null&&!rehearsal.Stop.IsCancellationRequested&&
-            !rehearsal.Preparing&&rehearsal.Audio!=null&&rehearsal.Audio.Voice==rehearsal.Desired;}}
+            rehearsal.Mix==null&&!rehearsal.Preparing&&rehearsal.Audio!=null&&rehearsal.Audio.Voice==rehearsal.Desired;}}
         internal string PhraseRequirement(){
             if(closing||connecting||engine==null||!State.Attached||State.Muted||connectedRoute!=RouteKey())
                 return "Connect an unmuted route first.";
@@ -132,6 +137,7 @@ namespace Relay
             }catch(Exception){FailPhrase(run);}
         }
         internal async Task StopPhrase(){
+            rehearsal?.Mix?.Cancel();
             if(!PhrasePlaying)return;
             var run=rehearsal;
             try{await engine.Send("RELEASE",run.Playing);}

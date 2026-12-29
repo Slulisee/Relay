@@ -180,6 +180,44 @@ namespace Relay
             Edit(()=>Pads.Insert(Pads.FindIndex(x=>x.Id==p.Id)+1,n));
         }
         public void Delete(Pad p){StopPad(p);Edit(()=>Pads.RemoveAll(x=>x.Id==p.Id));}
+        // The parser already lowercases each term. Compare its two ASCII forms
+        // directly for short metadata rather than asking the runtime to fold
+        // each field on every keystroke. Keep ordinal casing for all Unicode.
+        sealed class SearchPattern
+        {
+            public readonly string Text;
+            readonly string upper;
+            public readonly bool Phrase;
+            static readonly string alphabet=new string(Enumerable.Range(0,128).Select(n=>(char)n).ToArray());
+            readonly bool needsUnicode;
+            internal SearchPattern(string text){
+                Text=text;Phrase=text.IndexOf(' ')>=0;
+                if(text.Length>64)return;
+                if(text.All(c=>c<128))upper=text.ToUpperInvariant();
+                // Ask the same runtime comparer about unusual case pairs.
+                // Do this once per term and keep surrogate pairs on the full path.
+                else if(!text.Any(char.IsSurrogate))
+                    needsUnicode=text.Any(c=>c>=128&&alphabet.IndexOf(c.ToString(),StringComparison.OrdinalIgnoreCase)<0);
+            }
+            internal bool ExcludesAscii=>needsUnicode;
+            internal bool In(string field,bool ascii,int start=0){
+                if(field==null)return false;
+                if(ascii&&needsUnicode)return false;
+                int last=field.Length-Text.Length;
+                if(start>last)return false;
+                if(Text.Length==0)return true;
+                if(!ascii||upper==null)return field.IndexOf(Text,start,StringComparison.OrdinalIgnoreCase)>=0;
+                char first=Text[0],cap=upper[0];
+                for(int i=start;i<=last;i++){
+                    char c=field[i];
+                    if(c!=first&&c!=cap)continue;
+                    int k=1;
+                    while(k<Text.Length&&(field[i+k]==Text[k]||field[i+k]==upper[k]))k++;
+                    if(k==Text.Length)return true;
+                }
+                return false;
+            }
+        }
         // Keep stable search rank separate from board order. The original pad
         // list and the score rows share immutable metadata until each edit.
         sealed class SearchRow
@@ -188,43 +226,30 @@ namespace Relay
             public int Position,Uses;
             public long Last;
             readonly int fileStart;
-            public readonly string TagsKey,BoardKey,GroupKey;
-            public readonly bool Loop;
-            // Keep the original OrdinalIgnoreCase semantics for Unicode. For
-            // common ASCII metadata the query is already folded, so names can
-            // be compared ordinally without repeating case conversion per key.
-            static string Fold(string value){
-                if(value==null)return null;
-                bool upper=false;
-                foreach(char ch in value){
-                    if(ch>127)return null;
-                    if(ch>='A'&&ch<='Z')upper=true;
-                }
-                return upper?value.ToLowerInvariant():value;
+            public readonly bool Loop,Ascii;
+            static bool ShortAscii(string value,int start=0){
+                if(value==null)return true;
+                if(value.Length-start>256)return false;
+                for(int i=start;i<value.Length;i++)if(value[i]>=128)return false;
+                return true;
             }
-            static bool Has(string field,string term)=>field!=null&&field.IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0;
-            internal bool FileContains(string term){
+            internal bool FileContains(SearchPattern term){
                 var path=Pad.Source??"";
-                return path.IndexOf(term,Math.Min(fileStart,path.Length),StringComparison.OrdinalIgnoreCase)>=0;
+                return term.In(path,Ascii,Math.Min(fileStart,path.Length));
             }
-            internal bool Contains(string term){
-                if(term.IndexOf(' ')>=0)return Has(Storage.Words(Pad),term);
-                return Has(Pad.Name,term)||Has(Pad.Tags,term)||Has(Pad.Transcript,term)||
-                    Has(Pad.Board,term)||Has(Pad.Key,term)||FileContains(term);
+            internal bool Contains(SearchPattern term){
+                if(Ascii&&term.ExcludesAscii)return false;
+                if(term.Phrase)return term.In(Storage.Words(Pad),false);
+                return term.In(Pad.Name,Ascii)||term.In(Pad.Tags,Ascii)||term.In(Pad.Transcript,Ascii)||
+                    term.In(Pad.Board,Ascii)||term.In(Pad.Key,Ascii)||FileContains(term);
             }
-            static string FoldLabel(string text,Dictionary<string,string> labels){
-                if(labels==null||String.IsNullOrEmpty(text))return Fold(text);
-                if(labels.TryGetValue(text,out var key))return key;
-                key=Fold(text);
-                if(labels.Count<256)labels.Add(text,key);
-                return key;
-            }
-            public SearchRow(Pad p,int n,Dictionary<string,string> labels=null){
+            public SearchRow(Pad p,int n){
                 Pad=p;Position=n;
                 // The path already owns the filename. A search must exclude
                 // parent folders even when a quoted phrase spans fields.
                 fileStart=(p.Source??"").Length-Storage.FileLabel(p.Source).Length;
-                TagsKey=Fold(p.Tags);BoardKey=FoldLabel(p.Board,labels);GroupKey=FoldLabel(p.Group,labels);
+                Ascii=ShortAscii(p.Name)&&ShortAscii(p.Tags)&&ShortAscii(p.Transcript)&&ShortAscii(p.Board)&&
+                    ShortAscii(p.Key)&&ShortAscii(p.Group)&&ShortAscii(p.Mode)&&ShortAscii(p.Source,fileStart);
                 Loop=(p.Mode??"").IndexOf("loop",StringComparison.OrdinalIgnoreCase)>=0;
                 Last=p.LastUsed;Uses=p.Uses;
             }
@@ -259,10 +284,9 @@ namespace Relay
             var snapshot=Pads.ToArray();
             Task.Run(()=>{
                     var rows=new SearchRow[snapshot.Length];
-                    var labels=new Dictionary<string,string>(StringComparer.Ordinal);
                     for(int i=0;i<snapshot.Length;i++){
                         if((i&255)==0)Offline.Checkpoint();
-                        rows[i]=new SearchRow(snapshot[i],i,labels);
+                        rows[i]=new SearchRow(snapshot[i],i);
                     }
                     Offline.Checkpoint();
                     var sorted=(SearchRow[])rows.Clone();
@@ -287,33 +311,40 @@ namespace Relay
             }
             IndexSearch();
             IEnumerable<SearchRow> items=rank;
+            int capacity=0;
             foreach(Match hit in Regex.Matches(query,"(?:[^\\s\"]+|\"[^\"]*\")+")){
                 string term=hit.Value.Replace("\"","").ToLowerInvariant();
                 string[] f=term.Split(new[]{':'},2);
-                Func<string,bool> match=s=>s!=null&&s.IndexOf(f[1],StringComparison.OrdinalIgnoreCase)>=0;
                 if(f.Length==2){
-                    string value=f[1];bool ascii=value.All(ch=>ch<128);
-                    Func<string,string,bool> contains=(folded,raw)=>ascii&&folded!=null?folded.IndexOf(value,StringComparison.Ordinal)>=0:match(raw);
-                    if(f[0]=="tag"){items=items.Where(r=>contains(r.TagsKey,r.Pad.Tags));continue;}
-                    if(f[0]=="board"){items=items.Where(r=>contains(r.BoardKey,r.Pad.Board));continue;}
+                    var value=new SearchPattern(f[1]);
+                    if(f[0]=="tag"){items=items.Where(r=>value.In(r.Pad.Tags,r.Ascii));continue;}
+                    if(f[0]=="board"){items=items.Where(r=>value.In(r.Pad.Board,r.Ascii));continue;}
                     if(f[0]=="key"){items=items.Where(r=>String.Equals(r.Pad.Key,f[1],StringComparison.OrdinalIgnoreCase));continue;}
                     if(f[0]=="loop"){items=items.Where(r=>r.Loop==(f[1]=="true"));continue;}
                     if(f[0]=="star"){items=items.Where(r=>r.Pad.Favorite==(f[1]=="true"));continue;}
                     if(f[0]=="missing"){items=items.Where(r=>r.Pad.Missing==(f[1]=="true"));continue;}
-                    if(f[0]=="group"){items=items.Where(r=>contains(r.GroupKey,r.Pad.Group));continue;}
+                    if(f[0]=="group"){items=items.Where(r=>value.In(r.Pad.Group,r.Ascii));continue;}
                     if(f[0]=="file"){items=items.Where(r=>r.FileContains(value));continue;}
-                    if(f[0]=="folder"){items=items.Where(r=>match(FolderFor(r.Pad.Board)));continue;}
-                    if(f[0]=="mode"){items=items.Where(r=>match(r.Pad.Mode));continue;}
+                    if(f[0]=="folder"){items=items.Where(r=>value.In(FolderFor(r.Pad.Board),false));continue;}
+                    if(f[0]=="mode"){items=items.Where(r=>value.In(r.Pad.Mode,r.Ascii));continue;}
                 }
                 double seconds;
                 if(term.Length>1&&(term[0]=='<'||term[0]=='>')&&double.TryParse(term.Substring(1).TrimEnd('s'),NumberStyles.Float,CultureInfo.InvariantCulture,out seconds)){
                     items=items.Where(r=>term[0]=='<'?Media.Seconds(r.Pad)<seconds:Media.Seconds(r.Pad)>seconds);continue;
                 }
                 var ids=db!=null&&Pads.Count>500?db.Find(term):null;
-                if(ids!=null)items=items.Where(r=>ids.Contains(r.Pad.Id));
-                else items=items.Where(r=>r.Contains(term));
+                if(ids!=null){
+                    // A single indexed term gives the exact answer size. Avoid
+                    // repeatedly growing a large result buffer on the UI thread.
+                    if(hit.Length==query.Length)capacity=Math.Min(ids.Count,rank.Length);
+                    items=items.Where(r=>ids.Contains(r.Pad.Id));
+                }
+                else {
+                    var pattern=new SearchPattern(term);
+                    items=items.Where(r=>r.Contains(pattern));
+                }
             }
-            var matches=new List<Pad>();List<Pad> favorite=null,ordinary=null;
+            var matches=new List<Pad>(capacity);List<Pad> favorite=null,ordinary=null;
             int split=0;
             foreach(var r in items){
                 var p=r.Pad;

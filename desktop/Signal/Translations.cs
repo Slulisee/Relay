@@ -11,6 +11,10 @@ This panel reads levels and timing. It never plays a test sound.|Die Anzeige mis
 Callback time in µs since connection. Upper bounds exclude the driver, device and chat delay.|Audiozeit in µs seit Verbindung. Obergrenzen ohne Treiber, Hardware und Chat.|Durée des blocs en µs depuis la connexion. Bornes hors pilote, matériel et chat.|Tiempo por bloque en µs desde la conexión. Límites sin controlador, dispositivo ni chat.
 Signal path|Signalweg|Trajet du signal|Ruta de la señal
 Mixer levels|Mixerpegel|Niveaux du mixeur|Niveles del mezclador
+Hold peaks for 1 s|Spitzen 1 s halten|Garder les crêtes 1 s|Retener picos 1 s
+Now|Jetzt|Actuel|Ahora
+1 s peak|Max. 1 s|Max. 1 s|Máx. 1 s
+Each peak is the highest dBFS reading over the last second. Peaks can occur at different times.|Pro Signal wird der höchste dBFS-Wert der letzten Sekunde angezeigt. Die Spitzen können zu unterschiedlichen Zeiten auftreten.|Chaque crête est le niveau maximal en dBFS de la dernière seconde. Les crêtes peuvent survenir à des moments différents.|Cada pico es el nivel máximo en dBFS del último segundo. Los picos pueden ocurrir en momentos distintos.
 Pads|Pads|Sons|Pads
 Mic|Mikro|Micro|Micro
 Mix · B1|Mix · B1|Mixage · B1|Mezcla · B1

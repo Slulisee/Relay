@@ -12,11 +12,19 @@ namespace Relay
     {
         public int At,Id;
         public string Kind="Play";
-        public SceneCue Copy(){return (SceneCue)MemberwiseClone();}
+        public int[] Choices;
+        public string Prompt;
+        public int ShowMs;
+        public SceneCue Copy(){
+            var copy=(SceneCue)MemberwiseClone();
+            if(Choices!=null)copy.Choices=(int[])Choices.Clone();
+            return copy;
+        }
     }
     public sealed class Scene
     {
         public int Id,Duration=5000,ReleasePadId;
+        public int PickSeed=Guid.NewGuid().GetHashCode()&Int32.MaxValue;
         public string Name="",Key="";
         public bool Hold;
         public List<SceneCue> Cues=new List<SceneCue>();
@@ -39,6 +47,9 @@ namespace Relay
             internal string Source {get{return "sequence/"+Plan.Id;}}
             internal long Start;
             internal int Index;
+            internal int[] NextSeeds;
+            internal string Prompt;
+            internal long PromptUntil;
             internal readonly Dictionary<int,Pad> Tokens=new Dictionary<int,Pad>();
         }
         readonly List<SceneRun> activeScenes=new List<SceneRun>();
@@ -58,16 +69,31 @@ namespace Relay
             if(plan==null||String.IsNullOrWhiteSpace(plan.Name)||plan.Name.Trim().Length>64)return "Choose a scene name up to 64 characters.";
             if(plan.Duration<100||plan.Duration>180000)return "Set the scene length between 100 and 180,000 ms.";
             if(plan.Cues==null||plan.Cues.Count<1||plan.Cues.Count>64)return "Add between 1 and 64 cues.";
+            if(plan.PickSeed<0)return "Enter a nonnegative seed.";
             if(plan.ReleasePadId!=0){
                 if(!plan.Hold)return "A release sound needs Hold to run.";
                 if(plan.Cues.Count==64)return "Keep one of the 64 cues free for the release sound.";
                 if(!Pads.Any(p=>p.Id==plan.ReleasePadId&&!p.Missing))return "Choose another release sound or clear it.";
             }
+            HashSet<int> choices=null;
             foreach(var cue in plan.Cues)
             {
                 if(cue==null||cue.At<0||cue.At>=plan.Duration)return "Each cue must start before the scene ends.";
+                if(cue.Kind!="Pick"&&cue.Choices!=null||cue.Kind!="Prompt"&&(cue.Prompt!=null||cue.ShowMs!=0))
+                    return "Check the scene action and its details.";
                 switch(cue.Kind)
                 {
+                    case "Pick":
+                        if(cue.Id!=0||cue.Choices==null||cue.Choices.Length<2||cue.Choices.Length>12||
+                            cue.Choices.Distinct().Count()!=cue.Choices.Length||cue.Choices.Any(k=>k<=0))
+                            return "Choose 2 to 12 different sounds.";
+                        if(choices==null)choices=new HashSet<int>();
+                        choices.UnionWith(cue.Choices);
+                        break;
+                    case "Prompt":
+                        var issue=PromptIssue(cue);
+                        if(issue!=null)return issue;
+                        break;
                     case "Play":case "Stop":
                         if(!Pads.Any(x=>x.Id==cue.Id&&!x.Missing))return "Missing sound #"+cue.Id+". Relink or remove this cue.";
                         break;
@@ -77,6 +103,13 @@ namespace Relay
                     case "Restore":break;
                     default:return "Unknown cue type.";
                 }
+            }
+            if(choices!=null){
+                foreach(var pad in Pads){
+                    if(!pad.Missing)choices.Remove(pad.Id);
+                    if(choices.Count==0)break;
+                }
+                if(choices.Count!=0)return "Missing sound #"+choices.First()+". Relink or remove this cue.";
             }
             return null;
         }
@@ -102,6 +135,7 @@ namespace Relay
         internal void DeleteScene(int id)
         {
             CancelScene(id);
+            sceneDraws.Remove(id);
             Settings.Scenes.RemoveAll(x=>x.Id==id);
             foreach(string k in Settings.ControlMap.Where(x=>x.Value=="scene/"+id).Select(x=>x.Key).ToList())Settings.ControlMap.Remove(k);
             SaveSettings();Refresh();
@@ -180,12 +214,17 @@ namespace Relay
             if(issue!=null){Message(issue);return;}
             if(!preview&&Settings.Channel==0&&plan.Cues.Any(c=>c.Kind=="Voice"&&c.Id!=0))
             {Message("Confirm the mic channel before starting a voice scene.");return;}
-            if(preview&&plan.Cues.All(c=>c.Kind!="Play")){Message("Rehearsal plays sound cues only. Add a sound cue to hear it.");return;}
+            if(preview&&plan.Cues.All(c=>c.Kind!="Play"&&c.Kind!="Pick"&&c.Kind!="Prompt")){
+                Message("Add a sound or prompt to rehearse this scene.");return;
+            }
+            if(State.Muted&&plan.Cues.Any(c=>c.Kind=="Prompt")){Message("Connect an unmuted route first.");return;}
             if(preview||!plan.Hold||PrivateScene||sequence!=null&&!sequence.Plan.Hold)CancelScene();
             else if(HasScene(plan.Id))CancelScene(plan.Id);
             if(activeScenes.Count>=4){Message("Up to four held scenes can run together.");return;}
             CancelEndings(plan.Id);
-            activeScenes.Add(new SceneRun{Plan=plan.Copy(),Private=preview,Start=time.ElapsedMilliseconds});
+            int[] nextSeeds;
+            var prepared=ResolveScene(plan,out nextSeeds);
+            activeScenes.Add(new SceneRun{Plan=prepared,NextSeeds=nextSeeds,Private=preview,Start=time.ElapsedMilliseconds});
             if(sceneTimer==null)
             {
                 sceneTimer=new DispatcherTimer(DispatcherPriority.Input);
@@ -201,12 +240,14 @@ namespace Relay
             if(closing||!State.Attached||connecting||RouteKey()!=connectedRoute||!PrivateScene&&(!State.Armed||State.Muted))
             {CancelScene();return;}
             foreach(var run in activeScenes.ToArray())if(activeScenes.Contains(run))AdvanceScene(run);
+            PublishScenePrompt();
             ScheduleScenes();
         }
         void ScheduleScenes(){
             sceneTimer?.Stop();
             if(activeScenes.Count==0)return;
             long next=activeScenes.Min(run=>run.Start+(run.Index>=run.Plan.Cues.Count?run.Plan.Duration:run.Plan.Cues[run.Index].At));
+            foreach(var run in activeScenes)if(run.Prompt!=null)next=Math.Min(next,run.PromptUntil);
             if(activeScenes.Any(r=>r.Focus!=IntPtr.Zero))next=Math.Min(next,time.ElapsedMilliseconds+120);
             sceneTimer.Interval=TimeSpan.FromMilliseconds(Math.Max(1,next-time.ElapsedMilliseconds));
             sceneTimer.Start();
@@ -215,6 +256,7 @@ namespace Relay
             if(run.Focus!=IntPtr.Zero&&run.Focus!=SceneFocus()){CancelScene(run.Plan.Id);return;}
             long position=time.ElapsedMilliseconds-run.Start;
             if(position>=run.Plan.Duration){CancelScene(run.Plan.Id);return;}
+            if(run.Prompt!=null&&time.ElapsedMilliseconds>=run.PromptUntil)run.Prompt=null;
             while(run.Index<run.Plan.Cues.Count&&run.Plan.Cues[run.Index].At<=position)
             {
                 var cue=run.Plan.Cues[run.Index++];
@@ -224,7 +266,13 @@ namespace Relay
                     case "Play":
                         var p=Pads.FirstOrDefault(x=>x.Id==cue.Id&&!x.Missing);
                         if(p==null){Message("Scene stopped because a sound is missing.");CancelScene(run.Plan.Id);return;}
+                        if(!run.Private&&run.NextSeeds!=null&&run.NextSeeds[run.Index-1]!=0)
+                            RememberDraw(run.Plan.Id,run.Index-1,p.Id,run.NextSeeds[run.Index-1]);
                         PlayCore(p,run.Private,false,run);
+                        break;
+                    case "Prompt":
+                        run.Prompt=cue.Prompt;
+                        run.PromptUntil=run.Start+Math.Min(run.Plan.Duration,cue.At+cue.ShowMs);
                         break;
                     case "Stop":ReleaseSceneSounds(run,cue.Id);break;
                     case "Voice":
@@ -263,6 +311,7 @@ namespace Relay
                 ReleaseSceneSounds(run);
                 if(!run.Private&&voiceHolds.Any(v=>v.Key==run.Source))HoldVoice(run.Source,0,false);
             }
+            PublishScenePrompt();
             ScheduleScenes();
             if(!bulkStop)Meters?.Invoke();
         }

@@ -90,6 +90,31 @@ The desktop now stores nondefault clip edits separately and shares a packed medi
 
 The offscreen tests start the stopwatch inside the harness. The private desktop test includes process creation and waits for a visible, enabled pad. In the last development trial that took 1.073 seconds from launch and 72.44 ms when restoring from the tray. Its UI Automation clear action could take over two seconds. These timings do not establish cold disk speed, physical keystroke latency, long-clip decoding or performance while gaming.
 
+## Search after 0.7.0
+
+Relay now compares short ASCII filters using the two cases of the search term. It uses the runtime’s ordinal case-insensitive comparison for longer fields and Unicode. If a character cannot match any ASCII character, Relay can skip pads whose searchable fields are all ASCII. A single indexed term gives the result list its initial size. Quoted phrases still use the full SQLite trigram match when available.
+
+The board reuses a printed pad’s drawing surface when search changes its shape. It caches up to 16 vector drawings for eight designs in two ink colors. The print scales to the current tile at draw time. The editor’s theme colors and Windows high contrast use the current brushes.
+
+These are warm, offline runs on the same private copy of the 50,000-pad fixture with eight shared assets. Each row covers 100 different queries. The first four timing columns include the WPF search box, layout and a complete 1,130 × 800 bitmap. The final column is a separate repeat of the search without drawing. Times are milliseconds.
+
+| Version and pace | Median | p95 | p99 | Worst | Search alone, median |
+|---|---:|---:|---:|---:|---:|
+| Before, normal A | 24.13 | 40.98 | 53.79 | 69.74 | 8.28 |
+| Before, normal B | 25.95 | 42.12 | 49.48 | 55.72 | 8.44 |
+| After, normal A | 23.65 | 43.90 | 63.56 | 75.00 | 4.81 |
+| After, normal B | 23.09 | 40.28 | 45.44 | 55.98 | 4.68 |
+| Final check, normal | 24.35 | 41.98 | 50.12 | 55.21 | 4.94 |
+| Before, continuous A | 25.47 | 48.50 | 55.66 | 61.48 | 8.39 |
+| Before, continuous B | 27.26 | 49.22 | 52.76 | 77.48 | 8.39 |
+| After, continuous A | 24.55 | 41.54 | 74.14 | 80.04 | 4.50 |
+| After, continuous B | 23.72 | 44.42 | 59.73 | 83.62 | 4.40 |
+| Final check, continuous | 26.42 | 47.37 | 85.80 | 122.47 | 4.70 |
+
+The two development runs and a final check after adding protection against duplicate IDs met the 50 ms p95 target. The worst frames still exceeded it. Drawing alone took 83.90 ms on the slowest final frame. On this shared machine, an intermediate run before the drawing change reached 65.93 ms at normal p95, with layout and drawing alone at 40.52 ms p95. The timing spread does not establish a consistent normal-pace improvement. These checks omit playback, monitor presentation and physical input.
+
+A separate check compared the pixels of all 100 board images before and after the drawing change. All matched. Managed allocations on the UI thread during the 100 updates fell from 73.25 MB to 65.16 MB. These are cumulative allocations, separate from resident memory. The test also checks 224 field and phrase results against ordinal matching, 16 kinds of pad metadata changes and artwork reuse at 96 and 192 dpi.
+
 ## Reproduce
 
 Use the repository root in PowerShell with Visual Studio Build Tools and a matching native test or release build. The harness creates its own fixtures under `build\responsiveness-tests`. It never points the controller at the active library. Allow space for a roughly 560 MiB database plus transient SQLite files per fixture.
@@ -97,6 +122,8 @@ Use the repository root in PowerShell with Visual Studio Build Tools and a match
 ```powershell
 ./tests/ResponsivenessTests.ps1 -Mode legacy -Label upgrade
 ./tests/ResponsivenessTests.ps1 -Mode warm -Label upgrade -Saturated
+./tests/ResponsivenessTests.ps1 -Mode bench -Label search -Offline -Saturated
+./tests/ResponsivenessTests.ps1 -Mode warm -Label search -Offline -Saturated
 ./tests/ResponsivenessTests.ps1 -Mode faults
 ./tests/ResponsivenessTests.ps1 -Mode distinct -Label separate
 ./tests/ResponsivenessTests.ps1 -Mode distinct-warm -Label separate

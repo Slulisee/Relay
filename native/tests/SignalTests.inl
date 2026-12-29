@@ -32,20 +32,65 @@ void signalTests(){
         options.options.duckDb=12;CHECK(m.send(options));for(int i=0;i<24;i++)block();
         CHECK(p.pads<.032f&&p.pads>.030f&&near(p.mix,p.speech+p.pads));
         m.changeFlags(Mute,Live,true);
-        CHECK(!m.metrics.signal.read(m.status.load(),p)&&p.mix==0&&p.monitor==0);
+        SignalPeaks held;
+        CHECK(!m.metrics.signal.read(m.status.load(),p,&held)&&p.mix==0&&p.monitor==0&&held.mix==0);
         CHECK(m.send(pad(clip,3,true)));block();
         CHECK(!p.speech&&!p.pads&&!p.mix&&near(p.monitor,.25f));
+        CHECK(m.metrics.signal.read(m.status.load(),p,&held)&&held.speech==0&&held.pads==0&&held.mix==0&&near(held.monitor,.25f));
         m.changeFlags(0,Mute,true);block();CHECK(near(p.speech,.125f)&&!p.pads&&!p.monitor);
+        CHECK(m.metrics.signal.read(m.status.load(),p,&held)&&held.pads==0&&held.monitor==0);
         arm(m);Command voice;voice.op=Op::SetVoice;voice.voice.id=3;CHECK(m.send(voice));
         for(int i=0;i<512;i++)f.b.read[41][i]=.04f*std::sin(.1f*i);
         block();CHECK(p.speech>0&&near(p.mix,p.speech)&&!p.pads&&!near(p.speech,.125f));
         voice.voice.id=0;CHECK(m.send(voice));
         auto loud=pad(clip);loud.play.gain=12;loud.play.duck=false;CHECK(m.send(loud));block();
         CHECK(near(p.pads,1.5f)&&p.mix<=.89126f&&p.mix>.1f);
-        m.changeFlags(0,Online|Route|Live|Headphones,true);CHECK(!m.metrics.signal.read(m.status.load(),p));
+        m.changeFlags(0,Online|Route|Live|Headphones,true);CHECK(!m.metrics.signal.read(m.status.load(),p,&held));
+        CHECK(held.speech==0&&held.pads==0&&held.mix==0&&held.monitor==0);
         m.cleanup();CHECK(!clip.refs&&p.speech==0&&p.pads==0&&p.monitor==0);
     }
     std::cout<<"PASS coherent speech, live pad, guarded mix and monitor peaks under phase cancellation, FX, ducking, private preview, mute and route loss in both mixer paths\n";
+
+    {
+        SignalMeter meter;
+        SignalPeaks live,held;
+        meter.publish(1,{.8f,0,.8f,.3f},1000);
+        meter.publish(1,{0,.7f,.7f,.5f},1000);
+        meter.publish(1,{.1f,0,.1f,.6f},1001);
+        CHECK(meter.read(1,live,&held,1099));
+        CHECK(live.speech==.1f&&live.pads==0&&live.mix==.1f&&live.monitor==.6f);
+        CHECK(held.speech==.8f&&held.pads==.7f&&held.mix==.8f&&held.monitor==.6f);
+        CHECK(meter.read(1,live,&held,1100)&&held.speech==.1f&&held.pads==0&&held.mix==.1f);
+        CHECK(!meter.read(1,live,&held,1101)&&!held.monitor&&!live.monitor);
+        meter.publish(1,{.2f,.2f,.4f,.1f},1101);
+        CHECK(meter.read(1,live,&held,1101)&&held.monitor==.1f&&held.pads==.2f);
+        meter.publish(2,{},1101);
+        CHECK(meter.read(2,live,&held,1101)&&!held.speech&&!held.pads&&!held.mix&&!held.monitor);
+        // Even a full wrap with sparse, nonuniform publication cannot revive old values.
+        for(uint64_t t=1102;t<1600;t+=3)meter.publish(2,{0,.25f,.25f,0},t);
+        CHECK(meter.read(2,live,&held,1600)&&held.pads==.25f&&!held.monitor&&!held.speech);
+        meter.publish(2,{},1900);
+        CHECK(meter.read(2,live,&held,1900)&&!held.mix&&!held.pads);
+    }
+    for(int rate:{44100,48000,96000}){
+        Clip blink;blink.rate=rate;blink.pcm.resize(1024);
+        blink.pcm[20]=.25f;
+        auto mixer=std::make_unique<Mixer>();
+        arm(*mixer);Fixture f(rate,64);
+        std::fill(f.in.begin(),f.in.end(),0.f);
+        f.b.read[mic][10]=.125f;
+        Command options;options.op=Op::SetOptions;options.options.local=1;
+        CHECK(mixer->send(options));
+        auto play=pad(blink);play.play.duck=false;CHECK(mixer->send(play));
+        mixer->process(f.b);
+        f.b.read[mic][10]=0;
+        mixer->process(f.b);
+        SignalPeaks live,held;
+        CHECK(mixer->metrics.signal.read(mixer->status.load(),live,&held));
+        CHECK(!live.speech&&!live.pads&&!live.mix&&!live.monitor);
+        CHECK(held.speech==.125f&&held.pads==.25f&&held.mix==.375f&&held.monitor>.05f);
+    }
+    std::cout<<"PASS one-sample peaks at three rates between polls, independent maxima, same-tick reset, expiry, sparse ring wrap and stalled clock\n";
 
     SignalMeter signal;
     std::atomic<bool> done=false;
@@ -55,8 +100,9 @@ void signalTests(){
     });
     bool coherent=true;
     do{
-        SignalPeaks p;
-        if(signal.read(1,p))coherent&=p.speech+1==p.pads&&p.speech+2==p.mix&&p.speech+3==p.monitor;
+        SignalPeaks p,held;
+        if(signal.read(1,p,&held))coherent&=p.speech+1==p.pads&&p.speech+2==p.mix&&p.speech+3==p.monitor&&
+            held.speech==p.speech&&held.pads==p.pads&&held.mix==p.mix&&held.monitor==p.monitor;
     }while(!done);
     writer.join();CHECK(coherent);
     std::cout<<"PASS 200,000 four-peak publications with concurrent reads\n";

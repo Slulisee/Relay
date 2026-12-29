@@ -19,6 +19,19 @@ The app creates no pad, audio file or voice profile. A separate three-second tap
 
 Developers can run [PhraseTests.ps1](../tests/PhraseTests.ps1) after building the native helpers. The [native fixture](../tests/PhraseTests.cpp) compares individual samples at 44.1, 48 and 96 kHz. The [desktop fixture](../tests/PhraseTests.cs) uses a private simulator to exercise capture, comparison, command rejection, cleanup and four interface languages. These checks use generated signals without opening hardware.
 
+## Hear a scene with your phrase
+
+1. Save a [scene](Scenes.md). Try making it four seconds long. Start a loop at 0 ms, add a Dispatch voice cue at 300 ms, then add a second sound at 900 ms. Enable **Hold to run** and set a short **Release sound**.
+2. Leave any call, select a private headphone monitor, connect and leave output off. Potato can still pass your original mic to B1. In **Voice studio → Try my voice**, record one phrase. **Scene mix** appears when you have a saved scene and a temporary take.
+3. Pick the scene. The map shows the first three seconds. Upper marks indicate voice cues, lower marks show sound starts or stops, and the vertical line shows the end or release. Hover for names and times. **Release at** sets the simulated key-up on a held scene. Try moving it across the second cue. A release before that cue skips it.
+4. Choose **Hear scene**. The mix starts with Clean unless you enable **Start with selected voice**, which uses the choice on the Voice tab. A scene voice temporarily takes precedence. The release ends held cues, restores the starting voice and can play one closing sound. **Stop preview** also cancels a render in progress. **Discard take** closes the temporary session.
+
+This preview folds the two broadcast channels to mono in headphones. It uses saved edits, sends, loops, groups, ducking and the output limiter. A monitor-only pad is absent. The preview can lower the whole mix to limit loudness and peaks. A picked sound follows the next rehearsal choice without advancing it. The preview skips screen prompts and leaves live controls and usage history alone.
+
+The isolated renderer uses 48 kHz audio and 2 ms blocks. A cue between boundaries starts at the next block. Each distinct voice is prepared from the complete phrase, then switched at cue time. Live processing starts with its own buffers and can sound different at transitions. This estimate excludes actual key timing, worker delays, stereo placement, mixer master settings and call processing. For a live measurement, see [Mix check](Receiver.md).
+
+Very dense scenes can exceed available playheads. Shorten a loop or remove a cue. Preparation stops after 20 seconds. The original 90-second phrase lifetime still applies. No new audio file, recording or transformed sound cache is needed. The [desktop trial](../tests/SceneAuditionTests.cs), [stream checks](../tests/SceneAuditionTests.py) and [edit comparisons](../tests/MediaPrefixTests.cs) use generated inputs.
+
 ## Recover after a paused voice
 
 If a learned voice stops responding, **Voice lock** silences its speech while the engine is still running. Independent pads can continue. If you need total silence, mute at your hardware or the mixer master. A disconnected Potato insert can pass the original microphone.

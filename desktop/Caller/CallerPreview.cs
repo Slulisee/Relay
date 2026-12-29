@@ -38,6 +38,10 @@ namespace Relay
         }
         internal static byte[] Pipe(string exe,string args,byte[] input,int limit,CancellationToken cancel)
         {
+            return StreamPipe(exe,args,sink=>sink.Write(input,0,input.Length),limit,cancel);
+        }
+        internal static byte[] StreamPipe(string exe,string args,Action<Stream> send,int limit,CancellationToken cancel)
+        {
             cancel.ThrowIfCancellationRequested();
             using(var child=new Process()){
                 child.StartInfo=new ProcessStartInfo(exe,args){
@@ -48,31 +52,36 @@ namespace Relay
                 child.Start();
                 Action terminate=()=>{try{if(!child.HasExited)child.Kill();}catch(InvalidOperationException){}catch(System.ComponentModel.Win32Exception){}};
                 using(cancel.Register(terminate))
-                using(var output=new MemoryStream()){
+                using(var output=new MemoryStream(Math.Min(limit,576000))){
                     var err=child.StandardError.ReadToEndAsync();
                     var write=Task.Run(()=>{
-                        try{using(var sink=child.StandardInput.BaseStream)sink.Write(input,0,input.Length);}
-                        catch(IOException){/* A rejected profile can close the pipe early. */}
+                        try{using(var sink=child.StandardInput.BaseStream)send(sink);}
+                        catch{terminate();throw;}
                     });
                     var read=Task.Run(()=>{
                         var bytes=new byte[65536];int n;
-                        using(var source=child.StandardOutput.BaseStream)
-                        while((n=source.Read(bytes,0,bytes.Length))>0){
-                            if(output.Length+n>limit){terminate();throw new InvalidDataException("Unexpected audio output length.");}
-                            output.Write(bytes,0,n);
-                        }
+                        try{
+                            using(var source=child.StandardOutput.BaseStream)
+                            while((n=source.Read(bytes,0,bytes.Length))>0){
+                                if(output.Length+n>limit){terminate();throw new InvalidDataException("Unexpected audio output length.");}
+                                output.Write(bytes,0,n);
+                            }
+                        }finally{Array.Clear(bytes,0,bytes.Length);}
                     });
                     bool finished=child.WaitForExit(60000);
                     if(!finished){terminate();child.WaitForExit();}
-                    Task.WaitAll(write,read);
-                    cancel.ThrowIfCancellationRequested();
-                    if(!finished)throw new TimeoutException("The selected conversion exceeded one minute.");
-                    if(child.ExitCode!=0){
-                        var why=err.GetAwaiter().GetResult().Trim();
-                        if(why.Length>240)why=why.Substring(0,240);
-                        throw new InvalidDataException(why.Length>0?why:"The selected conversion failed.");
-                    }
-                    return output.ToArray();
+                    try{
+                        try{Task.WaitAll(write,read);}
+                        catch(AggregateException)when(child.ExitCode!=0){/* Report worker diagnostics below. */}
+                        cancel.ThrowIfCancellationRequested();
+                        if(!finished)throw new TimeoutException("The selected conversion exceeded one minute.");
+                        if(child.ExitCode!=0){
+                            var why=err.GetAwaiter().GetResult().Trim();
+                            if(why.Length>240)why=why.Substring(0,240);
+                            throw new InvalidDataException(why.Length>0?why:"The selected conversion failed.");
+                        }
+                        return output.ToArray();
+                    }finally{Array.Clear(output.GetBuffer(),0,(int)output.Length);}
                 }
             }
         }
@@ -89,9 +98,16 @@ namespace Relay
             if(voice>=21&&voice<=24)args+=" "+(options.VoiceStudio?"1":"0")+" "+Wire.F(options.VoiceFormant)+(cuda?" cuda":" cpu");
             else if(rack!="-")args+=" 0 0 cpu";
             if(rack!="-")args+=" "+rack;
-            var pcm=Pipe(worker,args,Bytes(mono),mono.Length*4,cancel);
-            if(pcm.Length!=mono.Length*4)throw new InvalidDataException("Unexpected voice render length.");
-            Buffer.BlockCopy(pcm,0,mono,0,pcm.Length);
+            var source=Bytes(mono);
+            byte[] pcm=null;
+            try{
+                pcm=Pipe(worker,args,source,mono.Length*4,cancel);
+                if(pcm.Length!=mono.Length*4)throw new InvalidDataException("Unexpected voice render length.");
+                Buffer.BlockCopy(pcm,0,mono,0,pcm.Length);
+            }finally{
+                Array.Clear(source,0,source.Length);
+                if(pcm!=null)Array.Clear(pcm,0,pcm.Length);
+            }
         }
         static int Opus(float[] mono,int rate,CancellationToken cancel)
         {

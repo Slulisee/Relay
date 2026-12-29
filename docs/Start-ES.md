@@ -2,7 +2,7 @@
 
 Relay permite reproducir sonidos y cambiar tu voz. Para probarlo a solas basta con unos auriculares. Para enviar la mezcla al chat necesitas Voicemeeter Potato o un cable de audio virtual.
 
-[Descarga para Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.7.0) · [Manual en inglés](Handbook.md) · [Inicio](../README.md)
+[Descarga para Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.8.0) · [Manual en inglés](Handbook.md) · [Inicio](../README.md)
 
 ## Instalación
 
@@ -62,6 +62,12 @@ Selecciona varios sonidos y abre **Editar lote → Igualar niveles**. Desactiva 
 - Sal de las llamadas, conecta los auriculares, selecciona el canal del micrófono y deja la salida desactivada. En **Estudio de voz → Probar mi voz**, pulsa **Grabar 3 segundos**. Escucha la misma frase con distintas voces. Al cerrar el panel se descarta la toma. Potato puede seguir enviando el micrófono original a B1.
 - En **Captura y repetición**, activa **Revisar antes de guardar**. Ajusta el inicio y el final y pulsa **Guardar selección**.
 - Si faltan sonidos, abre **Biblioteca → Recuperar audio**. Elige una copia de seguridad o un paquete. Relay solo copia los archivos que faltan y coinciden exactamente. Conserva tus ajustes actuales.
+
+## Novedades de Relay 0.8
+
+- Guarda una escena y graba una frase en **Probar mi voz** con la salida desactivada. Abre **Mezcla de escena** y pulsa **Escuchar escena**. Si la escena se mantiene pulsada, ajusta **Soltar en** para probar el sonido final.
+- **Elegir al azar** selecciona un sonido entre dos y doce. **Mostrar aviso** presenta un recordatorio dentro de Relay en el momento elegido.
+- En **Diagnóstico de audio**, activa **Retener picos 1 s** para detectar sonidos muy breves.
 
 ## Novedades de Relay 0.7
 

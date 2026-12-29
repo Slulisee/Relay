@@ -13,6 +13,19 @@ namespace Relay
     {
         static IEnumerable<string> VoiceLabTables()
         {
+            yield return @"Scene mix|Szenenmix|Mix de scène|Mezcla de escena
+Temporary phrase|Temporäre Aufnahme|Phrase temporaire|Frase temporal
+Saved scene|Gespeicherte Szene|Scène enregistrée|Escena guardada
+Hear scene|Szene anhören|Écouter la scène|Escuchar escena
+Start with selected voice|Mit gewählter Stimme starten|Démarrer avec la voix choisie|Empezar con la voz elegida
+Release at|Loslassen bei|Relâcher à|Soltar en
+The scene took over 20 seconds to prepare. Try fewer voices.|Die Szene brauchte mehr als 20 Sekunden. Versuche es mit weniger Stimmen.|La préparation a dépassé 20 secondes. Essayez moins de voix.|La escena tardó más de 20 segundos en prepararse. Prueba con menos voces.
+Too many overlapping sounds. Shorten a loop or remove a cue.|Zu viele gleichzeitige Sounds. Kürze eine Schleife oder entferne eine Aktion.|Trop de sons simultanés. Raccourcissez une boucle ou retirez un repère.|Demasiados sonidos a la vez. Acorta un bucle o elimina una acción.
+Mixing scene…|Szene wird gemischt…|Mixage de la scène…|Mezclando escena…
+Save a scene to hear it with your phrase.|Speichere eine Szene, um sie mit deiner Aufnahme zu hören.|Enregistrez une scène pour l’écouter avec votre phrase.|Guarda una escena para escucharla con tu frase.
+Save a scene before mixing.|Speichere zuerst eine Szene.|Enregistrez une scène avant le mixage.|Guarda una escena antes de mezclar.
+Check the scene sounds and voices.|Prüfe die Sounds und Stimmen der Szene.|Vérifiez les sons et les voix de la scène.|Revisa los sonidos y las voces de la escena.
+Hear the first three seconds in mono with voices, loops and overlapping sounds. Your live output stays off.|Höre die ersten drei Sekunden in Mono mit Stimmen, Schleifen und überlagerten Sounds. Die Live-Ausgabe bleibt aus.|Écoutez les trois premières secondes en mono avec les voix, boucles et sons superposés. La sortie en direct reste désactivée.|Escucha los primeros tres segundos en mono con voces, bucles y sonidos superpuestos. La salida en directo sigue desactivada.";
             yield return @"Try my voice|Stimme ausprobieren|Essayer ma voix|Probar mi voz
 Listen needs a selected mic channel and live output. Try my voice works with output off.|Zum Mithören brauchst du einen Mikrofonkanal und eine aktive Ausgabe. Stimme ausprobieren funktioniert bei ausgeschalteter Ausgabe.|L’écoute exige un canal micro et une sortie active. Essayer ma voix fonctionne avec la sortie coupée.|La escucha requiere un canal de micrófono y la salida activa. Probar mi voz funciona con la salida apagada.
 Temporary phrase. Close the panel to discard.|Temporäre Aufnahme. Zum Verwerfen das Fenster schließen.|Phrase temporaire. Fermez le panneau pour l’effacer.|Frase temporal. Cierra el panel para descartarla.

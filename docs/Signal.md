@@ -8,6 +8,10 @@ If Relay loses its route, the live meters and playing indicators clear. Check th
 
 **Mixer levels** shows four peaks from one completed audio block. Each number is the louder channel in dBFS. A dash means no current reading. Minus infinity means silence. The bars decay between readings and short transients can fall between screen updates.
 
+Turn on **Hold peaks for 1 s** to catch brief sounds. **Now** still shows the latest audio block. **1 s peak** shows each row’s highest reading over roughly the last second. These maxima can come from different blocks. For example, a short pad can still show a peak after its **Now** reading has gone silent. The switch starts off each time you open Signal check.
+
+Relay keeps only the four peak numbers per 10 ms interval for this display. It records no audio. The window starts over when the route changes, you arm or disarm, or you mute or unmute. A lost connection or stalled clock clears the readings. During mute, new private previews can still move Monitor.
+
 | Meter | What it measures |
 |---|---|
 | Speech | The mic contribution after any channel correction and voice processing. Clean retains the original stereo pair unless you enable centering. The meter includes any background noise in that signal. |
@@ -54,8 +58,12 @@ For a quick clip, choose **Capture → Instant replay → 5 s**. In **Hotkeys �
 
 [Mixer and queue tests](../native/tests/SignalTests.inl) combine generated signals that cancel exactly, verify independent peaks through processing, preview and mute, check concurrent reads, and feed generated packets through the same queues as Windows audio.
 
+The same tests check a one-sample peak at 44.1, 48 and 96 kHz, window expiry, sparse updates and rapid session changes. The desktop simulation plays a 128-frame pad entirely between polls and checks that its held peak expires. The interface checks cover both audio modes in English, German, French and Spanish.
+
 For integrations, `HEALTH` keeps its original 15 fields. `HEALTH PERIOD` returns version 2 with three more fields in order. These give the number of period samples and the nearest-rank p99 and p99.9 in thousandths of each period. A value of 1001 means over 100%. The time and period histograms are read separately, so a busy engine can show slightly different sample counts. With an older engine, Relay falls back to comparing elapsed times against the latest period.
 
 `HEALTH SIGNAL` returns version 3 with 29 fields. It preserves the timing fields and appends speech, pads, mix and monitor linear peaks, a valid-block flag, capture discontinuities, missing mic and send frames, discarded mic and send frames, and a Windows audio flag. When the valid-block flag is zero all four peaks are cleared. Queue counts accumulate independently of the block snapshot. `STATUS` is unchanged.
+
+`HEALTH HOLD` returns version 4 with 33 fields. It keeps all version 3 measurements and appends the independent speech, pads, mix and monitor maxima in linear units. A zero valid-block flag clears both sets. The [meter](../native/Signal.h) groups completed blocks by monotonic time. The control thread reads the current 10 ms interval and the previous 99 intervals. A peak therefore expires after 990–1,000 ms plus the next display refresh. Earlier engines keep their existing readings and hide the hold switch.
 
 The implementation follows the [Voicemeeter Remote API](https://download.vb-audio.com/Download_CABLE/VoicemeeterRemoteAPI.pdf) and [callback header](https://github.com/vburel2018/Voicemeeter-SDK/blob/main/VoicemeeterRemote.h). Microsoft describes additional parts of the [Windows audio latency path](https://learn.microsoft.com/en-us/windows-hardware/drivers/audio/low-latency-audio).

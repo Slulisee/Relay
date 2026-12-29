@@ -157,7 +157,9 @@ namespace Relay
                     await window.MeasureQueries(false);
                     if(args.Contains("saturated"))await window.MeasureQueries(true);
                     await window.CheckInput();
+                    window.CheckSearchCards();
                     app.VerifyChanges();
+                    VerifyFilters();
                     VerifyCache(app.Pads[13]);
                     window.CheckSearchClose();
                     Console.WriteLine("Performance checks passed");result=0;
@@ -165,6 +167,40 @@ namespace Relay
                 finally{app?.Shutdown();dispatcher.BeginInvokeShutdown(DispatcherPriority.Background);}
             }));
             Dispatcher.Run();return result;
+        }
+        // Independent, non-indexed comparisons exercise both metadata paths.
+        // Keep this outside the measured loops and use unmodified ordinal search
+        // for the reference. Never infer the expected order from UI results.
+        static void VerifyFilters(){
+            var sample=new Controller();
+            var words=new[]{"","AbAba","BEe","éCHo","echo","iI","İı","ſS","KK","ß","Σς","東京","👁","A_B",
+                "A+B","_?[]!@","A B","A  B","e\u0301",new string('A',64)+"B",new string('b',257)+"Ū"};
+            for(int i=0;i<words.Length;i++){
+                sample.Pads.Add(new Pad{Id=i+1,Name="One "+words[i],Tags=words[i],Board=words[i],Group=words[i],
+                    Mode=words[i],Key=words[i],Transcript="Two "+words[i],Source=@"S:\東京\ParentOnly\"+words[i]+".wav",
+                    Uses=i%3,LastUsed=i%5,Favorite=i%4==0});
+            }
+            sample.Pads.Add(new Pad{Id=100,Name="AbAba",Tags=null,Key=null,Source=null,Transcript=null});
+            sample.Pads.Add(new Pad{Id=101,Name="Later",Tags="right",Source="S:\\left\\A.wav"});
+            int checks=0;
+            foreach(var input in words.Concat(new[]{"AA","BA","e","WK","BEE","lo","ParentOnly","right Two","wAv","Later right","Ω"})){
+                foreach(string field in new[]{"","tag","board","group","mode","key","file"}){
+                    string query=(field==""?"":field+":")+"\""+input+"\"";
+                    string term=input.ToLowerInvariant();
+                    var expected=sample.Pads.Where(p=>{
+                        if(field=="key")return String.Equals(p.Key,term,StringComparison.OrdinalIgnoreCase);
+                        string value=field=="tag"?p.Tags:field=="board"?p.Board:field=="group"?p.Group:
+                            field=="mode"?p.Mode:field=="file"?Storage.FileLabel(p.Source):Storage.Words(p);
+                        return value!=null&&value.IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0;
+                    }).OrderByDescending(p=>p.Favorite).ThenByDescending(p=>p.LastUsed).ThenByDescending(p=>p.Uses);
+                    Require(sample.Search(query).SequenceEqual(expected),"Ordinal metadata mismatch: "+query);
+                    checks++;
+                }
+            }
+            Require(sample.Search("ababa").Where(p=>!p.Favorite).First().Id==100,"Exact name lost priority");
+            sample.Pads[1]=new Pad{Id=2,Name="Pair",Tags="新語"};
+            Require(sample.Search("新語").Single().Id==2,"Replaced metadata retained its ASCII flag");
+            Console.WriteLine("Passed "+checks+" field and phrase comparisons, exact names and row replacement");
         }
     }
 
@@ -268,6 +304,8 @@ namespace Relay
             Console.WriteLine("FTS "+db.Fts+(distinct?", 50,000 distinct assets, ":", 8 shared assets, ")+list[0].Peaks.Length+" peaks per pad");
         }
         internal void VerifyChanges(){
+            var broad=db.Find("library");
+            if(broad!=null)ResponsivenessTests.Require(broad.Count==25000&&Search("library").Count()==broad.Count,"Broad indexed match count");
             var p=Pads[128];
             var edit=p.Clone();edit.Name="Visible Immediately";edit.Key="";edit.Tags="reply Écho";edit.Group="TÖne";edit.Transcript="Fresh Ωmega";
             var start=ResponsivenessTests.Ms;
@@ -299,6 +337,44 @@ namespace Relay
         void DrawNow(){
             chrome.Measure(new Size(W,H));chrome.Arrange(new Rect(0,0,W,H));chrome.UpdateLayout();
             surface.Clear();surface.Render(chrome);
+        }
+        static byte[] PrintPixels(Print art,int width,int height,int scale){
+            art.Measure(new Size(width,height));
+            art.Arrange(new Rect(0,0,width,height));art.UpdateLayout();
+            var target=new RenderTargetBitmap(width*scale,height*scale,96*scale,96*scale,PixelFormats.Pbgra32);
+            target.Render(art);
+            var pixels=new byte[target.PixelWidth*target.PixelHeight*4];
+            target.CopyPixels(pixels,target.PixelWidth*4,0);
+            return pixels;
+        }
+        internal void CheckSearchCards(){
+            var p=app.Pads[0].Clone();
+            var sig=new CardSignature(p);
+            ResponsivenessTests.Require(sig.Matches(p.Clone()),"Unchanged card metadata");
+            foreach(var edit in new Action<Pad>[]{
+                x=>x.Id++,x=>x.Name+="?",x=>x.Key+="?",x=>x.Mode+="?",x=>x.Color+="?",x=>x.Favorite=!x.Favorite,
+                x=>x.Duration+=.01,x=>x.Start+=.01,x=>x.End+=.01,x=>x.Speed+=.01,x=>x.Missing=!x.Missing,
+                x=>x.SceneVoice++,x=>x.Hash+="?",x=>x.Tags+="?",x=>x.Board+="?",x=>x.Artwork++
+            }){
+                var changed=p.Clone();edit(changed);
+                ResponsivenessTests.Require(!sig.Matches(changed),"Stale card display metadata");
+            }
+            var retained=new Print(0,"#FF191A17");
+            foreach(int scale in new[]{1,2}){
+                int w=scale==1?88:123,h=scale==1?52:61;
+                var prior=new List<byte[]>();
+                for(int index=0;index<16;index++){
+                    string ink=index<8?"#FF191A17":"#FFFEFFFA";
+                    retained.Bind(index%8,ink);
+                    var pixels=PrintPixels(retained,w,h,scale);
+                    ResponsivenessTests.Require(pixels.Any(b=>b!=0)&&pixels.SequenceEqual(PrintPixels(new Print(index%8,ink),w,h,scale)),
+                        "Recycled artwork differs from a fresh print");
+                    if(!SystemParameters.HighContrast||index<8)
+                        ResponsivenessTests.Require(!prior.Any(a=>a.SequenceEqual(pixels)),"Repeated or stale artwork");
+                    prior.Add(pixels);
+                }
+            }
+            Console.WriteLine("Passed 16 card metadata changes and 32 artwork rebinds across two sizes at 96 and 192 dpi");
         }
         async Task DrawFiltered(){
             await Dispatcher.Yield(DispatcherPriority.Background);

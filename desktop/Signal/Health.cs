@@ -18,6 +18,8 @@ namespace Relay
         internal double Master,Guard,Correlation;
         internal bool HasSignal,Valid,Windows;
         internal double Speech,Pads,Mix,Monitor;
+        internal bool HasHold;
+        internal double SpeechHold,PadsHold,MixHold,MonitorHold;
         internal long Gaps,MicMissing,SendMissing,MicDiscarded,SendDiscarded;
         internal bool PacketIssue=>Windows&&(Gaps>0||MicMissing>0||SendMissing>0||MicDiscarded>0||SendDiscarded>0);
         internal string PacketLine=>!Windows?"":Loc.Text("Mic gap flags")+"   "+Gaps+"\n"+
@@ -32,7 +34,7 @@ namespace Relay
         internal static string Fraction(int value)=>value>1000?">100%":(value/10d).ToString("0.0",CultureInfo.InvariantCulture)+"%";
         internal string BudgetLine=>PeriodSamples<=0?"":"p99 / p99.9   "+Fraction(Period99)+" / "+Fraction(Period999);
         internal static SignalHealth Parse(string[] raw){
-            if(raw==null||!(raw.Length==15&&raw[1]=="1"||raw.Length==18&&raw[1]=="2"||raw.Length==29&&raw[1]=="3")||raw[0]!="OK")throw new InvalidDataException();
+            if(raw==null||!(raw.Length==15&&raw[1]=="1"||raw.Length==18&&raw[1]=="2"||raw.Length==29&&raw[1]=="3"||raw.Length==33&&raw[1]=="4")||raw[0]!="OK")throw new InvalidDataException();
             Func<int,long> n=i=>{long v;if(!long.TryParse(raw[i],NumberStyles.None,CultureInfo.InvariantCulture,out v))throw new InvalidDataException();return v;};
             Func<int,double> f=i=>{double v;if(!double.TryParse(raw[i],NumberStyles.Float,CultureInfo.InvariantCulture,out v)||double.IsInfinity(v)||double.IsNaN(v))throw new InvalidDataException();return v;};
             var s=new SignalHealth{Blocks=n(2),Median=checked((int)n(3)),P99=checked((int)n(4)),P999=checked((int)n(5)),
@@ -45,7 +47,7 @@ namespace Relay
                 if(p999>1001||p99>p999||s.PeriodSamples==0&&p999!=0)throw new InvalidDataException();
                 s.Period99=(int)p99;s.Period999=(int)p999;
             }
-            if(raw.Length==29){
+            if(raw.Length>=29){
                 if(n(22)>1||n(28)>1)throw new InvalidDataException();
                 s.HasSignal=true;s.Valid=raw[22]=="1";s.Windows=raw[28]=="1";
                 Func<int,double> peak=i=>{
@@ -55,23 +57,34 @@ namespace Relay
                 };
                 s.Speech=peak(18);s.Pads=peak(19);s.Mix=peak(20);s.Monitor=peak(21);
                 s.Gaps=n(23);s.MicMissing=n(24);s.SendMissing=n(25);s.MicDiscarded=n(26);s.SendDiscarded=n(27);
+                if(raw.Length==33){
+                    s.HasHold=true;
+                    s.SpeechHold=peak(29);s.PadsHold=peak(30);s.MixHold=peak(31);s.MonitorHold=peak(32);
+                    if(s.SpeechHold<s.Speech||s.PadsHold<s.Pads||s.MixHold<s.Mix||s.MonitorHold<s.Monitor)
+                        throw new InvalidDataException();
+                }
             }
             return s;
         }
-        internal string Summary(){
+        internal string Summary(bool includeHold=false){
             return String.Format(CultureInfo.InvariantCulture,"Blocks {0} · p50/p99/p99.9 bounds (µs, 0 = unavailable) {1}/{2}/{3}\nMisses {4} · drops {5} · overflows {6}\nLimiter multiplier {7:0.000} · correlation {8:0.00}",
                 Blocks,Median,P99,P999,Misses,Drops,Overflows,Guard,Correlation)
                 +(PeriodSamples>0?"\nPeriod use · "+BudgetLine:"")
                 +(Valid?String.Format(CultureInfo.InvariantCulture,"\nMixer peaks (linear) · speech {0:G5}, pads {1:G5}, mix {2:G5}, monitor {3:G5}",Speech,Pads,Mix,Monitor):"")
+                +(includeHold&&Valid&&HasHold?String.Format(CultureInfo.InvariantCulture,"\n1 s maxima (linear) · speech {0:G5}, pads {1:G5}, mix {2:G5}, monitor {3:G5}",SpeechHold,PadsHold,MixHold,MonitorHold):"")
                 +(Windows?"\n"+PacketLine:"");
         }
     }
 
     public partial class Controller
     {
-        internal async Task<SignalHealth> ReadHealth(bool requireAttached=true){
+        internal async Task<SignalHealth> ReadHealth(bool requireAttached=true,bool requestHold=false){
             if((requireAttached&&!State.Attached)||engine==null)throw new InvalidOperationException();
             var link=engine;
+            if(requestHold){
+                try{return SignalHealth.Parse(await link.Send("HEALTH","HOLD"));}
+                catch(InvalidOperationException){/* Earlier four-meter engine. */}
+            }
             try{return SignalHealth.Parse(await link.Send("HEALTH","SIGNAL"));}
             catch(InvalidOperationException){/* Older engines have timing only. */}
             try{return SignalHealth.Parse(await link.Send("HEALTH","PERIOD"));}
@@ -93,6 +106,10 @@ namespace Relay
             Add(idle,Note("This panel reads levels and timing. It never plays a test sound.",Muted));
             var levels=new SignalLevels(S.Standalone);
             Add(panel,levels.View,0);
+            bool requestHold=true;
+            var hold=Switch("Hold peaks for 1 s",false,levels.SetHold);
+            hold.Visibility=Visibility.Collapsed;
+            Add(panel,hold,6);
             var result=Note("Connect your audio first.",Muted);
             var baseRow=Note("",Muted,13);
             Add(panel,result,16);Add(panel,baseRow,4);
@@ -133,12 +150,14 @@ namespace Relay
                     panel.Visibility=Live.Attached?Visibility.Visible:Visibility.Collapsed;
                     idle.Visibility=Live.Attached?Visibility.Collapsed:Visibility.Visible;
                     if(!Live.Attached){clear();result.Text="Connect your audio first.";result.Foreground=B(Gold);return;}
-                    var s=await app.ReadHealth();if(closed)return;
+                    var s=await app.ReadHealth(requestHold:requestHold);if(closed)return;
                     if(!Live.Attached){clear();return;}
+                    requestHold=s.HasHold;
+                    hold.Visibility=s.HasHold?Visibility.Visible:Visibility.Collapsed;
                     levels.Update(s);
                     packets.Text=s.PacketLine;packets.Foreground=B(s.PacketIssue?Gold:Muted);
                     packets.Visibility=s.Windows?Visibility.Visible:Visibility.Collapsed;
-                    last=s.Summary();
+                    last=s.Summary(levels.Holding);
                     result.Text=s.Late?"Missed audio deadline or dropped work":s.PacketIssue?"Check Windows audio queues":s.NearBudget?"Above target":s.Collecting?"Collecting timing samples…":"Within timing targets";
                     result.Foreground=B(s.Late?Red:s.NearBudget||s.PacketIssue?Gold:s.Collecting?Muted:Mint);
                     budget.Text=s.BudgetLine==""?"":Loc.Text("Share of each block’s period")+"   ·   "+s.BudgetLine;
@@ -159,7 +178,7 @@ namespace Relay
             };
             panelTick=()=>{
                 if(!Live.Attached&&panel.Visibility==Visibility.Visible){
-                    clear();panel.Visibility=Visibility.Collapsed;idle.Visibility=Visibility.Visible;
+                    clear();requestHold=true;panel.Visibility=Visibility.Collapsed;idle.Visibility=Visibility.Visible;
                 }
                 if(Live.Attached&&next.ElapsedMilliseconds>=(S.QuietMotion?250:55))draw();
             };

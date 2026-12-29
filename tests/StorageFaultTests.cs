@@ -33,6 +33,7 @@ namespace Relay
             int[] yes={int.MinValue,-1,0,1,63,64,127,1023,32768,65535,65536,65599,int.MaxValue};
             foreach(int id in yes){ids.Add(id);ids.Add(id);}
             var expected=new HashSet<int>(yes);
+            Check(ids.Count==expected.Count,"duplicate dense and sparse IDs do not inflate search capacity");
             Check(yes.All(ids.Contains)&&Enumerable.Range(-3,70000).All(i=>ids.Contains(i)==expected.Contains(i)),
                 "dense search page and sparse fallback agree at word and page boundaries");
             string path=Path.Combine(home,"sharing.db");

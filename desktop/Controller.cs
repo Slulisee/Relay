@@ -116,7 +116,7 @@ namespace Relay
                     WriteOrder();db.Set("seed","1");
                 });
             }
-            if(db.Read("release")!="0.7.0")db.Set("release","0.7.0");
+            if(db.Read("release")!="0.8.0")db.Set("release","0.8.0");
             PrimeSearch();
         }
         internal void Start(){
