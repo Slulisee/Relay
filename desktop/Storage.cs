@@ -32,6 +32,7 @@ namespace Relay
         [DllImport(Lib, CallingConvention=CallingConvention.Cdecl)] static extern int sqlite3_get_autocommit(IntPtr db);
         IntPtr db;
         public bool Fts {get; private set;}
+        bool indexComplete=true;
         void Check(int code){if(code!=0) throw new IOException("Relay library · "+Marshal.PtrToStringUni(sqlite3_errmsg16(db)));}
         List<string> Sql(string sql,params string[] values)
         {
@@ -64,7 +65,7 @@ namespace Relay
         }
         public string Read(string k){return Sql("SELECT v FROM meta WHERE k=?",k).FirstOrDefault();}
         public void Set(string k,string v){Sql("INSERT OR REPLACE INTO meta(k,v) VALUES(?,?)",k,v);}
-        public void Tx(Action a){
+        void Transaction(Action a){
             Sql("BEGIN IMMEDIATE");
             try{a();Sql("COMMIT");}
             catch{
@@ -73,6 +74,20 @@ namespace Relay
                 if(sqlite3_get_autocommit(db)==0)Sql("ROLLBACK");
                 throw;
             }
+        }
+        readonly Dictionary<int,Pad> pendingView=new Dictionary<int,Pad>();
+        public void Tx(Action a){
+            // Pad JSON and the index commit first. A full volume, interruption
+            // or rejected write in the optional view cannot roll back that edit.
+            if(view&&Sql("PRAGMA schema_version")[0]!=viewSchema)CheckPadSchema();
+            pendingView.Clear();
+            try{
+                Transaction(a);
+                if(view&&pendingView.Count!=0){
+                    try{Transaction(()=>{foreach(var p in pendingView.Values)WriteView(p);});}
+                    catch(IOException){view=false;refill=null;}
+                }
+            }finally{pendingView.Clear();}
         }
         public Dictionary<string,string> WatchHistory(){
             var history=new Dictionary<string,string>(StringComparer.Ordinal);
@@ -95,27 +110,255 @@ namespace Relay
                 if(File.Exists(path))File.Replace(temp,path,null);else File.Move(temp,path);
             }finally{if(File.Exists(temp))File.Delete(temp);}
         }
+        // JSON in pads remains authoritative. Old clients and direct SQL edits fire
+        // these invalidators as well. No cache schema is installed until the full
+        // library and app settings have been read successfully.
+        const string ViewTable="CREATE TABLE pad_view_1(id INTEGER PRIMARY KEY, payload BLOB NOT NULL)";
+        string viewSchema="";
+        bool view;
+        Queue<Pad> refill;
+        readonly HashSet<int> changed=new HashSet<int>();
+        static readonly string[] Hooks={
+            "CREATE TRIGGER IF NOT EXISTS view_pad_insert AFTER INSERT ON pads BEGIN DELETE FROM pad_view_1 WHERE id=new.id; END",
+            "CREATE TRIGGER IF NOT EXISTS view_pad_update AFTER UPDATE ON pads BEGIN DELETE FROM pad_view_1 WHERE id=old.id OR id=new.id; END",
+            "CREATE TRIGGER IF NOT EXISTS view_pad_delete AFTER DELETE ON pads BEGIN DELETE FROM pad_view_1 WHERE id=old.id; END"
+        };
+        bool Installed(){
+            var schema=Sql("SELECT sql FROM sqlite_master WHERE name IN ('pad_view_1','view_pad_insert','view_pad_update','view_pad_delete')");
+            return schema.Contains(ViewTable)&&Hooks.All(s=>schema.Contains(s.Replace("IF NOT EXISTS ","")));
+        }
+        void CheckPadSchema(){
+            view=Installed();viewSchema=Sql("PRAGMA schema_version")[0];
+            if(view)return;
+            // A damaged optional table must not leave a trigger pointing at a
+            // missing column. Detach just our own cache hooks. Never drop data.
+            Transaction(()=>{
+                foreach(string name in new[]{"view_pad_insert","view_pad_update","view_pad_delete"})
+                    Sql("DROP TRIGGER IF EXISTS "+name);
+            });
+        }
+        internal bool Warming=>refill!=null&&refill.Count!=0;
+        internal void EnablePadView(){
+            if(!view){
+                try{
+                    CheckPadSchema();
+                    var sql=Sql("SELECT sql FROM sqlite_master WHERE name='pad_view_1'").FirstOrDefault();
+                    if(sql!=null&&sql!=ViewTable){refill=null;return;}
+                    Transaction(()=>{
+                        if(sql==null)Sql(ViewTable);
+                        foreach(string hook in Hooks)Sql(hook);
+                        // If any trigger was missing, an older writer could have left a stale row.
+                        Sql("DELETE FROM pad_view_1");
+                    });
+                    view=Installed();viewSchema=Sql("PRAGMA schema_version")[0];
+                }catch(IOException){refill=null;return;}
+            }
+            if(!Warming)return;
+            if(refill.Count<=100)FillPadView();
+            else System.Windows.Threading.Dispatcher.CurrentDispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle,(Action)FillPadView);
+        }
+        void FillPadView(){
+            if(db==IntPtr.Zero||!Warming)return;
+            try{
+                var timer=System.Diagnostics.Stopwatch.StartNew();
+                Transaction(()=>{
+                    int n=0;
+                    while(refill.Count>0&&n++<200&&timer.ElapsedMilliseconds<5){
+                        var p=refill.Dequeue();
+                        if(!changed.Contains(p.Id))WriteView(p);
+                    }
+                });
+            }catch(IOException){refill.Clear();}
+            if(Warming)System.Windows.Threading.Dispatcher.CurrentDispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle,(Action)FillPadView);
+            else{refill=null;changed.Clear();}
+        }
+        [DllImport(Lib, CallingConvention=CallingConvention.Cdecl)] static extern IntPtr sqlite3_column_blob(IntPtr stmt,int column);
+        [DllImport(Lib, CallingConvention=CallingConvention.Cdecl)] static extern int sqlite3_column_bytes(IntPtr stmt,int column);
+        [DllImport(Lib, CallingConvention=CallingConvention.Cdecl)] static extern int sqlite3_column_int(IntPtr stmt,int column);
+        [DllImport(Lib, CallingConvention=CallingConvention.Cdecl)] static extern int sqlite3_bind_int(IntPtr stmt,int index,int value);
+        [DllImport(Lib, CallingConvention=CallingConvention.Cdecl)] static extern int sqlite3_bind_blob(IntPtr stmt,int index,byte[] buffer,int length,IntPtr destroy);
+        readonly MemoryStream scratch=new MemoryStream(4096);
+        byte[] peakBuffer=new byte[1280];
+        // Catch torn or accidental changes to the optional read cache. This is
+        // a data-integrity check. The canonical row is always the recovery path.
+        static uint Checksum(byte[] bytes,int count){
+            unchecked{
+                uint a=101,b=73;int i=0;
+                for(;i<=count-4;i+=4){a+=BitConverter.ToUInt32(bytes,i);b+=a;}
+                for(;i<count;i++){a+=bytes[i];b+=a;}
+                return a^(b<<15|b>>17);
+            }
+        }
+        void WriteView(Pad p){
+            if(!view||p.Peaks==null||p.Peaks.Length>8192)return;
+            scratch.Position=0;scratch.SetLength(0);
+            var w=new BinaryWriter(scratch,Encoding.UTF8,true);
+            w.Write(p.Id);
+            w.Write(p.Name??"");w.Write(p.Board??"");w.Write(p.Tags??"");w.Write(p.Source??"");w.Write(p.Hash??"");
+            w.Write(p.Key??"");w.Write(p.Group??"");w.Write(p.Mode??"");w.Write(p.Color??"");w.Write(p.Transcript??"");
+            w.Write(p.Duration);w.Write(p.Start);w.Write(p.End);w.Write(p.GainDb);w.Write(p.Pan);w.Write(p.FadeInMs);
+            w.Write(p.FadeOutMs);w.Write(p.Speed);w.Write(p.Pitch);w.Write(p.CooldownMs);w.Write(p.PeakDb);w.Write(p.Loudness);
+            w.Write(p.Favorite);w.Write(p.Reverse);w.Write(p.Normalize);w.Write(p.Missing);
+            w.Write(p.LiveSend);w.Write(p.MonitorSend);w.Write(p.LoopCrossfadeMs);w.Write(p.DuckUnderSpeech);w.Write(p.VolumeLocked);
+            w.Write(p.Priority);w.Write(p.ProtectPlayback);w.Write(p.OtherPads);w.Write(p.MaxCopies);w.Write(p.Uses);
+            w.Write(p.LastUsed);w.Write(p.SceneVoice);w.Write(p.Artwork);
+            int bytes=p.Peaks.Length*4;
+            if(peakBuffer.Length<bytes)peakBuffer=new byte[bytes];
+            Buffer.BlockCopy(p.Peaks,0,peakBuffer,0,bytes);
+            w.Write(bytes);w.Write(peakBuffer,0,bytes);
+            w.Write(Checksum(scratch.GetBuffer(),(int)scratch.Length));
+            IntPtr st;
+            Check(sqlite3_prepare16_v2(db,"INSERT OR REPLACE INTO pad_view_1(id,payload) VALUES(?,?)",-1,out st,IntPtr.Zero));
+            try{
+                Check(sqlite3_bind_int(st,1,p.Id));
+                Check(sqlite3_bind_blob(st,2,scratch.GetBuffer(),(int)scratch.Length,new IntPtr(-1)));
+                int r=sqlite3_step(st);if(r!=101)Check(r);
+            }finally{sqlite3_finalize(st);}
+        }
+        Pad ReadView(IntPtr st,int id){
+            int count=sqlite3_column_bytes(st,1);
+            if(count<32||count>512*1024)return null;
+            scratch.Position=0;scratch.SetLength(count);
+            var bytes=scratch.GetBuffer();
+            Marshal.Copy(sqlite3_column_blob(st,1),bytes,0,count);
+            if(Checksum(bytes,count-4)!=BitConverter.ToUInt32(bytes,count-4))return null;
+            var r=new BinaryReader(scratch,Encoding.UTF8,true);
+            if(r.ReadInt32()!=id)return null;
+            var p=new Pad{
+                Id=id,Name=r.ReadString(),Board=r.ReadString(),Tags=r.ReadString(),Source=r.ReadString(),Hash=r.ReadString(),
+                Key=r.ReadString(),Group=r.ReadString(),Mode=r.ReadString(),Color=r.ReadString(),Transcript=r.ReadString(),
+                Duration=r.ReadDouble(),Start=r.ReadDouble(),End=r.ReadDouble(),GainDb=r.ReadDouble(),Pan=r.ReadDouble(),FadeInMs=r.ReadDouble(),
+                FadeOutMs=r.ReadDouble(),Speed=r.ReadDouble(),Pitch=r.ReadDouble(),CooldownMs=r.ReadDouble(),PeakDb=r.ReadDouble(),Loudness=r.ReadDouble(),
+                Favorite=r.ReadBoolean(),Reverse=r.ReadBoolean(),Normalize=r.ReadBoolean(),Missing=r.ReadBoolean(),LiveSend=r.ReadDouble(),
+                MonitorSend=r.ReadDouble(),LoopCrossfadeMs=r.ReadDouble(),DuckUnderSpeech=r.ReadBoolean(),VolumeLocked=r.ReadBoolean(),
+                Priority=r.ReadInt32(),ProtectPlayback=r.ReadBoolean(),OtherPads=r.ReadInt32(),MaxCopies=r.ReadInt32(),Uses=r.ReadInt32(),
+                LastUsed=r.ReadInt64(),SceneVoice=r.ReadInt32(),Artwork=r.ReadInt32()
+            };
+            int n=r.ReadInt32();
+            if(n<0||n>32768||n%4!=0||scratch.Position+n!=count-4)return null;
+            p.Peaks=new float[n/4];Buffer.BlockCopy(bytes,(int)scratch.Position,p.Peaks,0,n);
+            return p;
+        }
+        internal int CachedRows{get;private set;}
+        static int[] Order(string json){
+            if(String.IsNullOrEmpty(json))return new int[0];
+            // The common case is a packed array of non-negative decimal IDs.
+            if(json.Length>2&&json[0]=='['&&json[json.Length-1]==']'){
+                var ids=new List<int>();int value=0;bool active=false;
+                for(int pos=1;pos<json.Length;pos++){
+                    char c=json[pos];
+                    if(c>='0'&&c<='9'&&value<=214748363){value=value*10+c-'0';active=true;continue;}
+                    if(active&&(c==','||pos==json.Length-1)){ids.Add(value);value=0;active=false;continue;}
+                    return Wire.Read<int[]>(json);
+                }
+                return ids.ToArray();
+            }
+            return Wire.Read<int[]>(json);
+        }
         public List<Pad> Load(){
-            var ids=Wire.Read<int[]>(Read("order")??"[]");
-            var byId=Sql("SELECT item FROM pads").Select(x=>Wire.Read<Pad>(x)).ToDictionary(x=>x.Id);
-            var all=new List<Pad>();
+            var ids=Order(Read("order"));
+            view=Installed();viewSchema=Sql("PRAGMA schema_version")[0];CachedRows=0;
+            var byId=new Dictionary<int,Pad>(ids.Length);
+            refill=new Queue<Pad>();changed.Clear();
+            if(view){
+                IntPtr st;
+                Check(sqlite3_prepare16_v2(db,"SELECT id,payload FROM pad_view_1",-1,out st,IntPtr.Zero));
+                try{
+                    int r;
+                    while((r=sqlite3_step(st))==100){
+                        int id=sqlite3_column_int(st,0);
+                        Pad p=null;
+                        try{p=ReadView(st,id);}catch(Exception e)when(e is IOException||e is FormatException||e is ArgumentException){}
+                        if(p!=null)byId.Add(id,p);
+                    }
+                    if(r!=101)Check(r);
+                }finally{sqlite3_finalize(st);}
+            }
+            // Read only row identities first. Never fetch the large JSON / waveform
+            // bodies for warm hits. A corrupt or deleted side row misses individually.
+            var allIds=Sql("SELECT id FROM pads ORDER BY id").Select(int.Parse).ToArray();
+            // A library may move here from a Windows version without trigram
+            // support. A newly created, empty index is not evidence of no hits.
+            if(Fts){
+                try{indexComplete=Sql("SELECT id FROM pads EXCEPT SELECT rowid FROM terms LIMIT 1").Count==0;}
+                catch(IOException){indexComplete=false;}
+            }
+            var misses=new List<int>();
+            foreach(int id in allIds)if(!byId.ContainsKey(id))misses.Add(id);
+            if(byId.Count+misses.Count!=allIds.Length){
+                var valid=new HashSet<int>(allIds);
+                foreach(var id in byId.Keys.Where(i=>!valid.Contains(i)).ToArray())byId.Remove(id);
+            }
+            CachedRows=byId.Count;
+            for(int offset=0;offset<misses.Count;offset+=1024){
+                var group=misses.GetRange(offset,Math.Min(1024,misses.Count-offset));
+                string csv=String.Join(",",group.Select(i=>i.ToString(CultureInfo.InvariantCulture)));
+                var rows=Sql("SELECT item FROM pads WHERE id IN ("+csv+") ORDER BY id");
+                var parsed=new Pad[rows.Count];
+                if(rows.Count>=128)System.Threading.Tasks.Parallel.For(0,rows.Count,new System.Threading.Tasks.ParallelOptions{
+                    MaxDegreeOfParallelism=Math.Min(8,Math.Max(1,Environment.ProcessorCount-2))
+                },i=>parsed[i]=ReadLegacy(rows[i]));
+                else for(int i=0;i<rows.Count;i++)parsed[i]=ReadLegacy(rows[i]);
+                for(int i=0;i<parsed.Length;i++){
+                    if(parsed[i]==null||parsed[i].Id!=group[i])throw new InvalidDataException("Invalid pad record.");
+                    byId.Add(parsed[i].Id,parsed[i]);
+                    // Idle rebuild must not persist a later, as-yet-unsaved play count.
+                    refill.Enqueue(parsed[i].Clone());
+                }
+            }
+            var all=new List<Pad>(allIds.Length);
             foreach(int id in ids){Pad p;if(byId.TryGetValue(id,out p)){all.Add(p);byId.Remove(id);}}
             all.AddRange(byId.Values);
             return all;
         }
-        public static string Words(Pad p){return String.Join(" ",new[]{p.Name,p.Tags,p.Transcript,p.Board,p.Key,Path.GetFileName(p.Source)});}
+        static Pad ReadLegacy(string json){
+            const string field="\"Peaks\":[";
+            int key=json.IndexOf(field,StringComparison.Ordinal);
+            if(key<0)return Wire.Read<Pad>(json);
+            int at=key+field.Length,end=json.IndexOf(']',at);
+            if(end<=at||end-at>131072||json[end-1]==',')return Wire.Read<Pad>(json);
+            var pad=Wire.Read<Pad>(json.Remove(at,end-at));
+            var values=new List<float>(320);
+            for(int i=at;i<end;){
+                int j=i;
+                while(i<end&&json[i]!=',')i++;
+                float value=float.Parse(json.Substring(j,i-j),NumberStyles.Float,CultureInfo.InvariantCulture);
+                if(float.IsNaN(value)||float.IsInfinity(value))throw new InvalidDataException("Invalid pad peaks.");
+                values.Add(value);
+                i++;
+            }
+            pad.Peaks=values.ToArray();return pad;
+        }
+        public static string FileLabel(string path){
+            try{return Path.GetFileName(path)??"";}catch(ArgumentException){return "";}
+        }
+        public static string Words(Pad p){return String.Join(" ",new[]{p.Name,p.Tags,p.Transcript,p.Board,p.Key,FileLabel(p.Source)});}
         public void Put(Pad p){
             string id=p.Id.ToString(CultureInfo.InvariantCulture);
             Sql("INSERT OR REPLACE INTO pads(id,item) VALUES(?,?)",id,Wire.Json(p));
             if(Fts)Sql("INSERT OR REPLACE INTO terms(rowid,content) VALUES(?,?)",id,Words(p));
+            if(Warming)changed.Add(p.Id);
+            if(view)pendingView[p.Id]=p;
         }
         public void Delete(int id){
+            if(Warming)changed.Add(id);
+            pendingView.Remove(id);
             Sql("DELETE FROM pads WHERE id=?",id.ToString());
             if(Fts)Sql("DELETE FROM terms WHERE rowid=?",id.ToString());
         }
         public HashSet<int> Find(string term){
-            if(!Fts||term.Length<3)return null;
-            return new HashSet<int>(Sql("SELECT rowid FROM terms WHERE terms MATCH ?","\""+term.Replace("\"","\"\"")+"\"").Select(int.Parse));
+            if(!Fts||!indexComplete||term.Length<3||term.Any(char.IsSurrogate))return null;
+            IntPtr st;
+            try{
+                Check(sqlite3_prepare16_v2(db,"SELECT rowid FROM terms WHERE terms MATCH ?",-1,out st,IntPtr.Zero));
+                try{
+                    Check(sqlite3_bind_text16(st,1,"\""+term.Replace("\"","\"\"")+"\"",-1,new IntPtr(-1)));
+                    int r;var ids=new HashSet<int>();
+                    while((r=sqlite3_step(st))==100)ids.Add(sqlite3_column_int(st,0));
+                    if(r!=101)Check(r);
+                    return ids;
+                }finally{sqlite3_finalize(st);}
+            }catch(IOException){return null;}
         }
         public void Dispose(){if(db!=IntPtr.Zero){sqlite3_close_v2(db);db=IntPtr.Zero;}}
     }

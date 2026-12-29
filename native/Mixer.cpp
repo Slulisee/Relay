@@ -66,6 +66,71 @@ std::vector<float> History::snapshot(int seconds,int rate)const {
     if(req!=request.load() || uint64_t(uint32_t(published.load()))+maxFrames>uint64_t(end)-count+total)return {};
     return samples;
 }
+bool MixTake::start(int seconds,int rate){
+    if(seconds<1||seconds>10||!supported(rate)||uint32_t(ticket()))return false;
+    scrub();
+    if(!samples)samples=std::make_unique<std::atomic<uint64_t>[]>(maximum);
+    dirty=seconds*rate;
+    const uint64_t tag=(ticket()&generationMask)+generation;
+    requested.store(tag|(uint32_t(seconds)<<20)|uint32_t(rate),std::memory_order_release);
+    return true;
+}
+void MixTake::scrub() noexcept {
+    if(!dirty||uint32_t(ticket()))return;
+    // Never called from process(). A late callback zeros its own small span
+    // below if invalidation races this control-thread scrub.
+    for(int i=0;i<dirty;i++)samples[i].store(0,std::memory_order_relaxed);
+    dirty=0;
+}
+void MixTake::cancel() noexcept {
+    requested.fetch_and(generationMask,std::memory_order_acq_rel);
+}
+bool MixTake::finish(uint64_t expected) noexcept {
+    const auto idle=expected&generationMask;
+    return uint32_t(expected)&&requested.compare_exchange_strong(expected,idle,std::memory_order_acq_rel);
+}
+MixTake::View MixTake::view()const noexcept {
+    const auto id=ticket();
+    if(!uint32_t(id))return {};
+    const auto active=published.load(std::memory_order_acquire);
+    const int rate=int(id&0xfffff);
+    const int frames=((active^id)&generationMask)?0:int(uint32_t(active));
+    if(ticket()!=id)return {};
+    return {id,rate,frames,rate*int(uint32_t(id)>>20)};
+}
+void MixTake::push(uint64_t id,const float* l,const float* r,int n,int rate) noexcept {
+    if(!uint32_t(id)||ticket()!=id||rate!=int(id&0xfffff))return;
+    if(current!=id){current=id;written=0;}
+    n=std::min(n,rate*int(uint32_t(id)>>20)-written);
+    if(n<=0)return;
+    for(int i=0;i<n;i++){
+        auto bits=std::bit_cast<uint32_t>(clean(l[i]))|
+            (uint64_t(std::bit_cast<uint32_t>(clean(r[i])))<<32);
+        samples[written+i].store(bits,std::memory_order_relaxed);
+    }
+    if(ticket()!=id){
+        for(int i=0;i<n;i++)samples[written+i].store(0,std::memory_order_relaxed);
+        return;
+    }
+    written+=n;
+    published.store((id&generationMask)|uint32_t(written),std::memory_order_release);
+}
+std::vector<float> MixTake::snapshot(View take)const {
+    const auto now=view();
+    if(!take.ticket||take.ticket!=now.ticket||take.rate!=now.rate||
+       take.frames<now.rate||take.frames>now.frames)return {};
+    std::vector<float> out(size_t(take.frames)*2);
+    for(int i=0;i<take.frames;i++){
+        const auto bits=samples[i].load(std::memory_order_relaxed);
+        out[2*i]=std::bit_cast<float>(uint32_t(bits));
+        out[2*i+1]=std::bit_cast<float>(uint32_t(bits>>32));
+    }
+    if(take.ticket!=ticket()){
+        std::fill(out.begin(),out.end(),0.f);
+        return {};
+    }
+    return out;
+}
 void Metrics::duration(uint64_t micros,int sampleRate,int n) noexcept {
     timing.observe(micros);
     ++callbacks;
@@ -107,7 +172,7 @@ void Mixer::cleanup()noexcept {
     resetVoices();
     Command c;
     while(queue.pop(c))if(c.op==Op::Trigger||c.op==Op::Seek||c.op==Op::Solo)c.play.releaseClip();
-    history.configure(0);sr=0;voice=nullptr;
+    history.configure(0);mix.cancel();mix.scrub();sr=0;voice=nullptr;
     settings={};duckTarget=db(-settings.duckDb);
     metrics.left=0;metrics.right=0;metrics.a1=0;metrics.b1=0;metrics.rate=0;metrics.frames=0;
 }
@@ -118,6 +183,7 @@ void Mixer::changeFlags(uint64_t set,uint64_t clear,bool invalidate)noexcept {
         if(invalidate)next+=FlagMask+1;
         if(status.compare_exchange_weak(s,next))break;
     }
+    if(invalidate||(set&Mute)||(clear&(Live|Online|Route)))mix.cancel();
     if(invalidate){history.configure(0);silenceUntilReady=0;++voiceSerial;}
 }
 void Mixer::fail(Fault reason)noexcept {
@@ -408,6 +474,7 @@ bool Mixer::copy(Block& b)noexcept {
 
 void Mixer::process(Block& b)noexcept {
     FpuGuard fpu;
+    const auto take=mix.ticket();
     if(!copy(b)){
         fail(InvalidLayout);
         return;
@@ -430,6 +497,8 @@ void Mixer::process(Block& b)noexcept {
     }
     consume(state);
     render(b,state);
+    if(uint32_t(take)&&has(state,Online|Route|Live)&&!(state&Mute)&&state==status.load())
+        mix.push(take,b.write[mic],b.write[mic+1],b.frames,b.rate);
 }
 float Mixer::interpolatedPeak(const float* plane,int frames,int channel,float peak)noexcept{
     const auto& previous=prior[channel];

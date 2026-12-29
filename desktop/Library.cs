@@ -180,10 +180,63 @@ namespace Relay
             Edit(()=>Pads.Insert(Pads.FindIndex(x=>x.Id==p.Id)+1,n));
         }
         public void Delete(Pad p){StopPad(p);Edit(()=>Pads.RemoveAll(x=>x.Id==p.Id));}
+        // Keep stable search rank separate from board order. The original pad
+        // list and the score rows share immutable metadata until each edit.
+        sealed class SearchRow
+        {
+            public Pad Pad;
+            public int Position,Uses;
+            public long Last;
+            public string File,Text;
+            public SearchRow(Pad p,int n){
+                Pad=p;Position=n;File=Storage.FileLabel(p.Source);
+                Text=String.Join(" ",p.Name,p.Tags,p.Transcript,p.Board,p.Key,File);
+                Last=p.LastUsed;Uses=p.Uses;
+            }
+        }
+        SearchRow[] catalog,rank;
+        static int CompareSearch(SearchRow a,SearchRow b){
+            int d=b.Pad.Favorite.CompareTo(a.Pad.Favorite);
+            if(d==0)d=b.Last.CompareTo(a.Last);
+            if(d==0)d=b.Uses.CompareTo(a.Uses);
+            return d==0?a.Position.CompareTo(b.Position):d;
+        }
+        void IndexSearch(){
+            // Live counters can change after a pad has been triggered or a
+            // setlist has run. Validate them even when metadata did not change.
+            bool reorder=rank==null||catalog==null||catalog.Length!=Pads.Count;
+            if(catalog==null||catalog.Length!=Pads.Count)Array.Resize(ref catalog,Pads.Count);
+            for(int i=0;i<Pads.Count;i++){
+                var p=Pads[i];var r=catalog[i];
+                if(r==null||r.Pad!=p){catalog[i]=new SearchRow(p,i);reorder=true;}
+                else if(r.Last!=p.LastUsed||r.Uses!=p.Uses){
+                    r.Last=p.LastUsed;r.Uses=p.Uses;reorder=true;
+                }
+            }
+            if(reorder){
+                rank=(SearchRow[])catalog.Clone();
+                Array.Sort(rank,CompareSearch);
+            }
+        }
+        internal void PrimeSearch(){
+            if(Pads.Count<500)return;
+            var owner=System.Windows.Threading.Dispatcher.CurrentDispatcher;
+            var snapshot=Pads.ToArray();
+            Task.Run(()=>{
+                    var rows=new SearchRow[snapshot.Length];
+                    for(int i=0;i<snapshot.Length;i++)rows[i]=new SearchRow(snapshot[i],i);
+                    var sorted=(SearchRow[])rows.Clone();
+                    Array.Sort(sorted,CompareSearch);
+                    // The initial window may not yet have a synchronization context.
+                    // Foreground searches can always build a current index first.
+                    owner.BeginInvoke((Action)(()=>{
+                        if(!closing&&rank==null){catalog=rows;rank=sorted;}
+                    }));
+            });
+        }
         public IEnumerable<Pad> Search(string query){
             query=(query??"").Trim();
             if(query.Length==0&&IsSmart(Board))query=Settings.SmartBoards[Board];
-            IEnumerable<Pad> items=Pads;
             if(query.Length==0){
                 switch(Board){
                     case "All sounds":return Pads;
@@ -192,31 +245,44 @@ namespace Relay
                     default:return Pads.Where(p=>p.Board==Board);
                 }
             }
+            IndexSearch();
+            IEnumerable<SearchRow> items=rank;
             foreach(Match hit in Regex.Matches(query,"(?:[^\\s\"]+|\"[^\"]*\")+")){
                 string term=hit.Value.Replace("\"","").ToLowerInvariant();
                 string[] f=term.Split(new[]{':'},2);
                 Func<string,bool> match=s=>s!=null&&s.IndexOf(f[1],StringComparison.OrdinalIgnoreCase)>=0;
                 if(f.Length==2){
-                    if(f[0]=="tag"){items=items.Where(p=>match(p.Tags));continue;}
-                    if(f[0]=="board"){items=items.Where(p=>match(p.Board));continue;}
-                    if(f[0]=="key"){items=items.Where(p=>String.Equals(p.Key,f[1],StringComparison.OrdinalIgnoreCase));continue;}
-                    if(f[0]=="loop"){items=items.Where(p=>p.Mode.IndexOf("loop",StringComparison.OrdinalIgnoreCase)>=0==(f[1]=="true"));continue;}
-                    if(f[0]=="star"){items=items.Where(p=>p.Favorite==(f[1]=="true"));continue;}
-                    if(f[0]=="missing"){items=items.Where(p=>p.Missing==(f[1]=="true"));continue;}
-                    if(f[0]=="group"){items=items.Where(p=>match(p.Group));continue;}
-                    if(f[0]=="file"){items=items.Where(p=>match(Path.GetFileName(p.Source)));continue;}
-                    if(f[0]=="folder"){items=items.Where(p=>match(FolderFor(p.Board)));continue;}
-                    if(f[0]=="mode"){items=items.Where(p=>match(p.Mode));continue;}
+                    if(f[0]=="tag"){items=items.Where(r=>match(r.Pad.Tags));continue;}
+                    if(f[0]=="board"){items=items.Where(r=>match(r.Pad.Board));continue;}
+                    if(f[0]=="key"){items=items.Where(r=>String.Equals(r.Pad.Key,f[1],StringComparison.OrdinalIgnoreCase));continue;}
+                    if(f[0]=="loop"){items=items.Where(r=>r.Pad.Mode.IndexOf("loop",StringComparison.OrdinalIgnoreCase)>=0==(f[1]=="true"));continue;}
+                    if(f[0]=="star"){items=items.Where(r=>r.Pad.Favorite==(f[1]=="true"));continue;}
+                    if(f[0]=="missing"){items=items.Where(r=>r.Pad.Missing==(f[1]=="true"));continue;}
+                    if(f[0]=="group"){items=items.Where(r=>match(r.Pad.Group));continue;}
+                    if(f[0]=="file"){items=items.Where(r=>match(r.File));continue;}
+                    if(f[0]=="folder"){items=items.Where(r=>match(FolderFor(r.Pad.Board)));continue;}
+                    if(f[0]=="mode"){items=items.Where(r=>match(r.Pad.Mode));continue;}
                 }
                 double seconds;
                 if(term.Length>1&&(term[0]=='<'||term[0]=='>')&&double.TryParse(term.Substring(1).TrimEnd('s'),NumberStyles.Float,CultureInfo.InvariantCulture,out seconds)){
-                    items=items.Where(p=>term[0]=='<'?Media.Seconds(p)<seconds:Media.Seconds(p)>seconds);continue;
+                    items=items.Where(r=>term[0]=='<'?Media.Seconds(r.Pad)<seconds:Media.Seconds(r.Pad)>seconds);continue;
                 }
                 var ids=db!=null&&Pads.Count>500?db.Find(term):null;
-                if(ids!=null)items=items.Where(p=>ids.Contains(p.Id));
-                else items=items.Where(p=>Storage.Words(p).IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0);
+                if(ids!=null)items=items.Where(r=>ids.Contains(r.Pad.Id));
+                else items=items.Where(r=>r.Text.IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0);
             }
-            return items.OrderByDescending(p=>p.Favorite).ThenByDescending(p=>p.Name.Equals(query,StringComparison.OrdinalIgnoreCase)).ThenByDescending(p=>p.LastUsed).ThenByDescending(p=>p.Uses);
+            var matches=new List<Pad>();List<Pad> favorite=null,ordinary=null;
+            int split=0;
+            foreach(var r in items){
+                var p=r.Pad;
+                if(String.Equals(p.Name,query,StringComparison.OrdinalIgnoreCase)){
+                    if(p.Favorite)(favorite??(favorite=new List<Pad>())).Add(p);
+                    else (ordinary??(ordinary=new List<Pad>())).Add(p);
+                }else{matches.Add(p);if(p.Favorite)split++;}
+            }
+            if(ordinary!=null)matches.InsertRange(split,ordinary);
+            if(favorite!=null)matches.InsertRange(0,favorite);
+            return matches;
         }
         async void Job(string title,Func<Task> run){
             await jobs.WaitAsync();

@@ -160,6 +160,21 @@ namespace Relay
             }
             return (double)closed/mono.Length;
         }
+        internal static CallerResult ForReview(CallerResult source,int mode,CancellationToken cancel)
+        {
+            if(mode<0||mode>=Modes.Length)throw new ArgumentOutOfRangeException();
+            cancel.ThrowIfCancellationRequested();
+            var pcm=(float[])source.Samples.Clone();
+            var mono=new float[pcm.Length/2];
+            var dry=new Pad{FadeInMs=0,FadeOutMs=0,Normalize=false,GainDb=0};
+            Fold(pcm,mono,dry);
+            if(mode==1)Phone(mono);
+            if(Gated(mode))Gate(mono,-36);
+            if(mode>=3)Opus(mono,mode==4?24:mode==5?48:16,cancel);
+            cancel.ThrowIfCancellationRequested();
+            for(int i=0;i<mono.Length;i++)pcm[i*2]=pcm[i*2+1]=(float)Wire.Clamp(mono[i],-1,1);
+            return ReviewTake.Analyse(pcm,Modes[mode]);
+        }
         internal static CallerResult Render(Media media,Pad pad,int mode,double threshold,int voice,Settings options,CancellationToken cancel)
         {
             if(mode<0||mode>=Modes.Length||voice<0||voice>=Controller.Voices.Length||!(threshold>=-72&&threshold<=-6))
@@ -216,21 +231,21 @@ namespace Relay
             Append(new List<Pad>{pad},Boards.Contains(board)?board:Destination());
             return Pads.Contains(pad)?pad:null;
         }
-        internal async Task PreviewCaller(CallerResult result)
+        internal async Task PreviewCaller(CallerResult result,bool review=false)
         {
             // Dedicated cache key and fixed preview flag prevent caller drafts from
             // changing a live pad, activating a scene or being sent to a live bus.
             if(!State.Attached||connecting||RouteKey()!=connectedRoute)
                 throw new InvalidOperationException("Connect a monitor to hear the private preview.");
             if(PrivateScene)CancelScene();
-            const int key=999999998;
+            int key=review?CheckKey:999999998;
             int me=++nextToken;
             if(me>=1000000000){nextToken=1;me=1;}
             int generation=revision,seq=++previewSeq;
             previewToken=me;
-            Func<bool> valid=()=>!closing&&!connecting&&State.Attached&&RouteKey()==connectedRoute&&revision==generation&&seq==previewSeq;
+            Func<bool> valid=()=>!closing&&!connecting&&State.Attached&&RouteKey()==connectedRoute&&revision==generation&&seq==previewSeq&&(!review||reviewPlayback&&!State.Armed&&!State.Muted&&!CheckingMix);
             await loading.WaitAsync();
-            string file=media.Temp(".f32");
+            string file=review?CheckFile(".f32"):media.Temp(".f32");
             try{
                 if(!valid())return;
                 await Task.Run(()=>{
@@ -252,6 +267,7 @@ namespace Relay
                 entries[me]=new Instance{Pad=temp,Token=me,Preview=true,Time=time.ElapsedMilliseconds};
                 Meters?.Invoke();
             }finally{
+                if(previewToken==me&&!entries.ContainsKey(me))previewToken=0;
                 loading.Release();
                 if(File.Exists(file))File.Delete(file);
             }

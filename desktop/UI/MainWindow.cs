@@ -27,7 +27,8 @@ namespace Relay
         readonly List<Button> favorites=new List<Button>();
         readonly List<string> messages=new List<string>();
         readonly DispatcherTimer dismiss=new DispatcherTimer{Interval=TimeSpan.FromSeconds(6)};
-        readonly DispatcherTimer filtering=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(85)};
+        // Coalesce same-turn edits without an extra timer delay or waiting for idle.
+        readonly DispatcherTimer filtering=new DispatcherTimer(DispatcherPriority.Normal){Interval=TimeSpan.Zero};
         readonly DispatcherTimer refresh=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(55)};
         Button arm,mute,setup,settingsBtn,miniBtn,stop,record,voiceBtn,listen,more,monitor,boardBtn,hotkeys,pin;
         Button nowPlaying,add,star,speech,shuffle,undo,noticeBtn;
@@ -194,12 +195,13 @@ namespace Relay
             var s=Live;
             string msg=s.Note??"";
             if(s.Muted)msg="App mute is active. For privacy, use your mixer master or hardware mute.";
+            else if(app.CheckingMix)msg="Checking the mix. Close the panel to discard.";
             else if(s.Loopback)msg="Recording selected app · Finish or discard in Capture & replay.";
             else if(s.Recording)msg="Recording microphone · Finish or discard in Capture & replay.";
             else if(!s.Attached&&String.IsNullOrWhiteSpace(msg))msg="Open Audio setup to connect. Editing and import are available offline.";
             else if(s.Armed&&String.IsNullOrWhiteSpace(msg))msg="Pads send to "+Send+". Use the headphones button for a private "+Monitor+" preview.";
             else if(!s.Armed&&String.IsNullOrWhiteSpace(msg))msg="Original mic passes through. Enable "+Send+" to perform.";
-            notice.Text=msg;Loc.Tip(notice,msg);notice.Foreground=B(s.Muted||s.Recording?Red:Muted);
+            notice.Text=msg;Loc.Tip(notice,msg);notice.Foreground=B(s.Muted||s.Recording||app.CheckingMix?Red:Muted);
         }
         static string VoiceName(int i){return i>=0&&i<Controller.Voices.Length?Controller.Voices[i]:"Clean";}
         void UpdateStatus(bool force)
@@ -272,6 +274,7 @@ namespace Relay
             if(s.Playing>0)current+="   ·   "+s.Playing+" playing";
             if(app.RunningScene!=null)current+="   ·   "+(app.PrivateScene?"Rehearsal":"Scene")+" · "+app.RunningScene.Name;
             if(app.ActiveSetlist!=null)current=app.PerformanceTitle+"   ·   "+current;
+            if(app.CheckingMix)current="●  "+Loc.Text("Mix check")+"    "+Time(app.CheckSeconds)+"   ·   "+current;
             if(s.Recording)current=(s.Loopback?"●  Recording app   ":"●  Recording mic   ")+Time(app.CaptureSeconds)+"   ·   "+current;
             if(!String.IsNullOrEmpty(s.Activity)&&(s.Busy||s.Playing>0))current=s.Activity+"   ·   "+current;
             bool stalled=s.Neural==2&&s.Voice>=21&&s.Voice<=24&&s.Armed&&!s.Muted;
@@ -279,7 +282,7 @@ namespace Relay
             if(current!=previousStatus)
             {
                 previousStatus=current;status.Text=current;Loc.Tip(status,current);
-                status.Foreground=B(s.Muted||s.Recording||s.Loopback?Red:stalled?Gold:s.Armed?Mint:Ink);
+                status.Foreground=B(s.Muted||s.Recording||s.Loopback||app.CheckingMix?Red:stalled?Gold:s.Armed?Mint:Ink);
             }
         }
         long lastMeter;

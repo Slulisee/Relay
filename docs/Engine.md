@@ -2,6 +2,8 @@
 
 RelayEngine runs one independent 64-bit audio process for the signed-in user. Start it through the desktop for normal use. Opening the desktop does not register a callback, play a sound or arm a route. The [handbook](Handbook.md) explains how to set up a route.
 
+The synthetic host schedules 512-frame blocks with a private, one-shot waitable timer. It requests [high resolution](https://learn.microsoft.com/en-us/windows/win32/api/synchapi/nf-synchapi-createwaitabletimerexw) and uses [relative deadlines](https://learn.microsoft.com/en-us/windows/win32/api/synchapi/nf-synchapi-setwaitabletimer) based on the steady clock. If the timer is unavailable, the host uses standard thread sleep. The hardware path never overrides the mixer or changes global timer resolution.
+
 ## Build and isolate a test
 
 Use Windows x64, Visual Studio 2022 C++ Build Tools, the Windows SDK and PowerShell. From the project root run the following.
@@ -25,6 +27,8 @@ For isolated performance and playback checks use the Test configuration.
 .\tests\PriorityTests.ps1 -Config Test
 .\tests\TransportTests.ps1 -Config Test
 python .\native\tests\Smoke.py ([Security.Principal.WindowsIdentity]::GetCurrent().User.Value) --exe .\native\out\Test\RelayEngine.exe
+python .\native\tests\MixTake.py ([Security.Principal.WindowsIdentity]::GetCurrent().User.Value) --exe .\native\out\Test\RelayEngine.exe
+.\native\tests\MixExport.ps1
 ```
 
 [Performance tests](../native/tests/PerformanceTests.inl) compare the optimized mixer against its scalar reference over 2,250 deterministic blocks at 44.1, 48 and 96 kHz, including odd frame counts, independent sends, crossfades, limiter behavior, requests to stop and changes in gain. The check compares all 64 output planes bit for bit and instruments ordinary and aligned C++ allocation and deletion on the calling thread. Ring tests also cross two stream wraps.
@@ -91,6 +95,18 @@ A selected mic channel feeds one [voice processor](../native/dsp/Voice.h). Speec
 
 Mic replay is opt-in. The ring stores pre-voice, pre-pad samples, with optional selected-channel centering. SAVE creates a new 16-bit stereo WAV at the current host rate. A new recording stops collecting after 30 seconds. Replay and explicit mic recording share the same ring. Starting or cancelling a recording changes the active history generation. Invalidation makes old samples inaccessible to the save path. It is not a secure physical memory erasure guarantee.
 
+### Listen as caller · live mix before master
+
+The explicit **MIX** diagnostic copies the already running live output after voice processing, pad summation and the stereo-linked peak guard. On Voicemeeter this is the B1 pre-master L/R pair. It excludes A1-only previews and monitoring. Voicemeeter's bus master, endpoint conversion, game voice gate and call codec can all change what a recipient hears. Use an isolated test session. MIX never arms, starts a pad, enables monitoring or returns audio to the microphone. The live route continues transmitting normally while this diagnostic runs.
+
+The first request reserves and initializes up to 7.33 MiB on the control thread. A separate, non-wrapping stereo buffer receives only complete callbacks after the request begins, with the final callback trimmed to the requested count. Once full, it stays frozen in RAM until saved or cleared. Earlier samples cannot wrap around and replace the start of the take. Mic recording and replay remain independent. Stop sounds ends the sounds and leaves the mix capture running.
+
+Cancel, reset, app mute, disarm, session lock, suspend, route or format loss, detach and normal shutdown invalidate a pending or ready take. Invalidation takes immediate effect through the capture generation. The control thread clears the reserved sample range, and a racing callback clears its own final span. Reconnecting, unmuting or arming again cannot resume an older take. A stopped process cannot promise physical erasure of memory, paging or filesystem traces.
+
+END writes only to a new absolute local WAV path. The destination directory must exist. Conversion and file I/O run on the requesting pipe thread so route checks and emergency commands can continue. The file stays exclusive and marked for deletion until the data has flushed and the controller has rechecked the route, generation and rate. A reset or interruption before that check discards the output. A completed WAV is a separate file and should be removed when its private audition ends.
+
+The [signal tests](../native/tests/MixTakeTests.inl) compare captured samples directly with the output planes for 44.1, 48 and 96 kHz and exercise overlapping live clips, A1-only previews, independent mic recording and replay, timed retention and fault handling. [Pipe tests](../native/tests/MixTake.py) verify actual PCM files from a synthetic host. [Export interruption tests](../native/tests/MixExport.ps1) build a separate test-only executable that inserts reset, mute, disconnect, lock or suspend between the file flush and final validation. It also checks that a second END cannot publish the same take, and that rejecting an old export preserves a newer recording.
+
 ## Local IPC reference
 
 [The server](../native/main.cpp) accepts four simultaneous clients on `\\.\pipe\RelayB1-<current-user-SID>`. It applies a user-specific ACL, rejects remote clients and verifies the Windows session. Each persistent client sends one UTF-8 line terminated by LF and reads one response line before its next command. Use tabs between fields, invariant decimal numbers and no embedded control characters. Replies begin with OK or ERR, followed by any fields or the error message. Separate media loading from time-sensitive commands on different connections.
@@ -117,6 +133,10 @@ Mic replay is opt-in. The ring stores pre-voice, pre-pad samples, with optional 
 | FADE token milliseconds | Linear fade to stop over 10–30000 ms. A paused copy ends immediately. RELEASE and STOP can end a fade early. |
 | SOLO token privateToken | Fork a live playhead into the single private preview slot, using a distinct positive token. Requires a valid monitor, armed and unmuted route. See [Now playing](Transport.md). |
 | REPLAY seconds, SAVE seconds path | Select 0, 5, 15 or 30 seconds of mic history. Save up to the last requested 1–30 seconds to a new .wav file. |
+| MIX START seconds | Explicit 1–10 whole seconds on an attached, armed, unmuted route. Rejects a second start until the current recording is saved or reset. |
+| MIX STATUS | OK, state (idle, capturing or ready), frames captured, target frames and callback rate in Hz. Idle has three zero values. |
+| MIX END path | Save a new stereo PCM16 WAV. Returns OK, rate and frame count. At least one second must have arrived. Early END uses the completed prefix, and END after the timer uses exactly the frozen take. A successful export consumes the take. An invalid or occupied path leaves it available. |
+| MIX CANCEL, MIX RESET | Idempotently discard the mix. Neither command starts a new capture or changes dry mic replay. |
 | CAPTURE BEGIN, CAPTURE END path, CAPTURE CANCEL | Begin a mic recording, save as a new WAV, or discard. |
 | LOCK, UNLOCK, SUSPEND | Local session transitions. Lock and suspend invalidate live playback and history. Unlock leaves playback disarmed. |
 

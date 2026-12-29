@@ -2,12 +2,12 @@
 
 Start with headphones and a low monitor level. Pick **one** route below. If other people are listening, wait until you can test privately before enabling a send. Even with Relay disarmed, your existing mixer may still carry your microphone.
 
-[Download the Windows build](https://github.com/Slulisee/Relay/releases/tag/v0.4.0) · [Installation](#installation) · [Headphones only](#headphones-only) · [Voicemeeter Potato](#voicemeeter-potato) · [Windows with a virtual cable](#windows-with-a-virtual-cable) · [Troubleshooting](#troubleshooting)
+[Download the Windows build](https://github.com/Slulisee/Relay/releases/tag/v0.5.0) · [Installation](#installation) · [Headphones only](#headphones-only) · [Voicemeeter Potato](#voicemeeter-potato) · [Windows with a virtual cable](#windows-with-a-virtual-cable) · [Troubleshooting](#troubleshooting)
 
 ## Installation
 
 1. Use a Windows 11 x64 PC with desktop audio and .NET Framework 4.8 or later. Windows 10, Windows on ARM, macOS and Linux have no validated release. Windows N users may need the [Media Feature Pack](https://support.microsoft.com/en-us/windows/media-feature-pack-for-windows-n-8622b390-4ce6-43c9-9b42-549e5328e407).
-2. On the [release page](https://github.com/Slulisee/Relay/releases/tag/v0.4.0), expand **Assets** and get **RelaySetup.exe**. The GitHub source archives are for developers. The preview installer is unsigned. If Windows reports an unknown publisher, check the source and verify the download against **SHA256SUMS.txt**. Keep security controls in place.
+2. On the [release page](https://github.com/Slulisee/Relay/releases/tag/v0.5.0), expand **Assets** and get **RelaySetup.exe**. The GitHub source archives are for developers. The preview installer is unsigned. If Windows reports an unknown publisher, check the source and verify the download against **SHA256SUMS.txt**. Keep security controls in place.
 3. Double-click **RelaySetup.exe**. Choose whether to add a desktop shortcut, then **Install Relay**. It installs in `%LOCALAPPDATA%\Programs\Relay` for the current account and adds a Start menu entry. No mixer or driver is installed or reconfigured.
 4. For a portable copy, extract **Relay-Windows-x64.zip** to a writable folder and run **Relay.exe**. Keep the helper programs next to it. Both editions normally use the same local library.
 5. The first launch builds eight starter sounds locally. Press **F1** for the guide. The program opens disarmed. The upper **Connect** button opens **Audio setup**. The panel has a second **Connect** button to apply your route.
@@ -69,6 +69,12 @@ Open **Audio setup → Check microphone** after connecting. Stay quiet for two s
 **[Speech reference](https://github.com/Slulisee/Relay/blob/main/docs/SpeechLevel.md)** is optional. First apply the channel and leave live output off. Choose **Measure · 10 s**. Stay quiet for 1.5 seconds and then speak in short phrases. Choose **Use reference** if the reading looks reasonable. Open a pad with **F2**, choose **Match speech level**, adjust **Below speech**, then **Set draft gain**. Audition and save. This estimates peaks, so recheck with headphones. A disarmed board can still pass a dry mic through Potato. Measure in private.
 
 **Mute B1**, **Mute Send** and **Mute Local** apply to Relay while attached. Unmuting leaves playback disarmed. If the engine closes, the original Potato mic can return. For privacy, use your hardware mute or Potato's master mute. A private cue still goes to your local device and can be recorded by any app capturing that output.
+
+## Hear what you send
+
+Open **Audio setup → Mix check**. The first choice, **Relay mix**, records the actual processed voice and live pads. Enable output only on a private route. Select **3 s**, click **Record mix**, then speak and play a sound. The timer stops recording. Choose **Disarm output** before using the headphones button in the result. Try **Mono fold-down** to hear how a mono input changes the mix.
+
+On Potato, [B1 receiver](Receiver.md) checks the Windows recording endpoint. Leave calls and stop streaming first. **Both signals** takes both recordings together so you can compare peaks before and after the Potato master. A competing client or changed device cancels the check. Neither the mix nor the receiver measures delivery inside a game. **Discard take** clears the results.
 
 ## Make the board yours
 

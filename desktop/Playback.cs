@@ -242,6 +242,7 @@ namespace Relay
                 Message(e.Message);
             }finally{
                 admissions.Remove(me);launching.Remove(me);
+                if(preview&&previewToken==me&&!entries.ContainsKey(me))previewToken=0;
                 int held;
                 if(!preview&&!entries.ContainsKey(me)&&heldPads.TryGetValue(p.Id,out held)&&held==me)heldPads.Remove(p.Id);
             }

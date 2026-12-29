@@ -63,10 +63,10 @@ namespace Relay
                         translateTray();app.Changed+=refreshTray;Loc.Changed+=translateTray;
                         main.Closed+=(a,b)=>{app.Changed-=refreshTray;Loc.Changed-=translateTray;};
                     };
-                    main.StateChanged+=(s,e)=>{if(main.WindowState==WindowState.Minimized&&app.Settings.MinimizeToTray)main.Hide();};
-                    main.IsVisibleChanged+=(s,e)=>app.Hidden=!main.IsVisible;
+                    main.StateChanged+=(s,e)=>{if(main.WindowState==WindowState.Minimized){app.CancelCheck(true);if(app.Settings.MinimizeToTray)main.Hide();}};
+                    main.IsVisibleChanged+=(s,e)=>{app.Hidden=!main.IsVisible;if(app.Hidden)app.CancelCheck(true);};
                     main.Closing+=(s,e)=>{
-                        if((app.State.Muted||app.State.Recording)&&MessageBox.Show(main,
+                        if((app.State.Muted||app.State.Recording||app.CheckingMix)&&MessageBox.Show(main,
                             Loc.Text("Exit Relay? Recording will stop and any app mute will end. Voicemeeter may resume your original microphone."),
                             Loc.Text("Exit Relay"),MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)e.Cancel=true;
                     };
@@ -74,7 +74,7 @@ namespace Relay
                     main.Closed+=(s,e)=>{keys?.Dispose();keys=null;};
                     SystemEvents.SessionSwitch+=(s,e)=>{
                         if(e.Reason==SessionSwitchReason.SessionLock||e.Reason==SessionSwitchReason.RemoteDisconnect||e.Reason==SessionSwitchReason.ConsoleDisconnect)
-                            wpf.Dispatcher.BeginInvoke(new Action(()=>{if(app.State.Recording)app.CaptureCancel();app.ClearCaptureSession();app.Stop();if(app.State.Armed)app.Arm(false);}));
+                            wpf.Dispatcher.BeginInvoke(new Action(()=>{app.CancelCheck(true);if(app.State.Recording)app.CaptureCancel();app.ClearCaptureSession();app.Stop();if(app.State.Armed)app.Arm(false);}));
                     };
                     return wpf.Run(main);
                 }catch(Exception e){

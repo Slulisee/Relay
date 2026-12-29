@@ -1,5 +1,8 @@
 # Check B1
 
+This page describes the passive check. The separate **Mix check** button opens a [recording panel](Receiver.md). Selecting a source does not start recording. Only the record button starts a take.
+
+
 Open **Audio setup → Check B1** in Relay. The panel asks Windows for a fresh snapshot of the Voicemeeter Out B1 recording endpoint. It works while Relay is disconnected. It does not attach to Voicemeeter, arm the board or change any device settings.
 
 - **Client processes** counts distinct process IDs Windows can identify among active capture sessions.

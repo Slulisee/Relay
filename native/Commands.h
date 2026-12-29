@@ -32,12 +32,14 @@ class Controller {
     std::string health()const;
     std::unordered_map<int,CacheItem> cache;
     std::vector<std::unique_ptr<Clip>> retired;
-    std::mutex guard,workerGuard,loaderGuard;
+    std::mutex guard,workerGuard,loaderGuard,mixExport;
     std::deque<std::packaged_task<std::string()>> tasks;
     std::condition_variable waiting;
     bool ending=false,quitting=false;
     std::thread thread;
     void loop();
+    std::string onControl(std::packaged_task<std::string()> task);
+    std::string endMix(const std::string& path,uint64_t flags);
     std::string dispatch(const Args&,std::unique_ptr<Clip>&,uint64_t);
     std::string status()const;
     std::string close();

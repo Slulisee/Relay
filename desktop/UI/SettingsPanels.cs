@@ -23,7 +23,7 @@ namespace Relay
             var statusText=Note("",Mint);
             var metrics=Note("",Muted,12);
             Add(panel,Box(Col(statusText,Space(metrics,0,5)),Bg,12,10),0);
-            Add(panel,Btn("Signal check",OpenSignal,"wave",MintDim,Mint),6);
+            Add(panel,Pair(Btn("Signal check",OpenSignal,"wave",MintDim,Mint),Btn("Mix check",OpenMixReview,"phones")),6);
             var routes=Col();
             var choose=Col();
             var defaults=new[]{"Voicemeeter Potato","Windows audio"};
@@ -244,6 +244,7 @@ namespace Relay
             var capture=Btn("Start recording",app.Capture,"record",RedDim,Red);
             var cancel=Btn("Discard",app.CaptureCancel);
             Add(panel,Pair(capture,cancel));
+            Add(panel,Btn("Mix check",OpenMixReview,"phones"));
             Section(panel,"Instant replay");
             Add(panel,Note("Keep only the selected number of seconds of microphone history in memory. Choose Off to disable the replay buffer."));
             var modes=new[]{0,5,15,30};

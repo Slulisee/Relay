@@ -76,6 +76,7 @@ namespace Relay
             Add(panel,results,3);
             Add(panel,Note("Windows may miss clients or group several streams. These counts cannot prove who is listening or what they hear.",Muted,12));
             Section(panel,"Verify the receiver");
+            Add(panel,Btn("Mix check",OpenMixReview,"phones"));
             Add(panel,Note("Select Voicemeeter Out B1 in the receiving app. Check its input meter during a private test. If the level is low, inspect the B1 master, input gain and noise suppression."));
             Add(panel,Note("Peak reads the Windows level meter for one second. No stream opens, no sound is played and no audio is saved.",Muted,12));
             Func<bool,Task> check=async meter=>{

@@ -139,6 +139,31 @@ public:
     void push(const float* l,const float* r,int n,int rate, int channel) noexcept;
     std::vector<float> snapshot(int seconds,int rate) const;
 };
+// One explicit, non-wrapping stereo take. A ticket identifies both the
+// generation and requested format. An inactive take has zero low bits.
+class MixTake {
+    static constexpr int maximum=10*96000;
+    static constexpr uint64_t generation=uint64_t(1)<<32;
+    static constexpr uint64_t generationMask=~uint64_t(0xffffffff);
+    std::unique_ptr<std::atomic<uint64_t>[]> samples;
+    std::atomic<uint64_t> requested{0},published{0};
+    int dirty=0; // control thread only, maximum number of cells to scrub
+    uint64_t current=0; // callback only
+    int written=0;
+public:
+    struct View {uint64_t ticket=0;int rate=0,frames=0,target=0;};
+    // Control owner only. Allocate and touch all pages on first explicit use.
+    bool start(int seconds,int rate);
+    void scrub() noexcept;
+    // Cancellation also runs from fault paths on the audio thread. It must
+    // invalidate access immediately without touching the bulk of the buffer.
+    void cancel() noexcept;
+    uint64_t ticket() const noexcept{return requested.load(std::memory_order_acquire);}
+    View view() const noexcept;
+    bool finish(uint64_t expected) noexcept;
+    void push(uint64_t blockTicket,const float* l,const float* r,int n,int rate) noexcept;
+    std::vector<float> snapshot(View take)const;
+};
 struct Metrics {
     CallbackStats timing;
     std::atomic<float> left{0},right{0},b1{0},a1{0},correlation{0};
@@ -217,6 +242,7 @@ public:
     std::atomic<uint64_t> voiceSerial{0};
     std::atomic<uint64_t> silenceUntilReady{0};
     History history;
+    MixTake mix;
     Metrics metrics;
     explicit Mixer(int voices=16,bool optimized=true);
     ~Mixer();

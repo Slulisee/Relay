@@ -16,6 +16,12 @@ if($LASTEXITCODE){throw 'Native transport smoke failed'}
 & "$root\tests\GestureTests.ps1"
 & "$root\tests\PotatoTests.ps1"
 & "$root\tests\SignalTests.ps1"
+& python "$root\native\tests\MixTake.py" $hostId --exe "$root\native\out\Release\RelayEngine.exe"
+if($LASTEXITCODE){throw 'Mix snapshot tests failed'}
+& "$root\native\tests\MixExport.ps1"
+& "$root\tests\ReceiverTests.ps1" -Binary "$root\native\out\Release\RelayReceiver.exe"
+& "$root\tests\MixReviewTests.ps1"
+& "$root\tests\ReadyPadTests.ps1"
 & "$root\tests\ListeningTests.ps1"
 & "$root\tests\StemTests.ps1"
 & "$root\tests\RackTests.ps1"

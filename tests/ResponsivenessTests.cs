@@ -1,0 +1,293 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+
+namespace Relay
+{
+    internal static class ResponsivenessTests
+    {
+        internal static readonly string Output=AppDomain.CurrentDomain.BaseDirectory;
+        internal static readonly Stopwatch Watch=Stopwatch.StartNew();
+        internal static readonly CultureInfo Inv=CultureInfo.InvariantCulture;
+        internal static string Label,Folder;
+        static Controller app;
+        internal static void Require(bool good,string description)
+        {
+            if(!good)throw new InvalidOperationException(description);
+        }
+        internal static double Ms=>Watch.Elapsed.TotalMilliseconds;
+        internal static string Elapsed()=>Ms.ToString("0.0",Inv)+" ms";
+        internal static string Stats(List<double> values)
+        {
+            var order=values.OrderBy(x=>x).ToArray();
+            return string.Join(" / ",new[]{.5,.95,.99,1}.Select(q=>order[(int)Math.Ceiling(q*order.Length)-1].ToString("0.00",Inv)));
+        }
+        static async Task Until(Func<bool> done,string name)
+        {
+            var start=Ms;
+            while(!done()&&Ms-start<12000)await Task.Delay(1);
+            Require(done(),name);
+        }
+        static List<string> Sql(Storage db,string sql,params string[] parameters){
+            var method=typeof(Storage).GetMethod("Sql",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic);
+            return (List<string>)method.Invoke(db,new object[]{sql,parameters});
+        }
+        internal static void VerifyCache(Pad template){
+            string fixture=Directory.CreateDirectory(Path.Combine(Output,"faults-"+Guid.NewGuid().ToString("N"))).FullName;
+            var p=template.Clone();p.Id=1;p.File="";p.Name="Timbre 東京";p.Board="Warm";p.Favorite=true;
+            p.LiveSend=.45;p.MonitorSend=1.6;p.DuckUnderSpeech=false;p.Priority=2;p.Artwork=6;
+            p.LoopCrossfadeMs=83;p.OtherPads=2;p.VolumeLocked=true;p.ProtectPlayback=true;p.SceneVoice=3;
+            p.Pan=-.25;p.LastUsed=638255012340056789;p.Normalize=p.Reverse=true;p.Transcript="🔔 quick";
+            string reference=Wire.Json(p);
+            using(var db=new Storage(Path.Combine(fixture,"Legacy.db"))){
+                db.Tx(()=>db.Put(p)); // Pre-cache writer
+                Require(db.CachedRows==0&&Wire.Json(db.Load().Single())==reference,"Legacy decode");
+                db.EnablePadView();
+                Require(Wire.Json(db.Load().Single())==reference&&db.CachedRows==1,"View field roundtrip");
+                Sql(db,"UPDATE pad_view_1 SET payload=zeroblob(96)");
+                Require(Wire.Json(db.Load().Single())==reference&&db.CachedRows==0,"Checksum fallback");
+                db.EnablePadView();
+                Require(db.Load().Count==1&&db.CachedRows==1,"Cache repair");
+                if(db.Fts){
+                    Sql(db,"DELETE FROM terms WHERE rowid=1");
+                    Require(db.Load().Count==1&&db.Find("Timbre")==null,"An empty trigram index hid existing pads");
+                }
+                p.Name="Legacy writer";
+                Sql(db,"UPDATE pads SET item=? WHERE id=1",Wire.Json(p));
+                Require(db.Load().Single().Name==p.Name&&db.CachedRows==0,"Legacy invalidation");
+                db.EnablePadView();
+                Sql(db,"UPDATE pads SET item='invalid-json' WHERE id=1");
+                bool rejected=false;
+                try{db.Load();}catch(Exception){rejected=true;}
+                Require(rejected&&Sql(db,"SELECT item FROM pads")[0]=="invalid-json","Canonical corruption hidden");
+                Console.WriteLine("Passed legacy upgrade, every pad field, cache repair, direct edit and unreadable JSON");
+            }
+            using(var db=new Storage(Path.Combine(fixture,"Optional.db"))){
+                db.Load();db.EnablePadView();db.Tx(()=>db.Put(p));
+                Require(db.Load().Count==1&&db.CachedRows==1,"Fixture cache");
+                Sql(db,"CREATE TRIGGER reject_view BEFORE INSERT ON pad_view_1 BEGIN SELECT RAISE(ROLLBACK,'fixture cache failure'); END");
+                p.Name="After rejected write";db.Tx(()=>db.Put(p));
+                Require(db.Load().Single().Name==p.Name&&db.CachedRows==0,"Optional rollback leaked");
+                Sql(db,"ALTER TABLE pad_view_1 RENAME TO displaced");
+                Sql(db,"CREATE TABLE pad_view_1(bad TEXT)");
+                Require(db.Load().Single().Name==p.Name&&db.CachedRows==0,"Malformed cache read");
+                db.EnablePadView();
+                p.Name="After malformed cache";db.Tx(()=>db.Put(p));
+                Require(db.Load().Single().Name==p.Name&&db.CachedRows==0,"Malformed cache write");
+                Console.WriteLine("Passed rejected cache INSERT and malformed cache table");
+            }
+            using(var db=new Storage(Path.Combine(fixture,"Full.db"))){
+                p.Name="Volume A";db.Load();db.EnablePadView();db.Tx(()=>db.Put(p));
+                Sql(db,"CREATE TABLE test_spill(value BLOB)");
+                Sql(db,"CREATE TRIGGER fill_cache BEFORE INSERT ON pad_view_1 BEGIN INSERT INTO test_spill VALUES(zeroblob(131072)); END");
+                int pages=int.Parse(Sql(db,"PRAGMA page_count")[0]);
+                Sql(db,"PRAGMA max_page_count="+(pages+7));
+                p.Name="Volume B";db.Tx(()=>db.Put(p));
+                Require(Sql(db,"SELECT count(*) FROM pad_view_1")[0]=="0","Expected full-cache miss");
+                Require(db.Load().Single().Name==p.Name&&db.CachedRows==0,"Full-cache write");
+                Sql(db,"PRAGMA max_page_count=1000000");Sql(db,"DROP TRIGGER fill_cache");db.EnablePadView();
+                Require(db.Load().Single().Name==p.Name&&db.CachedRows==1,"Full-cache recovery");
+                Console.WriteLine("Passed SQLite page-limited cache failure, foreground save and repair");
+            }
+        }
+        [STAThread] public static int Main(string[] args)
+        {
+            if(args[0]=="faults"){VerifyCache(new Pad{Id=1,Peaks=new float[]{0,.25f,.75f}});return 0;}
+            Watch.Restart();
+            Label=args[1];
+            string pointer=Path.Combine(Output,"fixture-"+Label+".txt");
+            bool seed=args[0]=="seed";
+            string directory=seed?"fixture-"+Guid.NewGuid().ToString("N"):File.ReadAllText(pointer);
+            if(!System.Text.RegularExpressions.Regex.IsMatch(directory,"^fixture-[0-9a-f]{32}$"))throw new InvalidDataException();
+            Folder=Path.Combine(Output,directory);Environment.SetEnvironmentVariable("RELAY_DATA",Folder);
+            int result=1;
+            var wpf=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
+            var dispatcher=Dispatcher.CurrentDispatcher;
+            SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(dispatcher));
+            dispatcher.BeginInvoke((Action)(async()=>{
+                try{
+                    app=new Controller();app.Initialize(Folder,true);
+                    if(seed){
+                        app.SeedFifty(args.Contains("legacy"));File.WriteAllText(pointer,directory);
+                        Console.WriteLine("Seeded 50,000 rows with peaks in "+Elapsed());result=0;return;
+                    }
+                    Console.WriteLine("Loaded "+app.Pads.Count+" pads in "+Elapsed());
+                    Console.WriteLine("Valid cache hits "+app.ReadHits());
+                    Require(app.Pads.Count==50000,"Expected 50,000 fixture records.");
+                    var window=new MainWindow(app);
+                    window.FirstDraw();
+                    Console.WriteLine("First WPF board drawn at "+Elapsed());
+                    if(args[0]=="simulated"){
+                        app.Start();await Until(()=>app.State.Phase=="ready"&&app.State.Simulated,"Simulated engine");
+                        Console.WriteLine("Simulation ready at "+Elapsed());
+                        Require(await app.ConnectAsync(),"Synthetic attachment");
+                        await Until(()=>app.PinnedReady(),"Pinned load");
+                        Console.WriteLine("First pinned LOAD acknowledgement at "+Elapsed());
+                        Require(!app.State.Armed&&app.State.Playing==0&&!app.State.Preview,"No autoplay");
+                    }
+                    if(app.IsRebuilding()){
+                        Require(app.Search("01200").Single().Id==1201,"Lookup during cache refill");
+                        await Until(()=>!app.IsRebuilding(),"Cache upgrade");
+                        Console.WriteLine("Cache refill complete at "+Elapsed());
+                    }
+                    await window.MeasureQueries(false);
+                    if(args.Contains("saturated"))await window.MeasureQueries(true);
+                    app.VerifyChanges();
+                    VerifyCache(app.Pads[13]);
+                    Console.WriteLine("Performance checks passed");result=0;
+                }catch(Exception e){Console.Error.WriteLine(e);}
+                finally{app?.Shutdown();dispatcher.BeginInvokeShutdown(DispatcherPriority.Background);}
+            }));
+            Dispatcher.Run();return result;
+        }
+    }
+
+    public partial class Controller
+    {
+        internal bool PinnedReady(){return loaded.ContainsKey(1);}
+        internal int ReadHits()=>db.CachedRows;
+        internal bool IsRebuilding()=>db.Warming;
+        internal void SeedFifty(bool legacy)
+        {
+            if(legacy){db.Dispose();db=new Storage(Path.Combine(Root,"Relay.db"));}
+            Settings.Language="en";Settings.Theme="Paper";Settings.SelectedBoard=Board="Stage 00";
+            Boards=Enumerable.Range(0,20).Select(i=>"Stage "+i.ToString("00")).ToList();
+            var seed=Pads.ToArray();
+            string[] tags={"bright","swell","alert","tweet","greeting","static","bleep","echo","bright blue","violet","click","short","fresh","sweet","deep","rare","air","pop","one","two","three","warm","jump","room"};
+            var list=new List<Pad>();
+            db.Tx(()=>{
+                for(int i=0;i<50000;i++){
+                    var p=seed[i%seed.Length].Clone();p.Id=i+1;p.Board=Boards[i%20];
+                    p.Name=(i%2==0?"Library ":"Sample ")+tags[i%tags.Length]+" "+i.ToString("00000");
+                    p.Favorite=i%73==0;p.Mode=i%19==0?"Loop":"Restart";p.Key=i<12?"Ctrl+Alt+F"+(i+1):"";
+                    p.Group="zone "+(i%31);p.Tags="bank"+(i%63).ToString("00")+" "+tags[(i/11)%tags.Length];
+                    p.Source=@"S:\Sounds\source-"+i.ToString("00000")+".wav";
+                    p.Transcript=i%31==0?"Straße 東京 phrase "+i:"An example phrase "+(i%113);
+                    p.Uses=i%6;p.LastUsed=i%3==0?1000000+i%307:0;
+                    p.Start=(i%47)*.0001;p.End=0;
+                    list.Add(p);db.Put(p);
+                    if(i%10000==9999)Console.WriteLine("Inserted "+(i+1)+" rows");
+                }
+                Pads=list;WriteOrder();
+            });
+            Console.WriteLine("FTS "+db.Fts+", 8 shared assets, "+list[0].Peaks.Length+" peaks per pad");
+        }
+        internal void VerifyChanges(){
+            var p=Pads[128];
+            var edit=p.Clone();edit.Name="Visible Immediately";edit.Key="";edit.Tags="reply";edit.Transcript="Fresh Ωmega";
+            var start=ResponsivenessTests.Ms;
+            Save(edit);
+            ResponsivenessTests.Require(Search("visible immediately").Single().Id==p.Id&&Search("tag:reply").Single().Id==p.Id,"New terms unavailable");
+            ResponsivenessTests.Require(Search("Ωmega").Single().Id==p.Id,"Non-ASCII update");
+            Console.WriteLine("Edit and three lookups "+(ResponsivenessTests.Ms-start).ToString("0.0",ResponsivenessTests.Inv)+" ms");
+            Undo();
+            ResponsivenessTests.Require(!Search("visible immediately").Any(),"Undo left stale terms");
+            var duplicate=p.Clone();duplicate.Name="Inserted immediately";duplicate.Key="";
+            Append(new List<Pad>{duplicate},p.Board);
+            ResponsivenessTests.Require(Search("inserted immediately").Single().Id==duplicate.Id,"Insert not indexed");
+            Delete(duplicate);ResponsivenessTests.Require(!Search("inserted immediately").Any(),"Removal left stale results");
+            SetBoard("Stage 00");
+        }
+    }
+
+    public sealed partial class MainWindow
+    {
+        RenderTargetBitmap surface;
+        const int W=1130,H=800;
+        internal void FirstDraw(){
+            Width=W;Height=H;
+            surface=new RenderTargetBitmap(W,H,96,96,PixelFormats.Pbgra32);
+            Layout();UpdateStatus(true);RefreshBoard(true);DrawNow();
+            ResponsivenessTests.Require(cells.Values.Any(c=>c.Pad?.Id==1&&c.Root.ActualWidth>50),"First pin missing");
+        }
+        void DrawNow(){
+            chrome.Measure(new Size(W,H));chrome.Arrange(new Rect(0,0,W,H));chrome.UpdateLayout();
+            surface.Clear();surface.Render(chrome);
+        }
+        internal async Task MeasureQueries(bool saturated){
+            Console.WriteLine(saturated?"Saturated render loop":"Dispatcher-pumped render loop");
+            // Count and first result recorded against the original implementation
+            // before introducing the read cache, ranking view or recycled controls.
+            int[] counts={
+                1,794,2500,1974,1,10277,49407,1613,1,685,
+                1,794,2500,2632,1,4707,3973,1613,1,25000,
+                1,794,2500,1974,1,428,7777,1613,1,0,
+                1,794,2500,2632,1,428,3973,1613,1,1330,
+                1,794,2500,1974,1,429,1613,1613,1,2632,
+                1,794,2500,2632,1,429,3984,1613,1,25000,
+                1,794,2500,1974,1,429,4162,1613,1,0,
+                1,794,2500,2632,1,429,4162,1613,1,43750,
+                1,794,2500,1974,1,428,25000,1613,1,50000,
+                1,793,2500,2632,1,427,50000,1613,1,2500};
+            int[] leaders={
+                1201,4600,43582,37450,1,3067,34384,21463,23001,34384,
+                1338,6936,38983,37450,2,29128,39859,4600,23072,35917,
+                1475,4673,34384,37450,3,3067,7666,42049,23143,0,
+                1612,2410,12265,37450,4,27595,46648,18397,23214,49714,
+                1749,4746,7666,37450,5,2629,47524,1534,23285,37450,
+                1886,2483,3067,37450,6,2410,22996,38983,23356,34384,
+                2023,220,46648,37450,7,26938,3067,15331,23427,0,
+                2160,2556,42049,37450,8,1972,4600,45991,23498,1534,
+                2297,293,37450,37450,9,1753,34384,35917,23569,34384,
+                2434,2629,15331,37450,10,1534,34384,12265,23640,1};
+            var all=new List<double>();var cpu=new List<double>();var drawing=new List<double>();
+            var report=new StringBuilder("query,count,elapsed_ms,query_ms,paint_ms,first_id,tick_ms,resume_ms,gen0,set_ms,yield_ms\n");
+            await Task.Delay(200);
+            for(int i=0;i<100;i++){
+                int k=i/10;
+                string[] search={
+                    (1200+137*k).ToString("00000"),"tag:bank"+(k*5).ToString("00"),
+                    "board:\"Stage "+(k+1).ToString("00")+"\"","loop:true "+(k%2==0?"<3s":">0.2s"),
+                    "key:Ctrl+Alt+F"+(k+1),"\"example phrase "+(k*7+1)+"\"",
+                    new[]{"le","room","bright","air","東京","alert","one","click","sample","st"}[k],
+                    "group:\"zone "+(k+10)+"\"","file:"+(23000+71*k),new[]{"star:true","library","no-match-2","tag:echo <3s","mode:loop","sample","no-match-6","<4s","missing:false",""}[k]
+                };
+                string q=search[i%10];
+                var signal=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                double tick=0;
+                EventHandler completed=(sender,args)=>{tick=ResponsivenessTests.Ms;signal.TrySetResult(true);};
+                int gen0=GC.CollectionCount(0);
+                filtering.Tick+=completed;
+                var start=ResponsivenessTests.Ms;
+                find.Text=q;
+                var set=ResponsivenessTests.Ms;
+                if(filtering.IsEnabled)await signal.Task;
+                filtering.Tick-=completed;
+                var paint=ResponsivenessTests.Ms;
+                DrawNow();
+                var finish=ResponsivenessTests.Ms;
+                var reference=app.Search(q).ToList();
+                var end=ResponsivenessTests.Ms;
+                ResponsivenessTests.Require(hits.SequenceEqual(reference),"Results mismatch: "+q);
+                ResponsivenessTests.Require(hits.Count==counts[i]&&(hits.FirstOrDefault()?.Id??0)==leaders[i],"Baseline mismatch: "+q);
+                if(hits.Count>0)ResponsivenessTests.Require(cells.ContainsKey(0)&&cells[0].Pad==hits[0]&&cells[0].Name.Text==hits[0].Name&&cells[0].Root.ActualHeight>=25,"First card missing: "+q);
+                foreach(var pair in cells){
+                    var c=pair.Value;var p=hits[pair.Key];
+                    ResponsivenessTests.Require(c.Pad==p&&c.Name.Text==p.Name&&c.Edit.ToolTip as string=="Edit "+p.Name&&
+                        System.Windows.Automation.AutomationProperties.GetName(c.Body)=="Play "+p.Name+" · "+p.Mode,"Stale label or action: "+q);
+                }
+                ResponsivenessTests.Require(cells.Count<=64,"Unbounded WPF elements");
+                all.Add(finish-start);drawing.Add(finish-paint);cpu.Add(end-finish);
+                if(!saturated)await Dispatcher.Yield(DispatcherPriority.Background);
+                report.AppendFormat(ResponsivenessTests.Inv,"\"{0}\",{1},{2:0.000},{3:0.000},{4:0.000},{5},{6:0.000},{7:0.000},{8},{9:0.00},{10:0.00}\n",q.Replace("\"","\"\""),hits.Count,finish-start,end-finish,finish-paint,hits.FirstOrDefault()?.Id??0,tick-start,paint-tick,GC.CollectionCount(0)-gen0,set-start,ResponsivenessTests.Ms-end);
+            }
+            File.WriteAllText(Path.Combine(ResponsivenessTests.Output,ResponsivenessTests.Label+(saturated?"-saturated":"")+"-100.csv"),report.ToString());
+            Console.WriteLine("Median / p95 / p99 / max in ms");
+            Console.WriteLine("Text to WPF bitmap "+ResponsivenessTests.Stats(all));
+            Console.WriteLine("Repeat full query  "+ResponsivenessTests.Stats(cpu));
+            Console.WriteLine("Layout + bitmap    "+ResponsivenessTests.Stats(drawing));
+            Console.WriteLine("Managed MB "+(GC.GetTotalMemory(false)/1048576d).ToString("0.0",ResponsivenessTests.Inv));
+        }
+    }
+}

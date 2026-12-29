@@ -17,6 +17,8 @@ namespace Relay
         ScrollViewer viewport;
         List<Pad> hits=new List<Pad>();
         readonly Dictionary<int,Card> cells=new Dictionary<int,Card>();
+        readonly Dictionary<int,Card> spare=new Dictionary<int,Card>();
+        string previousQuery="",previousDesign="";
         readonly Dictionary<Key,Pad> held=new Dictionary<Key,Pad>();
         int selected=-1,columns=4;
         double cellHeight=128,cellWidth=180;
@@ -116,15 +118,21 @@ namespace Relay
             if(viewport==null)return;
             SyncRail();
             int id=selected>=0&&selected<hits.Count?hits[selected].Id:-1;
-            var results=app.Search(find.Text??"").ToList();
+            string query=find.Text??"";
+            string design=string.Join("|",compact,S.PadDesign,S.PadDensity,S.Theme,S.Accent,S.Language,SystemParameters.HighContrast);
+            bool typing=previousQuery!=query&&previousDesign==design&&previousBoard==app.Board;
+            previousQuery=query;previousDesign=design;
+            var results=app.Search(query).ToList();
             if(compact)results=results.OrderByDescending(x=>x.Favorite).Take(4).ToList();
             if(previousBoard!=app.Board||reset)
             {
                 reset=true;previousBoard=app.Board;viewport.ScrollToTop();
-                var label=Columns(-1,0);
-                Put(label,special.Contains(app.Board)?T(app.Board,25,Ink,true):Loc.Raw(app.Board,25,Ink,true));Put(label,Space(Icon("down",Muted,16),8),1);
-                boardBtn.Content=label;Ui.Name(boardBtn,"Board "+app.Board);
-                Look(star,"","star",app.Board=="Starred"?GoldDim:Tile,app.Board=="Starred"?Gold:Muted);
+                if(!typing){
+                    var label=Columns(-1,0);
+                    Put(label,special.Contains(app.Board)?T(app.Board,25,Ink,true):Loc.Raw(app.Board,25,Ink,true));Put(label,Space(Icon("down",Muted,16),8),1);
+                    boardBtn.Content=label;Ui.Name(boardBtn,"Board "+app.Board);
+                    Look(star,"","star",app.Board=="Starred"?GoldDim:Tile,app.Board=="Starred"?Gold:Muted);
+                }
             }
             soundCount.Text=results.Count.ToString("N0",Inv);
             bool same=!reset&&results.Count==hits.Count&&results.Count>0;
@@ -137,7 +145,17 @@ namespace Relay
                 SelectionStatus();
             }
             selected=reset?-1:hits.FindIndex(x=>x.Id==id);
-            if(!same){grid.Children.Clear();cells.Clear();}
+            if(typing&&!compact){
+                foreach(var k in cells.Keys.ToArray()){
+                    var c=cells[k];
+                    if(c.Pad==null||k>=64||c.Root.IsKeyboardFocusWithin||c.Root.IsMouseCaptureWithin){
+                        grid.Children.Remove(c.Root);cells.Remove(k);continue;
+                    }
+                    if(k<hits.Count)BindCard(c,hits[k],k);
+                    else{grid.Children.Remove(c.Root);cells.Remove(k);spare[k]=c;}
+                }
+            }
+            else if(!same){grid.Children.Clear();cells.Clear();spare.Clear();}
             else
             {
                 foreach(var k in cells.Keys.ToArray())
@@ -196,7 +214,10 @@ namespace Relay
                     Card c;
                     if(!cells.TryGetValue(i,out c))
                     {
-                        c=i<hits.Count?BuildCard(hits[i],i):EmptyCard(compact?0:i-hits.Count);
+                        if(i<hits.Count&&spare.TryGetValue(i,out c)){
+                            spare.Remove(i);BindCard(c,hits[i],i);
+                        }
+                        else c=i<hits.Count?BuildCard(hits[i],i):EmptyCard(compact?0:i-hits.Count);
                         cells.Add(i,c);grid.Children.Add(c.Root);
                     }
                     double gap=compact?4:6;
@@ -220,10 +241,11 @@ namespace Relay
         {
             public Pad Pad;
             public FrameworkElement Root;
-            public Button Body,Cue;
+            public Button Body,Cue,Edit;
             public Border Outline,Position;
             public Grid Surface;
-            public TextBlock Duration,Name;
+            public TextBlock Duration,Name,Key;
+            public StackPanel Tags;
             public string Signature,Paper,TypeColor;
             public int State=-1;
             public double Percent=-1;
@@ -246,56 +268,69 @@ namespace Relay
             b.Height=Double.NaN;b.BorderBrush=B(Line);
             return new Card{Root=b,Body=b,Signature="empty"};
         }
-        Card BuildCard(Pad p,int index)
+        // Search results change much more often than the visual design. Keep the
+        // controls and handlers for each viewport position, rebinding every pad
+        // label, color, action and accessibility name as one operation.
+        void BindCard(Card c,Pad p,int index)
         {
-            var c=new Card{Pad=p,Signature=Describe(p)};
-            var outer=new Grid();
+            c.Pad=p;c.Signature=Describe(p);c.State=-1;c.Percent=-1;
             string tint=p.Missing?Red:p.Color;
             bool print=!compact&&S.PadDesign=="Print"&&!SystemParameters.HighContrast;
             string paper=print?Blend(tint,"#FFFFFF",.06):Sheet;
             var rgb=B(paper).Color;
             string black=print?((.299*rgb.R+.587*rgb.G+.114*rgb.B)>145?"#FF191A17":"#FFFEFFFA"):Ink;
             string subtle=print?black:Muted;
-            c.Paper=paper;c.TypeColor=subtle;
-            c.Outline=Box(outer,paper,0,9,print?paper:Line);c.Root=c.Outline;
-            string description=p.Name+"  ·  "+p.Mode+"  ·  "+p.Board+(p.Missing?"  ·  Missing source":"");
-            var b=Btn("",null,null,Clear,Ink,description,8);c.Body=b;
-            Ui.Name(b,"Play "+p.Name+" · "+p.Mode);b.Height=Double.NaN;b.HorizontalContentAlignment=HorizontalAlignment.Stretch;
+            c.Paper=paper;c.TypeColor=subtle;c.Outline.Background=B(paper);
+            Loc.Tip(c.Body,p.Name+"  ·  "+p.Mode+"  ·  "+p.Board+(p.Missing?"  ·  Missing source":""));
+            Ui.Name(c.Body,"Play "+p.Name+" · "+p.Mode);
+            c.Key.Text=p.Missing?"Missing":!String.IsNullOrEmpty(p.Key)?p.Key:(index+1).ToString("00",Inv);
+            c.Name.Foreground=c.Key.Foreground=B(black);
+            c.Duration.Foreground=B(subtle);
+            var tags=c.Tags.Children;
+            if(tags.Count>1)tags.RemoveRange(1,tags.Count-1);
+            if(p.Favorite)tags.Add(Space(Icon("star",subtle,14),7));
+            if(p.SceneVoice>=0)tags.Add(Space(Icon("wave",subtle,14),6));
+            if(p.Mode=="Loop"||p.Mode=="Hold loop")tags.Add(Space(Icon("loop",subtle,14),6));
+            double actual=((p.End>p.Start?p.End:p.Duration)-p.Start)/Math.Max(.1,p.Speed);
+            c.Duration.Text=Time(actual);
+            c.Surface.Children.Clear();
+            if(print)c.Surface.Children.Add(new Print(p.Artwork<0?p.Id-1:p.Artwork,black){HorizontalAlignment=HorizontalAlignment.Left});
+            else if(S.PadDesign!="Plain")c.Surface.Children.Add(new Waveform(p));
+            else c.Surface.Children.Add(new Border{Background=B(p.Color),Height=5,VerticalAlignment=VerticalAlignment.Center});
+            Loc.Tip(c.Edit,"Edit "+p.Name);Look(c.Edit,"","more",Clear,subtle);
+        }
+        Card BuildCard(Pad p,int index)
+        {
+            var c=new Card();
+            var outer=new Grid();
+            c.Outline=Box(outer,Sheet,0,9,Line);c.Root=c.Outline;
+            var b=Btn("",null,null,Clear,Ink,null,8);c.Body=b;
+            b.Height=Double.NaN;b.HorizontalContentAlignment=HorizontalAlignment.Stretch;
             b.VerticalContentAlignment=VerticalAlignment.Stretch;b.Padding=new Thickness(compact?9:14,0,compact?9:14,0);
             var rows=new Grid();
             rows.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
             rows.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
             rows.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
-            var tags=Row();tags.Height=compact?20:25;
-            string stamp=p.Missing?"Missing":!String.IsNullOrEmpty(p.Key)?p.Key:(index+1).ToString("00",Inv);
-            var key=T(stamp,12,black,true);key.FontFamily=new FontFamily("Consolas");key.MaxWidth=compact?68:95;
-            tags.Children.Add(key);
-            if(p.Favorite)tags.Children.Add(Space(Icon("star",subtle,14),7));
-            if(p.SceneVoice>=0)tags.Children.Add(Space(Icon("wave",subtle,14),6));
-            if(p.Mode=="Loop"||p.Mode=="Hold loop")tags.Children.Add(Space(Icon("loop",subtle,14),6));
-            double actual=((p.End>p.Start?p.End:p.Duration)-p.Start)/Math.Max(.1,p.Speed);
-            c.Duration=Space(T(Time(actual),12,subtle,true),7);c.Duration.FontFamily=new FontFamily("Consolas");
-            c.Name=Loc.Raw(p.Name,compact?15:S.PadDensity==0?16:19,black,true);
-            var bottom=Split(c.Name,c.Duration);
-            Put(rows,tags);
-            double visualHeight=compact?14:S.PadDensity==0?36:S.PadDensity==2?92:Math.Min(103,cellHeight-93);
-            var surface=c.Surface=new Grid{Height=visualHeight};
-            if(print)surface.Children.Add(new Print(p.Artwork<0?p.Id-1:p.Artwork,black){Width=visualHeight*1.65,HorizontalAlignment=HorizontalAlignment.Left});
-            else if(S.PadDesign!="Plain")surface.Children.Add(new Waveform(p){Height=compact?14:visualHeight*.75});
-            else surface.Children.Add(new Border{Background=B(p.Color),Height=5,VerticalAlignment=VerticalAlignment.Center});
-            Put(rows,Space(surface,0,compact?2:5,0,compact?2:8),0,1);
-            Put(rows,bottom,0,2);
+            c.Key=T("",12,Ink,true);c.Key.FontFamily=new FontFamily("Consolas");c.Key.MaxWidth=compact?68:95;
+            c.Tags=Row(c.Key);c.Tags.Height=compact?20:25;
+            c.Duration=Space(T("",12,Muted,true),7);c.Duration.FontFamily=c.Key.FontFamily;
+            c.Name=Loc.Raw("",compact?15:S.PadDensity==0?16:19,Ink,true);
+            Put(rows,c.Tags);
+            c.Surface=new Grid();
+            Put(rows,Space(c.Surface,0,compact?2:5,0,compact?2:8),0,1);
+            Put(rows,Split(c.Name,c.Duration),0,2);
             b.Content=rows;
             outer.Children.Add(b);
-            var cue=Btn("",()=>{selected=index;Preview(c.Pad);},"phones",Clear,subtle,"Private preview · "+p.Name+" · "+Monitor,5);
+            var cue=Btn("",()=>{selected=index;Preview(c.Pad);},null,Clear,Muted,null,5);
             c.Cue=cue;cue.HorizontalAlignment=HorizontalAlignment.Right;cue.VerticalAlignment=VerticalAlignment.Top;
             outer.Children.Add(Space(cue,0,compact?0:3,compact?0:4));
-            var edit=Btn("",()=>OpenPad(c.Pad),"more",Clear,subtle,"Edit "+p.Name,5);
+            var edit=c.Edit=Btn("",()=>OpenPad(c.Pad),null,Clear,Muted,null,5);
             edit.HorizontalAlignment=HorizontalAlignment.Right;edit.VerticalAlignment=VerticalAlignment.Top;
             outer.Children.Add(Space(edit,0,3,44));
             Ui.Show(edit,!compact);
             c.Position=new Border{Height=3,VerticalAlignment=VerticalAlignment.Bottom,HorizontalAlignment=HorizontalAlignment.Left,Background=B(Mint),CornerRadius=new CornerRadius(1.5),IsHitTestVisible=false,Width=0};
             outer.Children.Add(c.Position);
+            BindCard(c,p,index);
             b.GotKeyboardFocus+=(s,e)=>{selected=index;};
             b.PreviewMouseRightButtonUp+=(s,e)=>{selected=index;PadMenu(c,b,true);e.Handled=true;};
             bool moved=false,down=false,holding=false;

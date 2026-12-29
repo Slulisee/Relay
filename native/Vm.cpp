@@ -216,6 +216,11 @@ void Vm::synth(){
     Block b{48000,512,64,64};
     std::vector<float> in(64*512,0),out(in.size());
     for(int p=0;p<64;++p){b.read[p]=in.data()+p*512;b.write[p]=out.data()+p*512;}
+    // Only the simulated host owns its clock. A coarse sleep can quantize
+    // 10.67 ms blocks to the Windows scheduler tick. Use a private, one-shot
+    // timer without changing system timer resolution or looping on the CPU.
+    constexpr DWORD highResolution=0x00000002;
+    HANDLE tick=CreateWaitableTimerExW(nullptr,nullptr,highResolution,TIMER_MODIFY_STATE|SYNCHRONIZE);
     uint64_t frame=0;
     auto t=std::chrono::steady_clock::now();
     uint64_t step=0;
@@ -227,9 +232,14 @@ void Vm::synth(){
         }
         callback(this,11,&b,1);
         t+=std::chrono::nanoseconds((++step%3)?10666667:10666666);
-        if(t<std::chrono::steady_clock::now())t=std::chrono::steady_clock::now();
-        std::this_thread::sleep_until(t);
+        auto now=std::chrono::steady_clock::now();
+        if(t<=now){t=now;continue;}
+        LARGE_INTEGER due{};
+        due.QuadPart=-(std::chrono::duration_cast<std::chrono::nanoseconds>(t-now).count()+99)/100;
+        if(!tick||!SetWaitableTimer(tick,&due,0,nullptr,nullptr,FALSE)||
+           WaitForSingleObject(tick,100)!=WAIT_OBJECT_0)std::this_thread::sleep_until(t);
     }
+    if(tick)CloseHandle(tick);
 }
 std::string Vm::attach(){
     if(isOpen())return "ERR\tOutput callback already attached";

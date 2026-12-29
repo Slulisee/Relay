@@ -4,12 +4,17 @@
 #include <charconv>
 #include <chrono>
 #include <filesystem>
+#include <functional>
 #include <sstream>
 #include <iomanip>
 #include <numbers>
 #include <stdexcept>
 using namespace std::chrono_literals;
 namespace relay {
+#ifdef RELAY_MIX_EXPORT_TEST
+// Deterministic interruption point for the standalone synthetic export test.
+void mixExportFlushed();
+#endif
 namespace {
 using std::string;
 constexpr size_t MaxCache=128ULL*1024*1024;
@@ -122,22 +127,41 @@ std::unique_ptr<Clip> loadPcm(const string& path,int rate,int start){
     require(src->read(clip->headStart,frames,clip->pcm.data()),"Invalid prepared audio or truncated data");
     return clip;
 }
-void saveWav(const string& path,int rate,const std::vector<float>& values){
+template<class T> struct WipeOnExit {
+    std::vector<T>& buffer;
+    ~WipeOnExit(){if(!buffer.empty())SecureZeroMemory(buffer.data(),buffer.size()*sizeof(T));}
+};
+void saveWav(const string& path,int rate,const std::vector<float>& values,
+             const std::function<bool()>& commit={}){
     auto dest=checkedPath(path,L".wav");
     require(!values.empty(),"No audio recorded yet");
     uint32_t size=uint32_t(values.size()*2);
     std::array<uint32_t,11> header{0x46464952,36+size,0x45564157,0x20746d66,16,
         0x00020001,uint32_t(rate),uint32_t(rate*4),0x00100004,0x61746164,size};
     std::vector<short> pcm(values.size());
+    WipeOnExit<short> clear{pcm};
     for(size_t i=0;i<values.size();i++)pcm[i]=short(std::lround(32767.f*std::clamp(values[i],-1.f,1.f)));
     File out{CreateFileW(dest.c_str(),GENERIC_WRITE|DELETE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr)};
     require(out.value!=INVALID_HANDLE_VALUE,"Choose a new writable WAV path");
+    // Keep an uncommitted mix file exclusive and delete-pending. If the
+    // control owner rejects the final check, unwinding closes and removes it.
+    FILE_DISPOSITION_INFO remove{TRUE};
+    if(commit)require(SetFileInformationByHandle(out.value,FileDispositionInfo,&remove,sizeof remove)!=0,
+                      "Destination cannot stage a private mix");
     DWORD written=0;
     if(!WriteFile(out.value,header.data(),44,&written,nullptr)||written!=44||
        !WriteFile(out.value,pcm.data(),size,&written,nullptr)||written!=size||!FlushFileBuffers(out.value)){
-        FILE_DISPOSITION_INFO remove{TRUE};
         SetFileInformationByHandle(out.value,FileDispositionInfo,&remove,sizeof remove);
         throw std::runtime_error("Cannot finish WAV file");
+    }
+    if(commit){
+#ifdef RELAY_MIX_EXPORT_TEST
+        mixExportFlushed();
+#endif
+        require(commit(),"Mix canceled or route changed while saving");
+        remove.DeleteFile=FALSE;
+        require(SetFileInformationByHandle(out.value,FileDispositionInfo,&remove,sizeof remove)!=0,
+                "Cannot commit mix WAV file");
     }
 }
 }
@@ -176,9 +200,39 @@ void Controller::loop(){
             nextPoll=now+20ms;
         }
         if(task.valid())task();
+        mixer.mix.scrub();
     }
     close();
     if(SUCCEEDED(hr))CoUninitialize();
+}
+std::string Controller::onControl(std::packaged_task<std::string()> task){
+    auto result=task.get_future();
+    {std::lock_guard lock(guard);require(!ending,"Engine closing");tasks.push_back(std::move(task));}
+    waiting.notify_one();
+    return result.get();
+}
+std::string Controller::endMix(const std::string& path,uint64_t flags){
+    std::unique_lock lock(mixExport,std::try_to_lock);
+    require(lock.owns_lock(),"A mix export is already in progress");
+    const auto take=mixer.mix.view();
+    require(take.ticket&&has(flags,Online|Route|Live)&&!(flags&Mute),"Start an armed mix first");
+    require(take.frames>=take.rate,"Wait for at least one second of mix audio");
+    auto samples=mixer.mix.snapshot(take);
+    WipeOnExit<float> clear{samples};
+    require(!samples.empty()&&mixer.status.load()==flags,"Mix was canceled or the route changed");
+    // WAV conversion, writing and flushing run on the requesting pipe thread.
+    // The control owner keeps processing mute, reset and route interruptions.
+    saveWav(path,take.rate,samples,[&]{
+        return onControl(std::packaged_task<std::string()>([&]() -> std::string {
+            if(!attached||phase!="attached"||locked||quitting)return "invalid";
+            poll(true);
+            if(!attached||phase!="attached"||locked||mixer.fault||
+               mixer.status.load()!=flags||mixer.metrics.rate.load()!=take.rate||
+               !mixer.mix.finish(take.ticket))return "invalid";
+            return !mixer.fault&&mixer.status.load()==flags?"OK":"invalid";
+        }))=="OK";
+    });
+    return "OK\t"+std::to_string(take.rate)+"\t"+std::to_string(take.frames);
 }
 std::string Controller::execute(std::string line){
     try{
@@ -228,6 +282,7 @@ std::string Controller::execute(std::string line){
                 require(ok,voice==24?"Train or restore a valid local voice profile first":"Neural worker unavailable");
             }
         }
+        if(op=="MIX"&&args.size()==3&&args[1]=="END")return endMix(args[2],snapshot);
         if((op=="SAVE"&&args.size()==3)||(op=="CAPTURE"&&args.size()==3&&args[1]=="END")){
             auto mode=mixer.history.mode();
             const auto recording=op=="CAPTURE";
@@ -244,10 +299,7 @@ std::string Controller::execute(std::string line){
             require(!serial||serial==mixer.voiceSerial.load(),"Voice request superseded");
             return dispatch(args,incoming,serial);
         });
-        auto result=task.get_future();
-        {std::lock_guard lock(guard);require(!ending,"Engine closing");tasks.push_back(std::move(task));}
-        waiting.notify_one();
-        return result.get();
+        return onControl(std::move(task));
     }catch(const std::exception& e){return "ERR\t"+field(e.what());}
 }
 std::string Controller::status()const{
@@ -429,6 +481,33 @@ std::string Controller::dispatch(const Args& a,std::unique_ptr<Clip>& incoming,u
     if(op=="WASAPI"){require(!simulated,"WASAPI unavailable in fake mode");return windowsAudio.command(a);}
 #endif
     if(op=="STOP"){arity(1);mixer.stopSounds();return "OK";}
+    if(op=="MIX"){
+        require(a.size()>=2,"Expected MIX START, STATUS, END, CANCEL or RESET");
+        if(a[1]=="CANCEL"||a[1]=="RESET"){
+            arity(2);mixer.mix.cancel();return "OK";
+        }
+        if(a[1]=="STATUS"){
+            arity(2);
+            auto take=mixer.mix.view();
+            if(!take.ticket)return "OK\tidle\t0\t0\t0";
+            return string("OK\t")+(take.frames==take.target?"ready":"capturing")+
+                "\t"+std::to_string(take.frames)+"\t"+std::to_string(take.target)+"\t"+std::to_string(take.rate);
+        }
+        require(a[1]=="START","Expected MIX START, STATUS, END, CANCEL or RESET");
+        arity(3);
+        const int seconds=num(a[2],1,10);
+        require(attached&&phase=="attached"&&!locked,"Connect a valid route first");
+        poll(true);
+        const auto flags=mixer.status.load();
+        int rate=mixer.metrics.rate.load();
+        require(attached&&phase=="attached"&&!mixer.fault&&supported(rate)&&
+                has(flags,Online|Route|Live)&&!(flags&Mute),"Arm a verified route before recording the mix");
+        require(mixer.mix.start(seconds,rate),"Finish or reset the current mix first");
+        if(flags!=mixer.status.load()||mixer.fault.load()){
+            mixer.mix.cancel();return "ERR\tAudio route changed before mix capture";
+        }
+        return "OK";
+    }
     if(op=="MUTE"){
         arity(2);auto on=flag(a[1]);
         require(attached,"No active route");

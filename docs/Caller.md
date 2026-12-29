@@ -2,6 +2,8 @@
 
 Check a sound or a recorded phrase before sending it to a call. Relay renders the edited region offline. The panel never opens a microphone, enables live output or changes the live voice. Choose **Original** or **Caller** to hear a comparison on the connected headphone monitor. Both controls use the private preview slot. In Voicemeeter mode the destination is A1. Check that your own mixer routing keeps A1 private.
 
+To compare the actual live mix and a Windows B1 return, open **Audio setup** → [Mix check](Receiver.md). This separate tool can record 1–10 seconds on request. The pad editor below always works from an existing sound.
+
 ## Compare a recording
 
 1. Right-click a sound and select **Listen as caller**. From **Edit sound**, the same action carries your current trim and edits into the comparison.

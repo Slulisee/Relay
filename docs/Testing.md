@@ -1,6 +1,6 @@
 # Build, tests and remaining work
 
-Relay 0.4.0 is a **Windows x64 preview**. Use these results as examples from specific runs. It has separate simulated-host and hardware tests. No test in the default build opens a real audio callback or arms a real microphone.
+Relay 0.5.0 is a **Windows x64 preview**. Use these results as examples from specific runs. It has separate simulated-host and hardware tests. No test in the default build opens a real audio callback or arms a real microphone.
 
 ## Build from a checkout
 
@@ -24,6 +24,18 @@ The last command opens a separate simulation library and synthetic host. Exit th
 The extensions suite runs 50 [OBS checks](../tests/ObsTests.cs) against a fake WebSocket server on loopback. It requires Node.js 22+ and free loopback port 47632. The VST3 build and packaging retrieve pinned interface headers on first use and check a fixed SHA-256 digest. The Stream Deck packaging command installs a pinned Elgato CLI under build. For the optional Windows ML comparison see [voice test requirements](Voices.md). FFmpeg with libopus and a Windows desktop speech recognizer enable the optional codec and dictation checks.
 
 Packaging creates `dist\RelaySetup.exe`, a portable ZIP and SHA256SUMS.txt. The Stream Deck plugin is separate and included in the hashes if built first. Build the installer from a clean checkout. The installer refuses a staging payload whose file list disagrees with its allowlist.
+
+## 0.5.0 recording, clock and large boards
+
+The [mix tests](../native/tests/MixTakeTests.inl) compare a take against the processed stereo output with live sounds and an independent private preview. The [export interruption test](../native/tests/MixExportTests.cpp) interrupts after the file flush. The [receiver suite](../tests/ReceiverTests.py) exercises WASAPI guard logic with generated input. The [panel test](../tests/MixReviewTests.cs) verifies paired captures and requires disarming for private review. These tests run without any active hardware. See [Mix check](Receiver.md) for a manual receiver trial.
+
+The [gesture benchmark](../tests/ReadyPadTests.cs) sends 100 presses through the desktop gesture dispatcher to a ready cached pad. It timestamps the first observed output peak and checks the actual sample position in a ten-second simulated recording. The observation includes polling delay and excludes physical key input, driver and receiver latency. The original software clock measured 16.45 ms at p95. A [private high-resolution timer](https://learn.microsoft.com/en-us/windows/win32/api/synchapi/nf-synchapi-createwaitabletimerexw) measured 10.31 ms at p95 on the same host, compared with a 13.67 ms target. Both runs produced exactly 100 distinct pulses. The change only affects simulation. Actual device callbacks remain on the device clock.
+
+A 2,700,000-block optimized run in development measured p50 34.4 µs, p99 98 µs, p99.9 228 µs and a maximum of 12.06 ms. One block exceeded its period. The zero-miss target remains open. In a separate five-minute real-time simulation the active app and host averaged 0.143% of total CPU over 16 logical processors and peaked at 116.7 MiB private memory. One of 28,392 callbacks was late. The idle sample averaged 0.082% and peaked at 98.9 MiB. See [large-library measurements](Performance.md) for the separate startup and interaction tests.
+
+A disarmed ten-second Potato pass reported 940 callbacks at 48 kHz / 512 frames, mean 13 µs and peak 129 µs, with no processing misses. Windows local monitoring and a separate A1-only preview completed with B1 disarmed. In an isolated Windows render test a quiet 997 Hz cue in the mix snapshot and the independent application capture agreed within 0.011 dB. Muting reduced the captured peak at the test frequency from approximately −65 to −132 dBFS. These checks do not establish B1 delivery to a caller. The receiver guard tests use simulated sessions.
+
+A regression test holds the preview loader while discarding a playing check. It requires the old take to stop even while a replacement is waiting, then verifies that a failed replacement cannot block the next check.
 
 ## 0.4.0 routing and processing
 

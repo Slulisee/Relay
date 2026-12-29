@@ -217,6 +217,7 @@ void tests(){
     std::cout<<"PASS reconstructed peak, fault teardown, anti-phase warning, pending lock and Clean\n";
 }
 #include "PerformanceTests.inl"
+#include "MixTakeTests.inl"
 void benchmark(int seconds,int n,bool endurance=false,bool optimized=true,bool diagnose=false){
     Clip clip;clip.rate=48000;clip.pcm.resize(2*48000);
     for(size_t i=0;i<clip.pcm.size();i++)clip.pcm[i]=.01f*std::sin(i*.1f);
@@ -304,7 +305,7 @@ void benchmark(int seconds,int n,bool endurance=false,bool optimized=true,bool d
 #include "TransportTests.inl"
 int main(int argc,char** argv){
     try{
-        tests();padMixTests();transportTests();priorityTests();streamSpanTests();referenceTests();
+        tests();padMixTests();transportTests();priorityTests();streamSpanTests();referenceTests();mixTakeTests();
         if(argc>1&&std::string(argv[1])=="--eight-hour-equivalent")benchmark(0,16,true);
         else if(argc>1&&std::string(argv[1])=="--diagnose-timing")benchmark(0,16,true,true,true);
         else if(argc>1&&std::string(argv[1])=="--compare-paths"){

@@ -32,6 +32,7 @@ if(!$UseCMake) {
   if(Test-Path "$PSScriptRoot\codec\AppCapture.cpp") { $commands+="$cl ..\..\codec\AppCapture.cpp /Fe:RelayCapture.exe" }
   if(Test-Path "$PSScriptRoot\stems\main.cpp") { $commands+="$cl ..\..\stems\main.cpp /Fe:RelayStems.exe /link windowsapp.lib" }
   if(Test-Path "$PSScriptRoot\codec\RouteCheck.cpp") { $commands+="$cl ..\..\codec\RouteCheck.cpp /Fe:RelayRouteCheck.exe" }
+  if(Test-Path "$PSScriptRoot\receiver\Receiver.cpp") { $commands+="$cl ..\..\receiver\Receiver.cpp /Fe:RelayReceiver.exe" }
 }
 & $env:ComSpec /d /s /c ($commands -join ' && ')
 if ($LASTEXITCODE) {throw "Relay native build failed $LASTEXITCODE"}

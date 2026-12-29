@@ -36,6 +36,7 @@ namespace Relay
             simulated=State.Simulated=fake;
             Root=Path.GetFullPath(path);Directory.CreateDirectory(Root);
             media=new Media(Root);
+            ClearInterruptedChecks();
             db=new Storage(Path.Combine(Root,"Relay.db"));
             // Program always calls Shutdown, even when opening failed. Never save defaults
             // over a library whose settings could not be decoded or backed up.
@@ -61,10 +62,26 @@ namespace Relay
             NormalizeCollections();
             Board=Settings.RememberBoard&&(Boards.Contains(Settings.SelectedBoard)||Virtual(Settings.SelectedBoard))?Settings.SelectedBoard:Boards[0];
             Pads=db.Load();
+            var resolved=new Dictionary<string,string>(StringComparer.Ordinal);
+            var absent=new HashSet<string>(StringComparer.Ordinal);
+            HashSet<string> files=null;
+            if(Pads.Count>=500){
+                // One directory listing for large libraries. Do not open each
+                // media file or load audio into memory to verify presence.
+                try{files=new HashSet<string>(Directory.EnumerateFiles(media.Files,"*.f32"),StringComparer.OrdinalIgnoreCase);}
+                catch(Exception e)when(e is IOException||e is UnauthorizedAccessException){}
+            }
             foreach(var p in Pads){
-                p.File=media.Content(p.Hash);p.Missing=!File.Exists(p.File);
+                string path;
+                if(!resolved.TryGetValue(p.Hash,out path)){
+                    path=media.Content(p.Hash);
+                    resolved.Add(p.Hash,path);
+                    if(files!=null?!files.Contains(path):!File.Exists(path))absent.Add(p.Hash);
+                }
+                p.File=path;p.Missing=absent.Contains(p.Hash);
                 nextId=Math.Max(nextId,p.Id+1);
             }
+            db.EnablePadView();
             if(db.Read("seed")==null){
                 // First run installs only original procedural effects.
                 db.Tx(()=>{
@@ -77,7 +94,8 @@ namespace Relay
                     WriteOrder();db.Set("seed","1");
                 });
             }
-            if(db.Read("release")!="0.4.0")db.Set("release","0.4.0");
+            if(db.Read("release")!="0.5.0")db.Set("release","0.5.0");
+            PrimeSearch();
         }
         internal void Start(){
             if(started)return;
@@ -122,7 +140,7 @@ namespace Relay
         static double D(string v){double x;double.TryParse(v,NumberStyles.Float,CultureInfo.InvariantCulture,out x);return x;}
         void ApplyState(string[] r){
             if(r.Length<16)throw new IOException("Incompatible Relay engine. Install matching files.");
-            bool previous=State.Armed,was=State.Attached;
+            bool previous=State.Armed,was=State.Attached,wasMuted=State.Muted;
             State.Phase=r[1];State.Note=r[2];State.Rate=I(r[3]);State.Frames=I(r[4]);
             State.Armed=r[5]=="1";State.Muted=r[6]=="1";
             State.Left=D(r[7]);State.Right=D(r[8]);State.B1=D(r[9]);State.A1=D(r[10]);
@@ -132,6 +150,7 @@ namespace Relay
             if(r.Length>24&&r[24]=="1"&&State.Armed)State.Note="Voice lock · waiting for the voice. Speech is muted.";
             if(State.Muted&&State.Loopback)CancelLoopback();
             bool interrupted=ReadInterruptions(r);
+            if(interrupted||(was&&!State.Attached)||State.Muted&&!wasMuted)CancelCheck(true);
             if(interrupted||(previous&&!State.Armed)||(was&&!State.Attached))ClearCaptureSession();
             if(r.Length>16)SyncTokens(r[16]);
             ReadTransport(r);
@@ -151,6 +170,7 @@ namespace Relay
         }
         void Fail(Exception e){
             if(closing)return;
+            if(State.Attached)CancelCheck(true);
             if(State.Attached||State.Armed||State.Recording||Settings.Replay!=0)ClearCaptureSession();
             attached=false;State.Attached=State.Armed=State.Muted=State.Recording=false;
             State.Phase="offline";State.Note=e.Message;State.Left=State.Right=State.B1=State.A1=0;
@@ -179,7 +199,7 @@ namespace Relay
         public async void Connect(){await ConnectAsync();}
         internal async Task<bool> ConnectAsync(){
             if(connecting||engine==null)return false;
-            connecting=true;ClearCaptureSession();Settings.Listen=false;
+            connecting=true;CancelCheck(true);ClearCaptureSession();Settings.Listen=false;
             try {
                 if(audio!=null&&audio.HasExited){
                     var exe=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"RelayEngine.exe");
@@ -204,7 +224,7 @@ namespace Relay
         }
         public async void Disconnect(){
             if(connecting)return;
-            connecting=true;ClearCaptureSession();
+            connecting=true;CancelCheck(true);ClearCaptureSession();
             try{await Send("DETACH");attached=false;Poll();}finally{connecting=false;}
         }
         public async void Arm(bool yes){await ArmAsync(yes);}
@@ -212,6 +232,8 @@ namespace Relay
             if(yes&&!State.Attached){Message("Connect your audio first.");return false;}
             if(yes&&State.Muted){Message("Unmute before enabling live pads.");return false;}
             if(yes&&RouteKey()!=connectedRoute){Message("Audio devices changed. Reconnect before arming.");return false;}
+            if(yes&&CheckingMix){Message("Finish the current recording or preview first.");return false;}
+            if(yes)EndReviewPreview();
             if(!yes)ClearCaptureSession();
             bool result=await Send("ARM",yes?1:0);
             if(result){if(yes)await SendOptions();Poll();}
@@ -227,6 +249,7 @@ namespace Relay
             return changed;
         }
         internal void ClearCaptureSession(){
+            CancelCheck();EndReviewPreview();
             Purge();Settings.Voice=Settings.Replay=0;replayMode=-1;
             if(!State.Loopback)State.Recording=false;
         }
@@ -236,7 +259,7 @@ namespace Relay
             // worker cold start, decoder, or status query must not stall mute.
             Task<string[]> pending=null;
             try{pending=emergency.Send("MUTE",yes?1:0);}catch(IOException){}
-            ClearCaptureSession();
+            CancelCheck(true);ClearCaptureSession();
             try{
                 if(pending==null)throw new IOException();
                 await pending;Poll();
@@ -247,6 +270,7 @@ namespace Relay
             }
         }
         public async void Stop(){
+            CancelCheck();EndReviewPreview();
             ResetGestures();
             CancelSetlist(bulkStop:true);
             CancelScene(bulkStop:true);
@@ -322,6 +346,7 @@ namespace Relay
         public void DeletePreset(string name){Settings.Presets.Remove(name);SaveSettings();Refresh();}
         public void Shutdown(){
             if(closing)return;
+            CancelCheck(true);
             closing=true;clock?.Stop();saveTimer?.Stop();CloseWatchers();
             CancelSetlist(bulkStop:true);
             CancelScene(bulkStop:true);

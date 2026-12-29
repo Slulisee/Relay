@@ -26,7 +26,7 @@ namespace Relay
             });
         }
         public async void Capture(){
-            if(capturePending)return;
+            if(capturePending||CheckingMix)return;
             if(State.Loopback){StopLoopback(true);return;}
             int current=session;
             capturePending=true;
@@ -57,7 +57,7 @@ namespace Relay
             catch(Exception e){if(File.Exists(path))File.Delete(path);Message(e.Message);}
         }
         public async void StartLoopback(int pid){
-            if(loop!=null||State.Recording||capturePending)return;
+            if(CheckingMix||loop!=null||State.Recording||capturePending)return;
             capturePending=true;string tmp=media.Temp(".wav");
             try{
                 using(var p=Process.GetProcessById(pid)){

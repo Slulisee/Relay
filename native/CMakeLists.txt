@@ -47,3 +47,8 @@ if(WIN32 AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/stems/main.cpp")
   add_executable(RelayStems stems/main.cpp)
   target_link_libraries(RelayStems PRIVATE windowsapp)
 endif()
+
+if(WIN32 AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/receiver/Receiver.cpp")
+  add_executable(RelayReceiver receiver/Receiver.cpp)
+  target_link_libraries(RelayReceiver PRIVATE ole32 uuid mmdevapi)
+endif()
