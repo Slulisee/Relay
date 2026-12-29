@@ -37,12 +37,17 @@ namespace Relay
             Root=Path.GetFullPath(path);Directory.CreateDirectory(Root);
             media=new Media(Root);
             db=new Storage(Path.Combine(Root,"Relay.db"));
+            // Program always calls Shutdown, even when opening failed. Never save defaults
+            // over a library whose settings could not be decoded or backed up.
+            try{OpenLibraryData(fake);}catch{db.Dispose();db=null;throw;}
+        }
+        void OpenLibraryData(bool fake){
             string opts=db.Read("settings");
             if(opts!=null&&String.IsNullOrEmpty(db.Read("release"))){
                 var folder=Directory.CreateDirectory(Path.Combine(Root,"Backups"));
                 db.Backup(Path.Combine(folder.FullName,"Before-0.2-"+DateTime.Now.ToString("yyyyMMdd-HHmmssfff")+".db"));
             }
-            if(opts!=null)Settings=Wire.Read<Settings>(opts);
+            if(opts!=null)Settings=Wire.Read<Settings>(opts)??throw new InvalidDataException("Invalid Relay settings. Restore a known-good library backup.");
             else Settings.Standalone=!fake&&!File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),"VB","Voicemeeter","VoicemeeterRemote64.dll"));
             if(fake)Settings.Standalone=false;
             Settings.Voice=0;Settings.Listen=false;Settings.Replay=0;
@@ -71,7 +76,7 @@ namespace Relay
                     WriteOrder();db.Set("seed","1");
                 });
             }
-            db.Set("release","0.2.0");
+            if(db.Read("release")!="0.2.1")db.Set("release","0.2.1");
         }
         internal void Start(){
             if(started)return;

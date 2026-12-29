@@ -84,6 +84,13 @@ namespace Relay
                 clock.Restart();cal.IsEnabled=false;calText.Text="Stay quiet for 2 seconds…";
             };
             Add(panel,calText);Add(panel,Pair(cal,Btn("Check B1",OpenRouteCheck,"link")));
+            Add(panel,Btn("Speech reference",()=>{
+                if(windows!=S.Standalone||channel!=S.Channel||center!=S.Center||
+                   windows&&(mic!=S.MicDevice||cue!=S.MonitorDevice||output!=S.OutputDevice)){
+                    Message("Connect the new devices before checking the channel.");return;
+                }
+                OpenSpeechLevel();
+            },"wave"));
             Section(panel,"What the mute covers");
             Add(panel,Note("App mute works only while the host is attached. For privacy, use your hardware mic mute or Potato's master mute. Recording the monitor or desktop can capture local previews.",Gold));
             var apply=Btn("Connect",()=>{

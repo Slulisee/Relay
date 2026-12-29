@@ -35,3 +35,5 @@ python .\native\tests\Smoke.py ([Security.Principal.WindowsIdentity]::GetCurrent
 ~~~
 
 All three suites passed with synthetic signals. These checks do not establish end-to-end timing or audible quality in a particular receiving application. See [the engine reference](Engine.md) for command formats and [Check B1](RouteCheck.md) for read-only diagnostics.
+
+To choose a gain relative to your microphone, see [Speech reference](SpeechLevel.md). The action changes the editor draft. Check it in headphones before saving.

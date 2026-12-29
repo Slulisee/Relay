@@ -216,6 +216,7 @@ namespace Relay
             Tree<TextBox>(openPanel).First(x=>AutomationProperties.GetName(x)=="Say instead").Text="effects";
             PanelPress("Save pronunciation");
             Require(S.Pronunciations["FX"]=="effects","save custom pronunciation");
+            OpenSpeechLevel();RenderView("speech-reference");
             OpenObs();RenderView("obs");OpenVoiceLab();RenderView("voice-lab");OpenRouteCheck();RenderView("b1-check");
             OpenLibrary();RenderView("library");RenderView("library-small",650,544);
             OpenPlaying();RenderView("playing");

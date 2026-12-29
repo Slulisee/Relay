@@ -2,7 +2,7 @@
 
 Mit Relay kannst du Sounds über dein Mikrofon abspielen und deine Stimme verändern. Zum Ausprobieren reichen Kopfhörer. Für den Sprachchat brauchst du Voicemeeter Potato oder ein virtuelles Audiokabel.
 
-[Download für Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.2.0) · [Handbuch auf Englisch](Handbook.md) · [Zurück zur Übersicht](../README.md)
+[Download für Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.2.1) · [Handbuch auf Englisch](Handbook.md) · [Zurück zur Übersicht](../README.md)
 
 ## Installation
 
@@ -36,3 +36,5 @@ Wähle **Mikrofon prüfen**. Bleib zwei Sekunden still und sprich dann vier Seku
 ## Relay 0.2
 
 **B1 prüfen** zeigt aktive Aufnahmesitzungen ohne Testton. Unter **Bibliothek** kannst du Suchanfragen speichern, lokale Ordner überwachen und eine private ZIP-Sicherung anlegen. Mit **Stimmlabor** vergleichst du eine Aufnahme vor dem Senden.
+
+**Sprachreferenz** misst den Mikrofonpegel zehn Sekunden lang. Nach dem Speichern kannst du den Pegel einzelner Pads daran ausrichten. Teste in einer privaten Sitzung.

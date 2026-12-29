@@ -2,7 +2,7 @@
 
 Relay permet de déclencher des sons et de transformer votre voix. Pour commencer, un casque suffit. Pour envoyer le résultat à une application de discussion, utilisez Voicemeeter Potato ou un câble audio virtuel.
 
-[Télécharger pour Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.2.0) · [Manuel en anglais](Handbook.md) · [Accueil](../README.md)
+[Télécharger pour Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.2.1) · [Manuel en anglais](Handbook.md) · [Accueil](../README.md)
 
 ## Installation
 
@@ -36,3 +36,5 @@ Cliquez sur **Tester le micro**. Observez deux secondes de silence, puis parlez 
 ## Relay 0.2
 
 **Vérifier B1** affiche les sessions actives sans émettre de son. **Bibliothèque** permet d’enregistrer des recherches, de surveiller des dossiers et de créer une sauvegarde ZIP privée. Avec **Labo vocal**, comparez un enregistrement avant de le diffuser.
+
+**Référence vocale** mesure le niveau du micro pendant dix secondes. Enregistrez la référence pour adapter les pads à votre voix. Faites cet essai en privé.

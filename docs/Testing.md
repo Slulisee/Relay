@@ -1,6 +1,6 @@
 # Build, tests and remaining work
 
-Relay 0.2.0 is a **Windows x64 preview**. Use these results as examples from specific runs. It has separate simulated-host and hardware tests. No test in the default build opens a real audio callback or arms a real microphone.
+Relay 0.2.1 is a **Windows x64 preview**. Use these results as examples from specific runs. It has separate simulated-host and hardware tests. No test in the default build opens a real audio callback or arms a real microphone.
 
 ## Build from a checkout
 
@@ -25,6 +25,10 @@ The extensions suite runs 50 [OBS checks](../tests/ObsTests.cs) against a fake W
 
 Packaging creates `dist\RelaySetup.exe`, a portable ZIP and SHA256SUMS.txt. The Stream Deck plugin is separate and included in the hashes if built first. Build the installer from a clean checkout. The installer refuses a staging payload whose file list disagrees with its allowlist.
 
+## 0.2.1 storage checks
+
+[Storage fault tests](../tests/StorageFaultTests.cs) impose a small SQLite page limit in a disposable library. They cover an automatic full-database rollback, read-only media backup, missing assets, a blocked pre-upgrade snapshot, failed settings parsing and recovery. No system volume is filled. A failed startup closes the connection before shutdown can overwrite settings.
+
 ## Preview evidence
 
 | Check | Observed on the development system | Boundary |
@@ -32,7 +36,7 @@ Packaging creates `dist\RelaySetup.exe`, a portable ZIP and SHA256SUMS.txt. The 
 | Native [mixer](../native/tests/MixerTests.cpp) | 24 rate/block combinations, 64 planes, preview across arm, mute under queue load, clipping guard and route invalidation | Synthetic host |
 | 48 kHz, 512 frames, Dispatch, 16 ready stereo loops, duck and monitor | A release build ran 16,391 synthetic blocks, median 57.3 µs, p99 119.1 µs, maximum 285.2 µs, zero measured deadline misses | One short run. Excludes converters, OS capture and call pipeline. |
 | Seven-minute process sample, 16 stereo loops plus Dispatch | Active averaged 0.124% of total machine CPU on 16 logical processors and peaked at 116.0 MiB sampled private memory. Idle averaged 0.064% and peaked at 97.7 MiB. The simulator reported 36,778 active callbacks and zero processing misses. | Controller and engine, hidden WPF window. No driver, tray or game. The simulated clock is slower than the hardware clock. |
-| [Desktop](../tests/DesktopUiTests.cs) | 64 offscreen views and 2,489 checks, including four language choices, narrow windows, pad label bounds, 50,000 rows and simulated controller events | No accessibility certification, physical MIDI or gamepad validation |
+| [Desktop](../tests/DesktopUiTests.cs) | 65 offscreen views and 2,527 checks, including four language choices, narrow windows, pad label bounds, 50,000 rows and simulated controller events | No accessibility certification, physical MIDI or gamepad validation |
 | [Controller](../tests/Integration.cs) and [scene worker](../tests/SceneTests.cs) | Real SQLite, synthetic pipes, edit and restart, long WAV export, path rejection, local TTS and scene cancellation | Private test libraries |
 | [Voice DSP](Voices.md), [caller](Caller.md), [discovery](Discover.md) | Offline pitch, profile and worker tests, Opus path, 7/7 words in one generated English phrase, assisted slicing, mid/side and phase fixtures | Generated fixtures do not establish listener preference or general recognition accuracy |
 | [VST3](Vst.md) and [remotes](Remote.md) | Generated plugin delay, crash, timeout and cleanup. Actual loopback API, simulated browser DOM and Stream Deck events. | Third-party effects, physical phone and Stream Deck still need field tests |

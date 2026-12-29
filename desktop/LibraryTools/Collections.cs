@@ -99,8 +99,10 @@ namespace Relay
                 if(Below(folder,Root)||Below(Root,folder))throw new IOException("Choose a folder outside the Relay data folder.");
                 if(Settings.WatchedFolders.Any(x=>Below(folder,x.Folder)||Below(x.Folder,folder)))
                     throw new IOException("That folder overlaps another watched folder.");
-                Settings.WatchedFolders.Add(new FolderImport{Folder=folder,Board=board,Subfolders=recursive});
-                SaveWatchers();return true;
+                var item=new FolderImport{Folder=folder,Board=board,Subfolders=recursive};
+                Settings.WatchedFolders.Add(item);
+                try{SaveSettings(true);}catch{Settings.WatchedFolders.Remove(item);throw;}
+                StartWatching();Refresh();return true;
             }catch(Exception e){Message(e.Message);return false;}
         }
         public void SaveWatchers(){SaveSettings();StartWatching();Refresh();}

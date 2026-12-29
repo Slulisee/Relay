@@ -135,7 +135,8 @@ namespace Relay
                 app.StopDraft(draftToken);draft.Mode=v;loopMode();
             })),Labeled("Hotkey",key)));
             loopMode();Add(content,loopControls);
-            var gain=Tune("Gain",-60,12,draft.GainDb,.5,Db,x=>draft.GainDb=x);
+            var gainSlider=Ui.Range("Gain",-60,12,draft.GainDb,.5,x=>draft.GainDb=x);
+            var gain=RangeLabel(gainSlider,"Gain",Db);
             var pan=Tune("Headphone pan",-1,1,draft.Pan,.05,x=>x==0?Loc.Text("Center"):Pct(Math.Abs(x))+(x<0?" L":" R"),x=>draft.Pan=x);
             Add(content,Pair(gain,pan));
             var liveSend=Tune("Live send",0,2,draft.LiveSend,.01,Pct,x=>draft.LiveSend=x);
@@ -145,6 +146,7 @@ namespace Relay
             Action lockMix=()=>gain.IsEnabled=pan.IsEnabled=liveSend.IsEnabled=monitorSend.IsEnabled=normalize.IsEnabled=!draft.VolumeLocked;
             lockMix();
             Add(content,Pair(Switch("Volume lock",draft.VolumeLocked,v=>{draft.VolumeLocked=v;lockMix();}),normalize));
+            AddSpeechMatch(content,draft,value=>gainSlider.Value=value);
             Add(content,Note("Preview uses headphone pan and ignores both sends. WAV exports include pan. Volume lock protects levels, pan and normalization.",Muted,12),6);
             Add(content,Pair(Tune("Fade in",0,2000,draft.FadeInMs,1,Ms,x=>draft.FadeInMs=x),Tune("Fade out",0,2000,draft.FadeOutMs,1,Ms,x=>draft.FadeOutMs=x)));
             Add(content,Pair(Switch("Duck for speech",draft.DuckUnderSpeech,v=>draft.DuckUnderSpeech=v),Switch("Reverse",draft.Reverse,v=>draft.Reverse=v)));

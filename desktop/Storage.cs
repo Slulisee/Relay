@@ -29,6 +29,7 @@ namespace Relay
         [DllImport(Lib, CallingConvention=CallingConvention.Cdecl)] static extern int sqlite3_step(IntPtr stmt);
         [DllImport(Lib, CallingConvention=CallingConvention.Cdecl)] static extern int sqlite3_finalize(IntPtr stmt);
         [DllImport(Lib, CallingConvention=CallingConvention.Cdecl)] static extern IntPtr sqlite3_column_text16(IntPtr stmt,int index);
+        [DllImport(Lib, CallingConvention=CallingConvention.Cdecl)] static extern int sqlite3_get_autocommit(IntPtr db);
         IntPtr db;
         public bool Fts {get; private set;}
         void Check(int code){if(code!=0) throw new IOException("Relay library · "+Marshal.PtrToStringUni(sqlite3_errmsg16(db)));}
@@ -47,6 +48,9 @@ namespace Relay
         }
         public Storage(string path)
         {
+            try{Open(path);}catch{Dispose();throw;}
+        }
+        void Open(string path){
             Check(sqlite3_open16(path,out db));
             Sql("PRAGMA busy_timeout=1000");
             if(int.Parse(Sql("PRAGMA user_version")[0])>1)throw new IOException("This library requires a newer release of Relay.");
@@ -62,7 +66,13 @@ namespace Relay
         public void Set(string k,string v){Sql("INSERT OR REPLACE INTO meta(k,v) VALUES(?,?)",k,v);}
         public void Tx(Action a){
             Sql("BEGIN IMMEDIATE");
-            try{a();Sql("COMMIT");}catch{Sql("ROLLBACK");throw;}
+            try{a();Sql("COMMIT");}
+            catch{
+                // SQLITE_FULL and certain I/O failures can roll the transaction back
+                // automatically. A second ROLLBACK would mask the original diagnostic.
+                if(sqlite3_get_autocommit(db)==0)Sql("ROLLBACK");
+                throw;
+            }
         }
         public Dictionary<string,string> WatchHistory(){
             var history=new Dictionary<string,string>(StringComparer.Ordinal);

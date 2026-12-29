@@ -43,3 +43,7 @@ Relay supports twelve non-overlapping local folders outside its own data directo
 For a complete migration including personal voice profiles, quit Relay via the tray and copy the entire `%LOCALAPPDATA%\Relay` folder. Save the original on the destination PC before making changes. To restore a library ZIP, close Relay, keep the previous data folder under a different name, and extract your own ZIP into a fresh `%LOCALAPPDATA%\Relay` folder. Confirm that `Relay.db` and `Media` sit directly in that folder. Avoid mixing sidecar files from different databases. Review watched folders and selected devices on the new machine before enabling live output.
 
 For troubleshooting, **Activity → Copy anonymous report** copies version, audio configuration type, sizes, counters and booleans. It excludes device names, window titles, transcripts, paths and free-form log messages. Check any screenshots before sharing them.
+
+## If a write fails
+
+If the database or disk is full, an edit can be rolled back automatically. Free space, retry the edit and check the result after reopening. If a pre-upgrade backup fails, Relay closes without replacing settings. Preserve the whole data folder before investigating. If a library file is unreadable, restore a verified backup into a fresh data directory with Relay closed. Never place an old database next to a different copy's log files.
