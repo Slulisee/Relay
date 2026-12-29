@@ -1,6 +1,6 @@
 # Large libraries and desktop responsiveness
 
-Relay keeps pad settings and waveform peaks in the library database. Large boards display only the rows near the viewport. Searches reuse the controls for visible positions and update their names, artwork, tooltips and actions together. A fresh query can run as soon as the board opens. It does not have to wait for the background ranking pass or the cache refill.
+Relay keeps pad settings and waveform peaks in the library database. Large boards draw the visible rows plus one extra row on either side. Searches reuse controls for visible positions, including any icons and artwork that still match. Names, colors, tooltips and actions update with each new result. A fresh query can run as soon as the board opens, while the ranking pass and cache refill continue.
 
 ## What to expect on upgrade
 
@@ -20,9 +20,12 @@ Time in milliseconds from the test program's managed entry point. The harness co
 
 | Library state | Controller loaded | First board bitmap | First pin acknowledged |
 | --- | ---: | ---: | ---: |
-| Before the changes | 39,883.8 | 40,144.7 | 40,288.1 |
-| First pass with no cached rows | 1,737.8 | 2,039.5 | 2,264.0 |
-| Reopen with 50,000 cache hits | 440.7 | 752.3 | 882.9 |
+| Before the read cache | 39,883.8 | 40,144.7 | 40,288.1 |
+| 0.5 first pass with no cached rows | 1,737.8 | 2,039.5 | 2,264.0 |
+| 0.5 warm reopen | 440.7 | 752.3 | 882.9 |
+| 0.6 warm reopen A | 500.3 | 820.5 | 936.9 |
+| 0.6 warm reopen B | 417.6 | 731.1 | 869.4 |
+| 0.6 warm reopen C | 453.2 | 787.2 | 915.6 |
 
 The idle refill finished at 2,750.1 ms in the first-pass run. These figures exclude process creation, the system tray and physical audio connections. The OS file cache was warm. A cold disk, 50,000 separate media files and actual Voicemeeter attachment remain unmeasured.
 
@@ -32,13 +35,27 @@ Each pass submits 100 different queries through the WPF search box. The timer st
 
 | Run | Median | p95 | p99 | Worst |
 | --- | ---: | ---: | ---: | ---: |
-| Warm, normal dispatcher loop | 30.83 | **40.94** | 45.62 | 46.57 |
-| Warm, saturated loop | 34.84 | **87.25** | 92.11 | 97.51 |
-| Before the changes, saturated loop | 125.54 | 147.62 | 162.97 | 181.13 |
+| 0.6 normal A | 18.27 | **29.38** | 37.97 | 54.71 |
+| 0.6 normal B | 18.36 | **30.57** | 42.95 | 45.31 |
+| 0.6 normal C | 20.83 | **33.60** | 39.66 | 50.69 |
+| 0.6 saturated A | 19.33 | **32.26** | 40.95 | 47.95 |
+| 0.6 saturated B | 19.56 | **35.68** | 47.23 | 48.76 |
+| 0.6 saturated C | 26.24 | **42.47** | 60.40 | 68.04 |
+| 0.5 normal | 30.83 | 40.94 | 45.62 | 46.57 |
+| 0.5 saturated | 34.84 | 87.25 | 92.11 | 97.51 |
+| Original saturated | 125.54 | 147.62 | 162.97 | 181.13 |
 
-All timings are milliseconds. The normal loop allows one WPF background-priority dispatcher turn between completed queries. The saturated loop submits the next query immediately after checking the previous frame. Both include the full search handler and software drawing for every query. The 50 ms p95 target held in the normal loop. Saturated input exceeded it. Only the saturated rows use the same pacing as the original baseline. The test measures completed offscreen drawing. Monitor presentation and physical keyboard latency are outside the measurement.
+All timings are milliseconds. The normal loop allows one WPF background-priority dispatcher turn between completed queries. The saturated loop submits the next query immediately after checking the previous frame. Both include the full search handler and software drawing for every query. The 50 ms p95 target held in all three 0.6 runs, including saturated input. A few frames still took longer than 50 ms. Only the saturated rows use the same pacing as the original baseline. The test measures completed offscreen drawing. Monitor presentation and physical keyboard latency are outside the measurement.
 
-In the warm normal run, layout plus drawing had a p95 of 24.11 ms. A separate repeat query without drawing had a p95 of 15.36 ms. A foreground save followed by three searches took 59.4 ms in the final run. The test also checks undo, insert and delete for stale terms. Timing is reported separately from functional pass or failure.
+Across the three runs, saturated layout and drawing p95 ranged from 16.65 to 23.98 ms. A separate repeat query without drawing had a p95 of 10.06 to 17.32 ms. A foreground save followed by three searches took 44.5 to 62.4 ms. All runs verified undo, insert and delete for stale terms. Timing is reported separately from functional pass or failure.
+
+### Why fast edits used to stall
+
+The 0.5 saturated trace showed 23 long text assignments, all immediately after a garbage collection in the preceding iteration. A stack sample caught Windows text services waiting inside a selection notification. Reusing the visual controls cut allocations, but a trial with that change alone still measured 76.44 ms at p95.
+
+Relay 0.6 asks the .NET runtime to release unused COM wrappers on the UI thread after it observes a new collection. The app skips this step during text composition. If cleanup delivers another edit or closes the window, the older callback cannot restart the previous search. The app does not force collections or turn off input methods. Common ASCII filters reuse folded metadata. Unicode queries retain the original case-insensitive comparison.
+
+The input regression test sends 65 edits in a single burst, injects a nested edit and cancellation during cleanup, simulates a cleanup error, routes composition events and Escape, exercises text undo and redo, scrolls to a partial row and navigates to the last result. Run C also verifies that closing the window during cleanup cannot restart a pending timer. These are synthetic WPF events. Physical keyboard layouts and language-specific input method software still need hands-on testing.
 
 ## Reproduce
 

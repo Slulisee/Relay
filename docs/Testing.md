@@ -1,6 +1,6 @@
 # Build, tests and remaining work
 
-Relay 0.5.0 is a **Windows x64 preview**. Use these results as examples from specific runs. It has separate simulated-host and hardware tests. No test in the default build opens a real audio callback or arms a real microphone.
+Relay 0.6.0 is a **Windows x64 preview**. Use these results as examples from specific runs. It has separate simulated-host and hardware tests. No test in the default build opens a real audio callback or arms a real microphone.
 
 ## Build from a checkout
 
@@ -24,6 +24,24 @@ The last command opens a separate simulation library and synthetic host. Exit th
 The extensions suite runs 50 [OBS checks](../tests/ObsTests.cs) against a fake WebSocket server on loopback. It requires Node.js 22+ and free loopback port 47632. The VST3 build and packaging retrieve pinned interface headers on first use and check a fixed SHA-256 digest. The Stream Deck packaging command installs a pinned Elgato CLI under build. For the optional Windows ML comparison see [voice test requirements](Voices.md). FFmpeg with libopus and a Windows desktop speech recognizer enable the optional codec and dictation checks.
 
 Packaging creates `dist\RelaySetup.exe`, a portable ZIP and SHA256SUMS.txt. The Stream Deck plugin is separate and included in the hashes if built first. Build the installer from a clean checkout. The installer refuses a staging payload whose file list disagrees with its allowlist.
+
+## 0.6.0 levels, voices and rapid search
+
+Run these tests separately after the regular build. Leave the studio offline. All use generated audio or temporary test library entries.
+
+~~~powershell
+.\tests\LoudnessTests.ps1 -RequireFFmpeg
+.\tests\MatchingTests.ps1
+.\native\tests\VoiceTiming.ps1
+.\tests\TimingLabels.ps1
+.\tests\ResponsivenessTests.ps1 -Mode legacy -Label firstpass
+.\tests\ResponsivenessTests.ps1 -Mode warm -Label firstpass -Saturated
+~~~
+
+- The [loudness reference tests](Loudness.md) compare integrated, momentary, short-term, sample peak and true peak readings against FFmpeg on six generated files. All 30 readings matched within 0.05 of the displayed LU or dB value. The [level matcher tests](../tests/MatchingTests.cs) exercise trimmed sections, steady loops with fades and overlapping seams, silent or missing pads, changes to the saved level, undo, A/B and localized controls.
+- [Voice timing](VoiceTiming.md) measures the microphone onset separately from the time spent processing a block. All 3,456 brief attacks passed on the fixed processor. Three profile runs of 21 × 8,192 blocks each had zero periods over budget with 16 concurrent sounds. The picker [label check](../tests/TimingLabels.ps1) reads the generated CSV. These numbers exclude the physical audio path.
+- The separate accelerated eight-hour-equivalent run of 2.7 million blocks had a 33.2 µs median, 94.9 µs p99 and 232.4 µs p99.9. Sampled private bytes stayed at 50,290,688 after warmup. One block reached 17.36 ms, missing the 10.67 ms period. That fails the zero-miss target.
+- [Rapid search measurements](Performance.md) include all visible WPF cards. A further run during concurrent tests measured 31.11 ms p95 normally and 44.55 ms p95 for continuous input. The first board drew at 898.9 ms. The first pin was acknowledged at 1,041.5 ms, which exceeded the 1 s goal. Timings vary with other workloads.
 
 ## 0.5.0 recording, clock and large boards
 

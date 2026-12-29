@@ -229,7 +229,8 @@ namespace Relay
                     b.Background=B(current?Ink:Clear);b.Foreground=B(current?Bg:Ink);
                     b.BorderBrush=B(Clear);
                     int idx=(int)b.Tag;
-                    b.ToolTip=Loc.Text(VoiceName(idx))+(idx<S.VoiceKeys.Length&&!String.IsNullOrEmpty(S.VoiceKeys[idx])?"   "+S.VoiceKeys[idx]:"");
+                    b.ToolTip=Loc.Text(VoiceName(idx))+(idx<S.VoiceKeys.Length&&!String.IsNullOrEmpty(S.VoiceKeys[idx])?"   "+S.VoiceKeys[idx]:"")+
+                        (idx<DefaultOnsets.Length?"  ·  "+PresetTime(idx)+"\n"+Loc.Text(TimingHint):"");
                 }
                 levelName.Text=S.Standalone?"OUT":"B1";
                 ((TextBlock)((StackPanel)levelName.Parent).Children[1]).Text=S.Standalone?"MON":"A1";

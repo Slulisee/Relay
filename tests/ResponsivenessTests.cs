@@ -9,6 +9,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -143,8 +145,10 @@ namespace Relay
                     }
                     await window.MeasureQueries(false);
                     if(args.Contains("saturated"))await window.MeasureQueries(true);
+                    await window.CheckInput();
                     app.VerifyChanges();
                     VerifyCache(app.Pads[13]);
+                    window.CheckSearchClose();
                     Console.WriteLine("Performance checks passed");result=0;
                 }catch(Exception e){Console.Error.WriteLine(e);}
                 finally{app?.Shutdown();dispatcher.BeginInvokeShutdown(DispatcherPriority.Background);}
@@ -185,12 +189,13 @@ namespace Relay
         }
         internal void VerifyChanges(){
             var p=Pads[128];
-            var edit=p.Clone();edit.Name="Visible Immediately";edit.Key="";edit.Tags="reply";edit.Transcript="Fresh Ωmega";
+            var edit=p.Clone();edit.Name="Visible Immediately";edit.Key="";edit.Tags="reply Écho";edit.Group="TÖne";edit.Transcript="Fresh Ωmega";
             var start=ResponsivenessTests.Ms;
             Save(edit);
             ResponsivenessTests.Require(Search("visible immediately").Single().Id==p.Id&&Search("tag:reply").Single().Id==p.Id,"New terms unavailable");
             ResponsivenessTests.Require(Search("Ωmega").Single().Id==p.Id,"Non-ASCII update");
             Console.WriteLine("Edit and three lookups "+(ResponsivenessTests.Ms-start).ToString("0.0",ResponsivenessTests.Inv)+" ms");
+            ResponsivenessTests.Require(Search("tag:éCHO group:töne").Single().Id==p.Id,"Unicode case-folding failed");
             Undo();
             ResponsivenessTests.Require(!Search("visible immediately").Any(),"Undo left stale terms");
             var duplicate=p.Clone();duplicate.Name="Inserted immediately";duplicate.Key="";
@@ -214,6 +219,78 @@ namespace Relay
         void DrawNow(){
             chrome.Measure(new Size(W,H));chrome.Arrange(new Rect(0,0,W,H));chrome.UpdateLayout();
             surface.Clear();surface.Render(chrome);
+        }
+        async Task DrawFiltered(){
+            await Dispatcher.Yield(DispatcherPriority.Background);
+            DrawNow();
+            await Dispatcher.Yield(DispatcherPriority.Background);
+            DrawNow();
+            ResponsivenessTests.Require(!filtering.IsEnabled&&hits.SequenceEqual(app.Search(find.Text)),"Pending query or stale data");
+            int first=(int)(viewport.VerticalOffset/cellHeight)*columns;
+            int last=Math.Min(hits.Count,(int)Math.Ceiling((viewport.VerticalOffset+viewport.ViewportHeight)/cellHeight)*columns);
+            for(int i=first;i<last;i++)
+                ResponsivenessTests.Require(cells.ContainsKey(i)&&cells[i].Pad==hits[i]&&cells[i].Root.ActualHeight>=25,"Unrealized visible row "+i);
+        }
+        internal void CheckSearchClose(){
+            lastTextCollection=-1;
+            SearchEdited(Close);
+            ResponsivenessTests.Require(searchClosed&&!cleaningText&&!filtering.IsEnabled,"Window close restarted a pending search");
+            Console.WriteLine("Passed window close during cleanup");
+        }
+        internal async Task CheckInput(){
+            // Burst changes without yielding must coalesce into exactly one render.
+            int delivered=0;
+            EventHandler counter=(s,e)=>delivered++;
+            filtering.Tick+=counter;
+            for(int i=0;i<64;i++)find.Text="tag:BANK"+(i%19).ToString("00");
+            find.Text="tag:BANK00";
+            await DrawFiltered();
+            filtering.Tick-=counter;
+            ResponsivenessTests.Require(delivered==1&&hits.Count==794,"Multiple deliveries from one input burst");
+
+            // Reenter the actual change handler while releasing unused wrappers.
+            // Simulate cancellation of that nested edit by a keyboard action too.
+            lastTextCollection=-1;
+            SearchEdited(()=>{find.Text="01200";filtering.Stop();RefreshBoard(true);});
+            ResponsivenessTests.Require(!filtering.IsEnabled&&!cleaningText&&hits.Single().Id==1201,"Outer edit restarted a cancelled nested edit");
+            lastTextCollection=-1;
+            SearchEdited(()=>{find.Text="東京";});
+            await DrawFiltered();
+            ResponsivenessTests.Require(hits.Count==1613&&!cleaningText,"Unicode nested edit lost");
+            lastTextCollection=-1;
+            SearchEdited(()=>{throw new System.Runtime.InteropServices.COMException("simulated");});
+            await DrawFiltered();
+            ResponsivenessTests.Require(!cleaningText,"Cleanup failure stuck");
+            var composition=new TextComposition(InputManager.Current,find,"東");
+            find.RaiseEvent(new TextCompositionEventArgs(Keyboard.PrimaryDevice,composition){RoutedEvent=TextCompositionManager.PreviewTextInputStartEvent});
+            lastTextCollection=-1;
+            SearchEdited(()=>{throw new Exception("Cleaned up while composing");});
+            ResponsivenessTests.Require(composingText,"Composition not tracked");
+            find.RaiseEvent(new TextCompositionEventArgs(Keyboard.PrimaryDevice,composition){RoutedEvent=TextCompositionManager.PreviewTextInputEvent});
+            ResponsivenessTests.Require(!composingText&&InputMethod.GetIsInputMethodEnabled(find),"Input methods disabled");
+
+            find.Text="01200";find.SelectAll();find.SelectedText="key:Ctrl+Alt+F1";
+            await DrawFiltered();
+            ResponsivenessTests.Require(hits.Single().Id==1&&find.CanUndo,"Selection replacement");
+            find.Undo();await DrawFiltered();
+            ResponsivenessTests.Require(hits.Single().Id==1201&&find.CanRedo,"Text undo");
+            find.Redo();await DrawFiltered();
+            ResponsivenessTests.Require(hits.Single().Id==1,"Text redo");
+            using(var target=new HwndSource(new HwndSourceParameters("Relay input fixture"){WindowStyle=0,Width=1,Height=1})){
+                var escape=new KeyEventArgs(Keyboard.PrimaryDevice,target,Environment.TickCount,Key.Escape){RoutedEvent=Keyboard.PreviewKeyDownEvent};
+                find.RaiseEvent(escape);
+                ResponsivenessTests.Require(escape.Handled&&find.Text=="","Escape did not clear search");
+            }
+            await DrawFiltered();
+            find.Text="st";await DrawFiltered();
+            viewport.ScrollToVerticalOffset(153.5*cellHeight);await DrawFiltered();
+            FocusIndex(hits.Count-1);await DrawFiltered();
+            ResponsivenessTests.Require(cells.ContainsKey(49999)&&selected==49999,"Keyboard navigation to final virtualized pad");
+            find.Text="01200";await DrawFiltered();
+            ResponsivenessTests.Require(cells.ContainsKey(0)&&cells[0].Pad.Id==1201,"Scrolled query did not reset");
+            find.Clear();await DrawFiltered();
+            ResponsivenessTests.Require(!Live.Armed&&Live.Playing==0&&!Live.Preview,"Search started playback");
+            Console.WriteLine("Passed 65 edits, nested edits, cleanup failure, composition, text undo/redo, Escape, scrolling and last pad");
         }
         internal async Task MeasureQueries(bool saturated){
             Console.WriteLine(saturated?"Saturated render loop":"Dispatcher-pumped render loop");

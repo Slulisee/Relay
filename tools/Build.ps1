@@ -30,13 +30,13 @@ foreach($doc in 'LICENSE','README.md','NOTICE.md'){
     if(Test-Path -LiteralPath "$root\$doc"){Copy-Item -LiteralPath "$root\$doc" -Destination $dest -Force}
 }
 # Keep the offline manual within the installer's existing allowlist. Only public guides go in.
-$chapters='Handbook','Start-DE','Start-FR','Start-ES','RouteCheck','Signal','SpeechLevel','Listening','Stems','PadMix','ClipStudio','Transport','Library','Voices','Rack','Caller','Receiver','Speech','Discover','Controllers','Scenes','Setlists','Obs','Remote','Vst'
+$chapters='Handbook','Start-DE','Start-FR','Start-ES','RouteCheck','Signal','SpeechLevel','Matching','Loudness','VoiceTiming','Listening','Stems','PadMix','ClipStudio','Transport','Library','Voices','Rack','Caller','Receiver','Speech','Discover','Controllers','Scenes','Setlists','Obs','Remote','Vst'
 $manual=foreach($chapter in $chapters){
     $path=Join-Path $root "docs\$chapter.md"
     if(Test-Path -LiteralPath $path){
         $body=[IO.File]::ReadAllText($path).Trim()
-        $body=$body -replace '\]\(\.\./','](https://github.com/Slulisee/Relay/blob/v0.5.0/'
-        $body=$body -replace '\]\((?=[A-Za-z0-9-]+\.md)','](https://github.com/Slulisee/Relay/blob/v0.5.0/docs/'
+        $body=$body -replace '\]\(\.\./','](https://github.com/Slulisee/Relay/blob/v0.6.0/'
+        $body=$body -replace '\]\((?=[A-Za-z0-9-]+\.md)','](https://github.com/Slulisee/Relay/blob/v0.6.0/docs/'
         $body
     }elseif(!$DesktopOnly){throw "Missing offline chapter $chapter"}
 }

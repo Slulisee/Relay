@@ -68,6 +68,7 @@ namespace Relay
             if(picked.Count==0)return;
             var panel=PanelView("Edit "+picked.Count+" pads");
             Add(panel,Note("This batch uses the selection captured when you opened the editor. Ctrl+Z undoes a batch in one step."),0);
+            Add(panel,Btn("Match levels",()=>MatchLevels(picked),"wave",Ink,Bg));
             if(picked.Count<=64)Add(panel,Btn("Build a scene in board order",()=>OpenSequence(ChainSounds(picked)),"board",LilacDim,Lilac));
             Add(panel,Btn("Export WAV files",()=>ExportMany(picked),"wave"));
             var tags=Entry("","Add tags");tags.MaxLength=200;

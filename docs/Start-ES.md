@@ -2,7 +2,7 @@
 
 Relay permite reproducir sonidos y cambiar tu voz. Para probarlo a solas basta con unos auriculares. Para enviar la mezcla al chat necesitas Voicemeeter Potato o un cable de audio virtual.
 
-[Descarga para Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.5.0) · [Manual en inglés](Handbook.md) · [Inicio](../README.md)
+[Descarga para Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.6.0) · [Manual en inglés](Handbook.md) · [Inicio](../README.md)
 
 ## Instalación
 
@@ -50,3 +50,7 @@ Abre **Diagnóstico de audio** para comprobar los niveles y los tiempos de proce
 ## Relay 0.5
 
 Abre **Probar mezcla** en los ajustes de audio. **Mezcla de Relay** graba la voz y los sonidos antes del control de salida. Con Potato, **Recepción B1** comprueba la señal que recibe Windows. Sal de las llamadas antes de la prueba. Desactiva el envío antes de escuchar. No se añade un sonido a la biblioteca.
+
+## Relay 0.6
+
+Selecciona varios sonidos y abre **Editar lote → Igualar niveles**. Desactiva la salida y pulsa **Analizar sonidos**. Compara A y B con auriculares. Desmarca los cambios que quieras omitir antes de pulsar **Aplicar ganancias**. Ctrl+Z deshace todos los ajustes del lote.

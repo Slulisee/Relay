@@ -2,12 +2,12 @@
 
 Start with headphones and a low monitor level. Pick **one** route below. If other people are listening, wait until you can test privately before enabling a send. Even with Relay disarmed, your existing mixer may still carry your microphone.
 
-[Download the Windows build](https://github.com/Slulisee/Relay/releases/tag/v0.5.0) · [Installation](#installation) · [Headphones only](#headphones-only) · [Voicemeeter Potato](#voicemeeter-potato) · [Windows with a virtual cable](#windows-with-a-virtual-cable) · [Troubleshooting](#troubleshooting)
+[Download the Windows build](https://github.com/Slulisee/Relay/releases/tag/v0.6.0) · [Installation](#installation) · [Headphones only](#headphones-only) · [Voicemeeter Potato](#voicemeeter-potato) · [Windows with a virtual cable](#windows-with-a-virtual-cable) · [Troubleshooting](#troubleshooting)
 
 ## Installation
 
 1. Use a Windows 11 x64 PC with desktop audio and .NET Framework 4.8 or later. Windows 10, Windows on ARM, macOS and Linux have no validated release. Windows N users may need the [Media Feature Pack](https://support.microsoft.com/en-us/windows/media-feature-pack-for-windows-n-8622b390-4ce6-43c9-9b42-549e5328e407).
-2. On the [release page](https://github.com/Slulisee/Relay/releases/tag/v0.5.0), expand **Assets** and get **RelaySetup.exe**. The GitHub source archives are for developers. The preview installer is unsigned. If Windows reports an unknown publisher, check the source and verify the download against **SHA256SUMS.txt**. Keep security controls in place.
+2. On the [release page](https://github.com/Slulisee/Relay/releases/tag/v0.6.0), expand **Assets** and get **RelaySetup.exe**. The GitHub source archives are for developers. The preview installer is unsigned. If Windows reports an unknown publisher, check the source and verify the download against **SHA256SUMS.txt**. Keep security controls in place.
 3. Double-click **RelaySetup.exe**. Choose whether to add a desktop shortcut, then **Install Relay**. It installs in `%LOCALAPPDATA%\Programs\Relay` for the current account and adds a Start menu entry. No mixer or driver is installed or reconfigured.
 4. For a portable copy, extract **Relay-Windows-x64.zip** to a writable folder and run **Relay.exe**. Keep the helper programs next to it. Both editions normally use the same local library.
 5. The first launch builds eight starter sounds locally. Press **F1** for the guide. The program opens disarmed. The upper **Connect** button opens **Audio setup**. The panel has a second **Connect** button to apply your route.
@@ -78,6 +78,8 @@ On Potato, [B1 receiver](Receiver.md) checks the Windows recording endpoint. Lea
 
 ## Make the board yours
 
+To balance a set, select several pads and use **Edit batch → [Match levels](Matching.md)**. With output disarmed, choose **Scan sounds**. The first number is the current live estimate. The next is the proposed result. A and B let you compare each pad in headphones. Uncheck changes you dislike before **Apply gains**. Ctrl+Z undoes them together. See [clip loudness](Loudness.md) for what the measurements mean.
+
 Open **Preferences → Library tools** to group boards, subscribe to local folders or make private ZIP backups. To keep a live view of short loops, type `loop:true <3s` in search and choose **… → Save search**. Choose **Now playing** from the same menu to stop individual sounds across boards. See [search, batch WAV export and library recovery](https://github.com/Slulisee/Relay/blob/main/docs/Library.md).
 
 - **Preferences → Appearance & language** changes the interface while Relay is running. On a smaller window, click the sliders icon at the upper right. Use System language, English, Deutsch, Français or Español. Some diagnostics, device names, voice names and optional extensions use English or the Windows language.
@@ -100,7 +102,7 @@ Right-click a sound and open **Find similar or transcribe** to compare its sound
 3. In **[Setlists](https://github.com/Slulisee/Relay/blob/main/docs/Setlists.md)**, choose **From board**, review the order and rehearse. Live adds the optional bed. Use **Finish** to move to the outro, or **Stop sounds** to cancel.
 4. **Preferences → [OBS Studio](https://github.com/Slulisee/Relay/blob/main/docs/Obs.md)** offers an optional local connection. Link a program scene to an existing board. Switching the scene can switch the board without playing a sound.
 
-Use **Voice studio** to choose a voice after enabling the correct route. **Clean** restores the ordinary signal. **Amount**, **Pitch**, **Tone** and **Room** shape the preset. **Save preset** keeps a variation. The voice rack affects speech before mixing pads. **Listen** monitors your own mic locally. Turn off hardware monitoring first to avoid two copies of your voice.
+Use **Voice studio** to choose a voice after enabling the correct route. The [timing labels](VoiceTiming.md) below the DSP names show how long the default effect took to start in a synthetic test. Your pitch settings, audio devices and chat service can change the delay. **Clean** restores the ordinary signal. **Amount**, **Pitch**, **Tone** and **Room** shape the preset. **Save preset** keeps a variation. The voice rack affects speech before mixing pads. **Listen** monitors your own mic locally. Turn off hardware monitoring first to avoid two copies of your voice.
 
 Right-click a pad and choose **Listen as caller** to test a recording with an effect, bandwidth limit, mono, gate or available Opus codec. It approximates a receiving client. The actual call app may have different settings, noise removal or packet loss. Use its own input test before a session.
 

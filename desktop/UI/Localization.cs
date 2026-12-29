@@ -87,7 +87,7 @@ namespace Relay
         static readonly List<Pattern> phrases=new List<Pattern>();
         static Loc()
         {
-            foreach(var table in Tables().Concat(PadTables()).Concat(VoiceLabTables()).Concat(SetlistTables()).Concat(LibraryTables()).Concat(RouteCheckTables()).Concat(ObsTables()).Concat(SpeechLevelTables()).Concat(GestureTables()).Concat(RackTables()).Concat(ClipTables()).Concat(TransportTables()).Concat(PriorityTables()).Concat(SignalTables()).Concat(ListeningTables()).Concat(StemTables()).Concat(MixReviewTables()))
+            foreach(var table in Tables().Concat(PadTables()).Concat(VoiceLabTables()).Concat(SetlistTables()).Concat(LibraryTables()).Concat(RouteCheckTables()).Concat(ObsTables()).Concat(SpeechLevelTables()).Concat(GestureTables()).Concat(RackTables()).Concat(ClipTables()).Concat(TransportTables()).Concat(PriorityTables()).Concat(SignalTables()).Concat(ListeningTables()).Concat(StemTables()).Concat(MixReviewTables()).Concat(LevelTables()))
             {
                 foreach(var line in table.Split(new[]{'\n'},StringSplitOptions.RemoveEmptyEntries))
                 {

@@ -152,7 +152,7 @@ class Voice final {
         Head main,lowHarmony,highHarmony;
         Pole envelope,bottom,split,ssl,damp,motion,slow,noiseHp;
         float osc{},osc2{},hold{},drop{1.f},squelch{};
-        int counter{},blank{},clock{};
+        int counter{},blank{},clock{},quiet{};
         uint32_t noise{0x9E3779B9u};
         float random() noexcept {
             noise ^= noise<<13;
@@ -181,6 +181,7 @@ class Voice final {
     void install() noexcept {
         neuralColor.reset();
         rack=Rack{};
+        rack.quiet=int(framesMs*40.f);
         buffer->speech.reset();
         buffer->reserveVoice.reset();
         buffer->reflections.reset();
@@ -241,6 +242,22 @@ class Voice final {
         auto& m=rack;
         auto& s=buffer->speech;
         s.push(dry);
+        // A downward splice skips a short part of the source. When both
+        // grain readers have been silent for 40 ms, put the next attack in
+        // the middle of a grain instead of skipping a leading consonant.
+        if(pitched&&id<21){
+            const int gap=int(framesMs*40.f);
+            if(std::abs(dry)<=.0001f){
+                if(m.quiet<gap)++m.quiet;
+            }else{
+                if(m.quiet>=gap&&ratio<1.f){
+                    m.main=Head{};
+                    // The read cursor advances by ratio samples per sample.
+                    m.main.delay=15.f*framesMs*ratio;
+                }
+                m.quiet=0;
+            }
+        }
         float base=pitched ? m.main.shift(s,ratio,framesMs) : dry;
         if (id>=21) {
             float fallback=0;
@@ -315,7 +332,11 @@ class Voice final {
             const float b=m.highHarmony.shift(s,1.3348399f,framesMs);
             if (!pitched) {
                 base=s.frac(framesMs*15.f);
-                x=.86f*base+.14f*m.motion.tick(base,air);
+                // Color the delayed lead itself. Reusing the earlier x here
+                // would introduce undelayed dry speech ahead of the harmony.
+                const float body=m.motion.tick(base,air);
+                x=.86f*base+.14f*body;
+                x+=highColor*((base-body)-.65f*m.slow.tick(base,bass));
             }
             x=.86f*(x+(.115f+.125f*room)*(a+b));
             echo=.17f*room*tap(52.f);

@@ -13,6 +13,10 @@ For a private recording test first, open [Listen as caller](Caller.md) on any pa
 
 **Amount** blends a DSP effect or scales the learned spectral adjustment. For a pitched voice it also scales the pitch change. **Pitch** adds up to 12 semitones up or down. Total DSP shift is bounded to −16 to +17 semitones. **Tone** changes spectral balance and some modulation rates. **Room** changes reflections, modulation or smoothing according to the effect. Amount zero on a neural voice still has the model's buffering delay. Select Clean for the direct path.
 
+## How quickly a voice starts
+
+Check the delay under a preset before selecting it. Relay shows the higher p95 onset from two [synthetic default-preset tests](VoiceTiming.md) at 48 kHz and 512 frames. These figures exclude audio drivers, custom rack settings and network delay. A pitch change or even a different input can move the onset. The neural worker has separate buffering. To measure a complete path, use the [Listening test](Listening.md).
+
 ## Voice bank
 
 | IDs | Presets | Character |

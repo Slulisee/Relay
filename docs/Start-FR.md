@@ -2,7 +2,7 @@
 
 Relay permet de déclencher des sons et de transformer votre voix. Pour commencer, un casque suffit. Pour envoyer le résultat à une application de discussion, utilisez Voicemeeter Potato ou un câble audio virtuel.
 
-[Télécharger pour Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.5.0) · [Manuel en anglais](Handbook.md) · [Accueil](../README.md)
+[Télécharger pour Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.6.0) · [Manuel en anglais](Handbook.md) · [Accueil](../README.md)
 
 ## Installation
 
@@ -50,3 +50,7 @@ Le **Diagnostic audio** affiche les niveaux et les temps de traitement. Laissez 
 ## Relay 0.5
 
 Ouvrez **Test du mix** dans les réglages audio. **Mix Relay** enregistre la voix et les sons avant le fader de sortie. Avec Potato, **Réception B1** vérifie aussi le signal reçu par Windows. Quittez les appels avant le test. Coupez la diffusion avant d’écouter. Aucun son n’est ajouté à la bibliothèque.
+
+## Relay 0.6
+
+Sélectionnez plusieurs sons et ouvrez **Modifier → Égaliser les niveaux**. Désactivez la diffusion et choisissez **Analyser les sons**. Comparez A et B au casque. Décochez les changements à ignorer avant de cliquer sur **Appliquer les gains**. Ctrl+Z annule le réglage de tout le lot.

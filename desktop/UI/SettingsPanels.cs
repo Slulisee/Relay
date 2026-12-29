@@ -183,6 +183,15 @@ namespace Relay
             Add(panel,Pair(Btn("Capture",OpenCapture),Btn("Activity",OpenActivity)));
             Add(panel,Note("Ctrl+K searches all boards. Space previews a focused pad. Enter sends it when active. F2 edits it. Ctrl+V imports files, Ctrl+Z undoes a library change and Ctrl+M toggles compact view."));
         }
+        // Higher of the quiet and background p95 offsets in the synthetic
+        // default-voice fixture. No driver, network, rack or user pitch offset.
+        static readonly int[] DefaultOnsets={0,0,0,0,1,8,1,1168,957,720,0,1167,882,0,0,0,1,0,0,10,0};
+        static string PresetTime(int index){
+            if(index<0||index>=DefaultOnsets.Length)return "";
+            int frames=DefaultOnsets[index];
+            return frames<48?"<1 ms":(frames/48.0).ToString("0.#",Inv)+" ms";
+        }
+        const string TimingHint="Default effect onset · simulated p95 at 48 kHz / 512. Device and chat delay excluded.";
         void OpenStudio()
         {
             var panel=PanelView("Voice studio");
@@ -195,6 +204,14 @@ namespace Relay
                 int id=i;
                 var b=Btn(VoiceName(i),()=>ActivateVoice(id));b.Padding=new Thickness(3,0,3,0);
                 b.FontSize=13;b.MinWidth=42;b.Margin=new Thickness(2);
+                if(i<DefaultOnsets.Length){
+                    string ms=PresetTime(i);
+                    var name=T(VoiceName(i),13,Ink,true);name.HorizontalAlignment=HorizontalAlignment.Center;
+                    var hint=T(ms,11,Muted);hint.HorizontalAlignment=HorizontalAlignment.Center;
+                    b.Height=48;b.Content=Col(name,Space(hint,0,1));
+                    Ui.Name(b,VoiceName(i)+" · "+ms);
+                    Loc.Tip(b,TimingHint);
+                }
                 all.Add(b);(i<21||i==25?bank:neural).Children.Add(b);
             }
             var update=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromMilliseconds(55)};
@@ -216,7 +233,7 @@ namespace Relay
                 }
             }
             Add(panel,Pair(Btn("Voice rack",OpenRack,"tune",MintDim,Mint),Btn("Pin favorite voices",EditPins,"wave")));
-            Section(panel,"Live effects");Add(panel,bank);
+            Section(panel,"Live effects");Add(panel,Note(TimingHint,Muted,12),4);Add(panel,bank,6);
             Section(panel,"Neural color");
             var worker=Note("",Lilac);Add(panel,worker,6);Add(panel,neural);
             Add(panel,Pair(Btn("Voice lab",OpenVoiceLab,"tune",Ink,Bg),Btn("Listening test",OpenListening,"phones")));

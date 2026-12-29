@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -25,6 +26,30 @@ namespace Relay
         bool rebuilding;
         readonly string[] special={"All sounds","Starred","Recent"};
         Button boardMenu;
+        int searchRevision,lastTextCollection=GC.CollectionCount(0);
+        bool cleaningText,composingText,searchClosed;
+        void SearchEdited(Action releaseUnused)
+        {
+            if(searchClosed||Dispatcher.HasShutdownStarted)return;
+            int revision=++searchRevision;
+            filtering.Stop();
+            int collection=GC.CollectionCount(0);
+            if(!cleaningText&&!composingText&&collection!=lastTextCollection){
+                // In a burst, WPF's next TextStore.OnSelectionChanged can wait
+                // for COM wrappers that were queued by the previous collection.
+                // Let the CLR release only unused wrappers on this STA before
+                // that selection notification. Releasing COM may reenter us.
+                lastTextCollection=collection;
+                cleaningText=true;
+                try{releaseUnused();}
+                catch(COMException){/* Optional cleanup must never prevent search. */}
+                finally{cleaningText=false;}
+            }
+            // A nested edit owns the pending timer. A closed window owns none.
+            if(searchClosed||Dispatcher.HasShutdownStarted||revision!=searchRevision)return;
+            Ui.Show(placeholder,find.Text.Length==0);Ui.Show(clear,find.Text.Length>0);
+            filtering.Start();
+        }
         void BuildBoard()
         {
             var toolbar=Columns(0,-1,0);
@@ -45,10 +70,12 @@ namespace Relay
             var border=Box(search,Sheet,0,6,Line);border.Height=42;
             border.MaxWidth=520;
             find.IsKeyboardFocusWithinChanged+=(s,e)=>border.BorderBrush=B(find.IsKeyboardFocusWithin?Mint:Line);
-            find.TextChanged+=(s,e)=>{
-                Ui.Show(placeholder,find.Text.Length==0); Ui.Show(clear,find.Text.Length>0);
-                filtering.Stop();filtering.Start();
-            };
+            TextCompositionManager.AddPreviewTextInputStartHandler(find,(s,e)=>composingText=true);
+            TextCompositionManager.AddPreviewTextInputHandler(find,(s,e)=>composingText=false);
+            find.LostKeyboardFocus+=(s,e)=>composingText=false;
+            Action releaseUnused=Marshal.CleanupUnusedObjectsInCurrentContext;
+            find.TextChanged+=(s,e)=>SearchEdited(releaseUnused);
+            Closed+=(s,e)=>searchClosed=true;
             Put(toolbar,Space(border,6,0,10),1);
             star=Btn("",()=>SelectBoard(app.Board=="Starred"?"All sounds":"Starred"),"star",Tile,Muted,"Starred sounds");
             undo=Btn("",app.Undo,"undo",Tile,Muted,"Undo last library change  ·  Ctrl+Z");
@@ -122,7 +149,10 @@ namespace Relay
             string design=string.Join("|",compact,S.PadDesign,S.PadDensity,S.Theme,S.Accent,S.Language,SystemParameters.HighContrast);
             bool typing=previousQuery!=query&&previousDesign==design&&previousBoard==app.Board;
             previousQuery=query;previousDesign=design;
-            var results=app.Search(query).ToList();
+            var matches=app.Search(query);
+            // Filtered search returns a fresh ranked list. Keep the unfiltered
+            // board snapshot independent of the mutable library.
+            var results=query.Length>0&&matches is List<Pad>&&matches!=app.Pads?(List<Pad>)matches:matches.ToList();
             if(compact)results=results.OrderByDescending(x=>x.Favorite).Take(4).ToList();
             if(previousBoard!=app.Board||reset)
             {
@@ -194,7 +224,8 @@ namespace Relay
             {
                 int first=Math.Max(0,(int)(viewport.VerticalOffset/cellHeight)-1)*columns;
                 int count=CardCount();
-                int max=Math.Min(count,first+((int)Math.Ceiling(viewport.ViewportHeight/cellHeight)+3)*columns);
+                // Include one overscan row at each edge, and every partial row.
+                int max=Math.Min(count,((int)Math.Ceiling((viewport.VerticalOffset+viewport.ViewportHeight)/cellHeight)+1)*columns);
                 foreach(var k in cells.Keys.ToArray())if(k<first||k>=max)
                 {
                     grid.Children.Remove(cells[k].Root);cells.Remove(k);
@@ -246,8 +277,8 @@ namespace Relay
             public Grid Surface;
             public TextBlock Duration,Name,Key;
             public StackPanel Tags;
-            public string Signature,Paper,TypeColor;
-            public int State=-1;
+            public string Signature,Paper,TypeColor,CueIcon,CueInk;
+            public int State=-1,Badges=-1,Shape=-1;
             public double Percent=-1;
         }
         int CardCount()
@@ -280,24 +311,35 @@ namespace Relay
             var rgb=B(paper).Color;
             string black=print?((.299*rgb.R+.587*rgb.G+.114*rgb.B)>145?"#FF191A17":"#FFFEFFFA"):Ink;
             string subtle=print?black:Muted;
+            bool recolor=c.TypeColor!=subtle;
             c.Paper=paper;c.TypeColor=subtle;c.Outline.Background=B(paper);
             Loc.Tip(c.Body,p.Name+"  ·  "+p.Mode+"  ·  "+p.Board+(p.Missing?"  ·  Missing source":""));
             Ui.Name(c.Body,"Play "+p.Name+" · "+p.Mode);
             c.Key.Text=p.Missing?"Missing":!String.IsNullOrEmpty(p.Key)?p.Key:(index+1).ToString("00",Inv);
             c.Name.Foreground=c.Key.Foreground=B(black);
             c.Duration.Foreground=B(subtle);
-            var tags=c.Tags.Children;
-            if(tags.Count>1)tags.RemoveRange(1,tags.Count-1);
-            if(p.Favorite)tags.Add(Space(Icon("star",subtle,14),7));
-            if(p.SceneVoice>=0)tags.Add(Space(Icon("wave",subtle,14),6));
-            if(p.Mode=="Loop"||p.Mode=="Hold loop")tags.Add(Space(Icon("loop",subtle,14),6));
+            int badges=(p.Favorite?1:0)|(p.SceneVoice>=0?2:0)|(p.Mode=="Loop"||p.Mode=="Hold loop"?4:0);
+            if(recolor||c.Badges!=badges){
+                c.Badges=badges;
+                var tags=c.Tags.Children;
+                if(tags.Count>1)tags.RemoveRange(1,tags.Count-1);
+                if((badges&1)!=0)tags.Add(Space(Icon("star",subtle,14),7));
+                if((badges&2)!=0)tags.Add(Space(Icon("wave",subtle,14),6));
+                if((badges&4)!=0)tags.Add(Space(Icon("loop",subtle,14),6));
+            }
             double actual=((p.End>p.Start?p.End:p.Duration)-p.Start)/Math.Max(.1,p.Speed);
             c.Duration.Text=Time(actual);
-            c.Surface.Children.Clear();
-            if(print)c.Surface.Children.Add(new Print(p.Artwork<0?p.Id-1:p.Artwork,black){HorizontalAlignment=HorizontalAlignment.Left});
-            else if(S.PadDesign!="Plain")c.Surface.Children.Add(new Waveform(p));
-            else c.Surface.Children.Add(new Border{Background=B(p.Color),Height=5,VerticalAlignment=VerticalAlignment.Center});
-            Loc.Tip(c.Edit,"Edit "+p.Name);Look(c.Edit,"","more",Clear,subtle);
+            int shape=print?Math.Abs((p.Artwork<0?p.Id-1:p.Artwork)%8):-1;
+            if(!print||recolor||c.Shape!=shape){
+                c.Shape=shape;
+                c.Surface.Children.Clear();
+                if(print)c.Surface.Children.Add(new Print(shape,black){HorizontalAlignment=HorizontalAlignment.Left});
+                else if(S.PadDesign!="Plain")c.Surface.Children.Add(new Waveform(p));
+                else c.Surface.Children.Add(new Border{Background=B(p.Color),Height=5,VerticalAlignment=VerticalAlignment.Center});
+            }
+            if(recolor)Look(c.Edit,"","more",Clear,subtle);
+            string editLabel="Edit "+p.Name;
+            Loc.Tip(c.Edit,editLabel);Ui.Name(c.Edit,editLabel);
         }
         Card BuildCard(Pad p,int index)
         {
@@ -394,7 +436,11 @@ namespace Relay
                     c.Outline.BorderBrush=B(picked?Gold:playing?Mint:preview?Lilac:c.Paper==Sheet?Line:c.Paper);
                     c.Body.Background=B(picked?"#33909090":playing?"#33757575":preview?"#33868686":Clear);
                     c.Position.Background=B(playing?Mint:Lilac);
-                    Look(c.Cue,"",preview?"stop":"phones",preview?LilacDim:Clear,preview?Lilac:c.TypeColor);
+                    string icon=preview?"stop":"phones",color=preview?Lilac:c.TypeColor;
+                    if(c.CueIcon!=icon||c.CueInk!=color){
+                        c.CueIcon=icon;c.CueInk=color;
+                        Look(c.Cue,"",icon,preview?LilacDim:Clear,color);
+                    }
                     c.Name.Text=(picked?"✓  ":"")+(playing?"▶  ":preview?"◉  ":"")+p.Name;
                     string cueLabel=preview?"Stop preview":"Private preview · "+p.Name+" · "+Monitor;
                     Loc.Tip(c.Cue,cueLabel);Ui.Name(c.Cue,cueLabel);

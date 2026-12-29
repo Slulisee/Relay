@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Threading;
 using System.Linq;
 using System.Collections.Generic;
 using System.Globalization;
@@ -41,7 +42,7 @@ namespace Relay
         public static double Gain(Pad p){return Math.Min(4,Ratio(p.GainDb+AutoGain(p)));}
         public static double Seconds(Pad p){return ((p.End>0?p.End:p.Duration)-p.Start)/Math.Max(.25,p.Speed);}
 
-        static float[] Read(string path,long start=0,long end=0){
+        static float[] Read(string path,long start=0,long end=0,CancellationToken cancel=default){
             long total=new FileInfo(path).Length;
             long bytes=(end==0?total:Math.Min(end,total))-start;
             if(bytes<8||bytes>MaxBytes||bytes%8!=0)throw new InvalidDataException("Audio must fit 128 MiB of stereo PCM, about 349 seconds.");
@@ -50,6 +51,7 @@ namespace Relay
             using(var f=File.OpenRead(path)){
                 f.Position=start;
                 for(int pos=0;pos<bytes;){
+                    cancel.ThrowIfCancellationRequested();
                     int n=f.Read(buffer,0,(int)Math.Min(buffer.Length,bytes-pos));
                     if(n==0)throw new EndOfStreamException();
                     Buffer.BlockCopy(buffer,0,a,pos,n);pos+=n;
@@ -57,10 +59,11 @@ namespace Relay
             }
             return a;
         }
-        static void WriteRaw(string path,float[] pcm){
+        static void WriteRaw(string path,float[] pcm,CancellationToken cancel=default){
             byte[] buf=new byte[65536];
             using(var f=File.Open(path,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
                 for(int i=0;i<pcm.Length*4;){
+                    cancel.ThrowIfCancellationRequested();
                     int n=Math.Min(buf.Length,pcm.Length*4-i);
                     Buffer.BlockCopy(pcm,i,buf,0,n);f.Write(buf,0,n);i+=n;
                 }
@@ -196,21 +199,22 @@ namespace Relay
             if(!Baked(p))return p.Hash;
             using(var s=new MemoryStream(Encoding.UTF8.GetBytes("v1:"+p.Hash+":"+Wire.F(p.Start)+":"+Wire.F(p.End)+":"+Wire.F(p.Speed)+":"+Wire.F(p.Pitch)+":"+p.Reverse)))return Hash(s);
         }
-        public string Prepared(Pad p){
+        public string Prepared(Pad p,CancellationToken cancel=default){
             if(!Baked(p))return Content(p.Hash);
             var target=Path.Combine(Work,Version(p)+".f32");
             if(File.Exists(target))return target;
             string temp=Temp(".f32");
             try{
-                var audio=Render(p);WriteRaw(temp,audio);
+                var audio=Render(p,cancel);WriteRaw(temp,audio,cancel);
+                cancel.ThrowIfCancellationRequested();
                 try{File.Move(temp,target);}catch(IOException){if(!File.Exists(target))throw;}
                 return target;
             }finally{if(File.Exists(temp))File.Delete(temp);}
         }
         // Overlap adjacent grains, locally searching for the closest matching waveform.
         // Timeline and within-grain rate are independent, so speed need not change pitch.
-        internal float[] Render(Pad p){
-            float[] src=Read(Content(p.Hash),Math.Max(0L,(long)Math.Round(p.Start*Hz))*8L,(long)Math.Round(p.End*Hz)*8L);
+        internal float[] Render(Pad p,CancellationToken cancel=default){
+            float[] src=Read(Content(p.Hash),Math.Max(0L,(long)Math.Round(p.Start*Hz))*8L,(long)Math.Round(p.End*Hz)*8L,cancel);
             int first=0,last=src.Length/2;
             int n=last-first;
             if(n<=0)throw new InvalidDataException("End must be after start.");
@@ -225,6 +229,7 @@ namespace Relay
             if(Math.Abs(p.Pitch)<.00001&&Math.Abs(p.Speed-1)<.00001){Array.Copy(src,first*2,dst,0,length*2);return dst;}
             const int hop=960, overlap=480;
             for(int w=0;w<length;w+=hop){
+                cancel.ThrowIfCancellationRequested();
                 int pos=(int)(w*p.Speed);
                 int max=Math.Max(0,n-(int)Math.Ceiling(pitch*Math.Min(length-w,hop+overlap))-1);
                 int anchor=Math.Min(pos,max);

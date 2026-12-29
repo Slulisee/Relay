@@ -18,7 +18,7 @@ namespace Relay
         }
         public string SupportReport(){
             return String.Join("\n",new[]{
-                "Relay 0.5.0 · Windows "+Environment.OSVersion.Version,
+                "Relay 0.6.0 · Windows "+Environment.OSVersion.Version,
                 simulated?"Simulation":Settings.Standalone?"Standalone":"Voicemeeter",
                 State.Attached?"Attached":"Disconnected",
                 State.Rate+" Hz · "+State.Frames+" frames · "+Wire.F(State.CallbackUs)+" µs",
@@ -80,6 +80,7 @@ namespace Relay
         }
         void OpenLibrary(){
             var panel=PanelView("Library tools");
+            Add(panel,Btn("Match levels",()=>MatchLevels(hits.Where(p=>!selecting||marked.Contains(p.Id)).ToList()),"wave"),0);
             string board=app.Boards.Contains(app.Board)?app.Board:app.Boards[0];
             string current=app.IsSmart(app.Board)?app.Board:null;
             string initial=find.Text.Trim();

@@ -188,9 +188,25 @@ namespace Relay
             public int Position,Uses;
             public long Last;
             public string File,Text;
+            public readonly string TagsKey,BoardKey,GroupKey,FileKey;
+            public readonly bool Loop;
+            // Keep the original OrdinalIgnoreCase semantics for Unicode. For
+            // common ASCII metadata the query is already folded, so names can
+            // be compared ordinally without repeating case conversion per key.
+            static string Fold(string value){
+                if(value==null)return null;
+                bool upper=false;
+                foreach(char ch in value){
+                    if(ch>127)return null;
+                    if(ch>='A'&&ch<='Z')upper=true;
+                }
+                return upper?value.ToLowerInvariant():value;
+            }
             public SearchRow(Pad p,int n){
                 Pad=p;Position=n;File=Storage.FileLabel(p.Source);
                 Text=String.Join(" ",p.Name,p.Tags,p.Transcript,p.Board,p.Key,File);
+                TagsKey=Fold(p.Tags);BoardKey=Fold(p.Board);GroupKey=Fold(p.Group);FileKey=Fold(File);
+                Loop=(p.Mode??"").IndexOf("loop",StringComparison.OrdinalIgnoreCase)>=0;
                 Last=p.LastUsed;Uses=p.Uses;
             }
         }
@@ -252,14 +268,16 @@ namespace Relay
                 string[] f=term.Split(new[]{':'},2);
                 Func<string,bool> match=s=>s!=null&&s.IndexOf(f[1],StringComparison.OrdinalIgnoreCase)>=0;
                 if(f.Length==2){
-                    if(f[0]=="tag"){items=items.Where(r=>match(r.Pad.Tags));continue;}
-                    if(f[0]=="board"){items=items.Where(r=>match(r.Pad.Board));continue;}
+                    string value=f[1];bool ascii=value.All(ch=>ch<128);
+                    Func<string,string,bool> contains=(folded,raw)=>ascii&&folded!=null?folded.IndexOf(value,StringComparison.Ordinal)>=0:match(raw);
+                    if(f[0]=="tag"){items=items.Where(r=>contains(r.TagsKey,r.Pad.Tags));continue;}
+                    if(f[0]=="board"){items=items.Where(r=>contains(r.BoardKey,r.Pad.Board));continue;}
                     if(f[0]=="key"){items=items.Where(r=>String.Equals(r.Pad.Key,f[1],StringComparison.OrdinalIgnoreCase));continue;}
-                    if(f[0]=="loop"){items=items.Where(r=>r.Pad.Mode.IndexOf("loop",StringComparison.OrdinalIgnoreCase)>=0==(f[1]=="true"));continue;}
+                    if(f[0]=="loop"){items=items.Where(r=>r.Loop==(f[1]=="true"));continue;}
                     if(f[0]=="star"){items=items.Where(r=>r.Pad.Favorite==(f[1]=="true"));continue;}
                     if(f[0]=="missing"){items=items.Where(r=>r.Pad.Missing==(f[1]=="true"));continue;}
-                    if(f[0]=="group"){items=items.Where(r=>match(r.Pad.Group));continue;}
-                    if(f[0]=="file"){items=items.Where(r=>match(r.File));continue;}
+                    if(f[0]=="group"){items=items.Where(r=>contains(r.GroupKey,r.Pad.Group));continue;}
+                    if(f[0]=="file"){items=items.Where(r=>contains(r.FileKey,r.File));continue;}
                     if(f[0]=="folder"){items=items.Where(r=>match(FolderFor(r.Pad.Board)));continue;}
                     if(f[0]=="mode"){items=items.Where(r=>match(r.Pad.Mode));continue;}
                 }

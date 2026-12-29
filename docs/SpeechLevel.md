@@ -20,6 +20,10 @@ Locked pads, missing media, silent or very quiet sources and pads with no live s
 
 The estimate uses the full file's peak. A trimmed section may be quieter, and speed or pitch edits can shift peaks. Speech ducking, overlapping pads, downstream master controls and receiver gates all affect the final mix. Preview and check the receiver before a performance.
 
+## Use a reference with a whole set
+
+In **Edit batch → [Match levels](Matching.md)** the Speech, Impact and Ambience choices use the saved microphone peak as a starting point. This workflow measures edited clips and true peaks. The individual editor suggestion above uses original file peaks. The measured values and suggested gains can differ.
+
 ## How the check works
 
 The [estimator](../desktop/SpeechLevel/Reference.cs) groups left and right meter readings into 250 ms intervals. It uses the selected channel or the arithmetic mean of both channel peaks. That mean cannot detect stereo phase cancellation. Each populated interval contributes its 75th-percentile peak, which limits the influence of a single spike. The final reference is the median of active intervals.
