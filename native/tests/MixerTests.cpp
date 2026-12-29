@@ -176,6 +176,36 @@ void tests(){
     m.changeFlags(0,Live|Route|Headphones,true);m.process(f.b);f.preserved();CHECK(clip.refs==0);
     CHECK(!m.send(pad(clip,5,true)));
     std::cout<<"PASS saturated queue mute, stale triggers, route loss\n";
+    arm(m);
+    auto active=pad(clip,6);active.play.duck=false;
+    auto select=[&](int id){
+        Command change;change.op=Op::SetVoice;change.voice.id=id;
+        change.voiceSerial=++m.voiceSerial;
+        return m.send(change);
+    };
+    CHECK(m.send(options));CHECK(m.send(active));CHECK(m.send(pad(clip,7,true)));CHECK(select(3));
+    m.process(f.b);CHECK(m.metrics.voice==3&&m.metrics.count==1&&m.metrics.preview);
+    for(int i=0;i<1024;++i)CHECK(select(i%2+1));
+    auto overflows=m.metrics.overflows.load();
+    CHECK(!m.send(options));CHECK(m.metrics.overflows==overflows+1);
+    m.silenceUntilReady=m.voiceSerial.load();
+    CHECK(select(0));CHECK(m.metrics.overflows==overflows+1);
+    for(int block=0;block<17;++block){
+        m.process(f.b);
+        CHECK(!m.silenceUntilReady.load()&&m.metrics.voice==0);
+        CHECK(m.metrics.count==1&&m.metrics.tokens[0]==6&&m.metrics.preview);
+        for(int i=0;i<f.b.frames;++i){
+            CHECK(std::abs(f.b.write[40][i]-f.b.read[40][i]-.04f)<.00001f);
+            CHECK(std::abs(f.b.write[41][i]-f.b.read[41][i]+.05f)<.00001f);
+        }
+    }
+    CHECK(select(0));CHECK(select(4));m.process(f.b);m.process(f.b);
+    CHECK(m.metrics.voice==4&&m.metrics.count==1&&m.metrics.preview);
+    // A newer pending lock must survive a Clean that the callback has yet to see.
+    CHECK(select(0));auto pending=++m.voiceSerial;m.silenceUntilReady=pending;
+    m.process(f.b);CHECK(m.silenceUntilReady==pending&&m.metrics.voice==0&&m.metrics.count==1);
+    CHECK(select(0));m.stopSounds();m.process(f.b);CHECK(!m.silenceUntilReady&&clip.refs==0);
+    std::cout<<"PASS immediate Clean over 1024 queued voice changes, dry stereo plus live pad and preview, newer choice and newer lock preserved\n";
     arm(m);CHECK(m.send(pad(clip,1)));m.process(f.b);
     Command pause;pause.op=Op::Pause;pause.id=1;CHECK(m.send(pause));m.process(f.b);f.preserved();
     CHECK(m.send(pause));m.process(f.b);CHECK(m.metrics.count==1);

@@ -10,7 +10,7 @@ namespace Relay
         sealed class Performance
         {
             internal Setlist List;
-            internal bool Private,First=true,Finishing,Reserved,Waiting;
+            internal bool Private,First=true,Finishing,Reserved,Waiting,SuppressVoice;
             internal int Generation,PreviewStamp,At,Queued,Seed,BedPad,CurrentToken,BedToken;
             internal long Anchor,Due,Until,Requested;
             internal List<SetCue> Plan;
@@ -187,10 +187,10 @@ namespace Relay
         {
             var pad=Pads.FirstOrDefault(x=>x.Id==id&&!x.Missing);
             if(pad==null){FailSet("Missing pad #"+id+". Relink it or change the list.");return false;}
-            if(!run.Private&&pad.SceneVoice>0&&Settings.Channel==0)
+            if(!run.Private&&!run.SuppressVoice&&pad.SceneVoice>0&&Settings.Channel==0)
             {FailSet("Confirm the mic channel before starting a voice scene.");return false;}
             var copy=pad.Clone();copy.Mode=loop?"Loop":"Restart";
-            var owner=new SceneRun{Private=run.Private};
+            var owner=new SceneRun{Private=run.Private,SuppressVoice=run.SuppressVoice};
             if(bed)run.Bed=owner;else run.Main=owner;
             PlayCore(copy,run.Private,false,owner);
             if(performance!=run)return false;

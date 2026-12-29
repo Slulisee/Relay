@@ -29,11 +29,80 @@ namespace Relay
         static void Open(string root){
             c=new Controller();c.Notify+=s=>Console.WriteLine("notice | "+s);c.Initialize(root,true);
         }
+        static async Task CheckRecovery(string home){
+            string root=Path.Combine(home,"RepairProfile");
+            var app=new Controller();app.Initialize(root,true);
+            var media=new Media(root);
+            try{
+                var a=app.Pads[0];var b=app.Pads[1];
+                var alt=a.Clone();alt.Name="Saved edit";alt.Start=.1;
+                app.Duplicate(a);
+                var linked=app.Pads.Single(x=>x.Id!=a.Id&&x.Hash==a.Hash);
+                string zip=Path.Combine(home,"repair.zip");
+                string pack=Path.Combine(home,"matching.relaypack");
+                await app.BackupLibrary(zip);
+                app.WritePack(pack,"Old titles",new List<Pad>{b});
+                app.Save(alt);
+                a=app.Pads.Single(x=>x.Id==a.Id);
+                File.Delete(a.File);File.Delete(b.File);
+                Check(!a.Missing&&!b.Missing,"sample files removed after opening the library");
+                var token=CancellationToken.None;
+                var old=await app.InspectRecovery(zip,token);
+                Check(old.Files.Count==2&&old.Affected.Count==3&&old.Missing==3&&app.Search("missing:true").Count()==3&&!File.Exists(a.File),
+                    "preflight counts all linked pads and writes nothing");
+                bool cancelled=false;
+                try{await app.RestoreMissing(old,new CancellationToken(true));}catch(OperationCanceledException){cancelled=true;}
+                Check(cancelled&&!File.Exists(a.File)&&!File.Exists(b.File)&&!app.State.Busy,"cancelled recovery leaves no partial sound");
+                string bad=Path.Combine(home,"bad-audio.zip");File.Copy(zip,bad);
+                using(var archive=ZipFile.Open(bad,ZipArchiveMode.Update)){
+                    using(var f=archive.GetEntry("Media/"+b.Hash+".f32").Open()){
+                        int first=f.ReadByte();f.Position=0;f.WriteByte((byte)(first^1));
+                    }
+                }
+                bool damaged=false;
+                try{await app.RestoreMissing(await app.InspectRecovery(bad,token),token);}catch(InvalidDataException){damaged=true;}
+                Check(damaged&&!File.Exists(a.File)&&!File.Exists(b.File)&&!Directory.GetFiles(media.Work,"*.repair").Any(),
+                    "bad content aborts before any publish and leaves no staged file");
+                using(var archive=ZipFile.Open(bad,ZipArchiveMode.Update))archive.CreateEntry("../not-media").Open().Dispose();
+                bool invalid=false;
+                try{await app.InspectRecovery(bad,token);}catch(InvalidDataException){invalid=true;}
+                Check(invalid&&!File.Exists(Path.Combine(home,"not-media")),"unexpected archive path rejected without extraction");
+                File.WriteAllText(a.File,"do not overwrite");
+                bool collision=false;
+                try{await app.RestoreMissing(old,token);}catch(IOException){collision=true;}
+                Check(collision&&File.ReadAllText(a.File)=="do not overwrite"&&!File.Exists(b.File),"file appearing after review is never overwritten");
+                File.Delete(a.File);
+                var revised=a.Clone();revised.Name="Current edit";revised.Key="Ctrl+Alt+F6";revised.LiveSend=.5;
+                app.Save(revised);
+                bool stale=false;
+                try{await app.RestoreMissing(old,token);}catch(InvalidOperationException){stale=true;}
+                Check(stale&&!File.Exists(a.File)&&!app.State.Busy,"editing a reviewed pad requires a fresh scan");
+                a=app.Pads.Single(x=>x.Id==a.Id);
+                var partial=await app.InspectRecovery(pack,token);
+                Check(partial.Affected.Single()==b&&await app.RestoreMissing(partial,token)==1&&a.Missing&&!b.Missing&&Media.Digest(b.File)==b.Hash,
+                    "board pack restores only exact missing audio without adding its board");
+                var last=await app.InspectRecovery(zip,token);
+                app.State.Armed=true;bool blocked=false;
+                try{await app.RestoreMissing(last,token);}catch(InvalidOperationException){blocked=true;}
+                app.State.Armed=false;
+                Check(blocked&&!File.Exists(a.File),"recovery cannot start while armed");
+                Check(await app.RestoreMissing(last,token)==1&&Media.Digest(a.File)==a.Hash&&!a.Missing&&!linked.Missing&&
+                    a.Name=="Current edit"&&a.LiveSend==.5&&a.Key=="Ctrl+Alt+F6"&&a.Start==.1&&app.Pads.Count==9&&!app.Boards.Contains("Old titles"),
+                    "backup repairs linked pads together without changing edits, assignments or boards");
+                var done=await app.InspectRecovery(zip,token);
+                Check(done.Files.Count==0&&done.Missing==0&&!app.Search("missing:true").Any(),"second recovery is empty");
+                app.Undo();
+                Check(!app.Search("missing:true").Any()&&app.Pads.Any(x=>x.Name=="Saved edit"),"undo after recovery retains resolved status");
+                app.Shutdown();app=new Controller();app.Initialize(root,true);
+                Check(app.Pads.Count==9&&!app.Search("missing:true").Any(),"repaired library reopens with all sounds available");
+            }finally{app.Shutdown();}
+        }
         static async Task Run(){
             string home=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"fixture-"+Guid.NewGuid().ToString("N"));
             string root=Path.Combine(home,"library"),folder=Path.Combine(home,"inbox"),source=Path.Combine(folder,"sub");
             Environment.SetEnvironmentVariable("RELAY_DATA",root);
             Directory.CreateDirectory(source);
+            await CheckRecovery(home);
             Open(root);var m=new Media(root);
             c.SaveBoard("FX");c.PlaceBoard("FX","Game");c.SaveSmart("Quick","star:true board:Favorites <5s");
             Check(c.Search("").Count()==2&&c.Board=="Quick"&&c.ReservedName("all SOUNDS"),"saved query with AND terms and reserved names");

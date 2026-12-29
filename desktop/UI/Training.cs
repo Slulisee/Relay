@@ -145,15 +145,16 @@ namespace Relay
                 if(id==0){Message("Select a running app first.");return;}
                 app.StartLoopback(id);
             },"record",RedDim,Red);
+            launch.Padding=new Thickness(4,0,4,0);
             var cancel=Btn("Discard",()=>app.StopLoopback(false));
             Add(panel,Pair(launch,cancel));
             bool active=!Live.Loopback;
             panelTick+=()=>{
-                launch.IsEnabled=!Live.Recording||Live.Loopback;
+                launch.IsEnabled=!Live.Muted&&!app.PreparingCapture&&!app.CheckingMix&&(!Live.Recording||Live.Loopback);
                 if(active!=Live.Loopback)
                 {
                     active=Live.Loopback;
-                    Look(launch,active?"Finish & save":"Record app",active?"stop":"record",RedDim,Red);
+                    Look(launch,active?(app.ReviewRecording?"Finish & review":"Finish & save"):"Record app",active?"stop":"record",RedDim,Red);
                     cancel.IsEnabled=active;selector.IsEnabled=!active;
                 }
             };

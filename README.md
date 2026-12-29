@@ -4,13 +4,13 @@
 
 A free Windows soundboard and live voice changer. Preview a clip in your headphones, perform it through your chat mic, and get back to a clean voice with one key. No account, subscription or cloud processing.
 
-**[Download the Windows x64 preview](https://github.com/Slulisee/Relay/releases/tag/v0.6.3)** · [Installation and handbook](docs/Handbook.md) · [What's been tested](docs/Testing.md) · [MIT license](LICENSE)
+**[Download the Windows x64 preview](https://github.com/Slulisee/Relay/releases/tag/v0.6.4)** · [Installation and handbook](docs/Handbook.md) · [What's been tested](docs/Testing.md) · [MIT license](LICENSE)
 
 ![Relay's eight starter pads in the Paper theme, rendered in the offline test harness](docs/images/board.png)
 
 ## First sound in headphones
 
-1. Get **RelaySetup.exe** from [Releases](https://github.com/Slulisee/Relay/releases/tag/v0.6.3) and choose **Install Relay**. The installer follows Windows and has a four-language selector. The preview is unsigned. Checksums and a portable ZIP are included with the release.
+1. Get **RelaySetup.exe** from [Releases](https://github.com/Slulisee/Relay/releases/tag/v0.6.4) and choose **Install Relay**. The installer follows Windows and has a four-language selector. The preview is unsigned. Checksums and a portable ZIP are included with the release.
 2. Open **Audio setup → Windows audio**. Choose headphones for the monitor and leave the broadcast output empty. Click **Connect** in the panel.
 3. Click the **headphones** on Glass ping. You should hear a short cue locally. Use **Enable Local** to play the board without a broadcast device.
 
@@ -26,7 +26,16 @@ A free Windows soundboard and live voice changer. Preview a clip in your headpho
 
 Run **Check microphone**, select the correct voice channel and apply the route. Enable the output only when ready. An ordinary pad press now sends audio. The headphones button remains local. **Stop sounds** stops clips, **Clean** removes voice processing. Use a hardware or mixer master mute for privacy because the original Potato mic can return on disconnect.
 
-## New in 0.6.3
+## New in 0.6.4
+
+- **Hear the same phrase in different voices.** Connect with output off and open **Voice studio → Try my voice**. Record three seconds, then choose **Hear Clean** or **Hear voice**. Switching characters reuses the same take. Close the panel to discard it. [Private rehearsal](docs/Voices.md).
+- **Keep just the good part.** Turn on **Review before saving** under **Capture** to trim a recording or replay before adding a pad. Quick saving remains the default. [Recording guide](docs/Handbook.md#capture-and-review).
+- **Rescue missing clips.** Point [Recover missing audio](docs/Library.md#recover-missing-audio) at an old backup or board pack. Relay restores matching audio while keeping your current edits, boards and settings.
+- **Keep the loop going.** Press **Clean** during a held scene to drop the voice effect. The sounds continue until you release them or press **Stop sounds**. [Scene controls](docs/Scenes.md).
+
+![Recording review in the Windows simulator, with waveform, start and end times, private preview and save controls](docs/images/review.png)
+
+## Earlier changes in 0.6.3
 
 **Keep the first syllable.** A short sound after a pause could disappear when a learned voice shifted down. The live path now preserves those attacks. Automaton, Submarine and Tremolo also ease into modulation so the start of a word comes through. [How to compare voices](docs/Voices.md).
 

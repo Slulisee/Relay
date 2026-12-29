@@ -63,6 +63,16 @@ namespace Relay
             }
         }
         static void CheckDeferredShapes(string home){
+            var initial=Wire.Read<Pad>("{\"Name\":\"Legacy\"}");
+            Check(initial.FadeInMs==4&&initial.FadeOutMs==8&&initial.Speed==1&&initial.LiveSend==1&&initial.MonitorSend==1&&
+                initial.Priority==1&&initial.SceneVoice==-1&&initial.MaxCopies==2&&initial.DuckUnderSpeech,"legacy default mix remains intact");
+            var tuned=initial.Clone();
+            tuned.Start=.03;tuned.End=.17;tuned.Pan=-.3;tuned.FadeInMs=6;tuned.FadeOutMs=12;tuned.Speed=.75;
+            tuned.Pitch=7;tuned.CooldownMs=150;tuned.LiveSend=.45;tuned.MonitorSend=0;tuned.LoopCrossfadeMs=12;tuned.Priority=2;
+            tuned.OtherPads=2;tuned.MaxCopies=4;tuned.SceneVoice=3;
+            var independent=tuned.Clone();independent.Start=1;independent.LiveSend=0;independent.Priority=0;
+            Check(initial.Start==0&&initial.LiveSend==1&&initial.Priority==1&&tuned.Start==.03&&tuned.LiveSend==.45&&tuned.Priority==2&&
+                Wire.Json(tuned)==Wire.Json(Wire.Read<Pad>(Wire.Json(tuned))),"default and edited clones isolate every mix parameter across JSON round trips");
             string folder=Path.Combine(home,"waveforms");
             Directory.CreateDirectory(folder);
             using(var db=new Storage(Path.Combine(folder,"Relay.db"))){
@@ -72,11 +82,17 @@ namespace Relay
                     db.Set("seed","1");
                     for(int i=1;i<=600;i++){
                         var p=new Pad{Id=i,Hash=i.ToString("x64"),Name="Row "+i,Tags="check",Source=@"C:\elsewhere\Cut.wav",Peaks=new float[320]};
+                        if(i==593)p.Hash="0123456789abcdef"+"ffffffffffffffff"+"fedcba9876543210"+"0000000000000000";
                         p.Peaks[319]=i/1024f;
                         db.Put(p);
                     }
                 });
                 var rows=db.Load(true).OrderBy(x=>x.Id).ToArray();
+                var packed=rows[592];
+                string digest="0123456789abcdeffffffffffffffffffedcba98765432100000000000000000";
+                var linked=packed.Clone();linked.Hash=new string('b',64);
+                Check(packed.Deferred&&packed.Hash==digest&&linked.Hash!=packed.Hash&&packed.Deferred,
+                    "packed digest preserves every hex digit including high bits and leading zeroes, independently of clone edits");
                 var a=rows.Last();
                 var b=a.Clone();
                 Check(rows.Count(x=>x.Deferred)==472&&a.Deferred&&b.Deferred,"warm library defers cold shapes and the clone stays lazy");
@@ -85,6 +101,8 @@ namespace Relay
                 Check(b.Peaks[319]==600/1024f&&!a.Deferred&&a.Peaks==b.Peaks,"a damaged view falls back to one shared canonical shape");
                 sql.Invoke(db,new object[]{"DELETE FROM pad_view_1 WHERE id=599",new string[0]});
                 Check(rows[598].Peaks[319]==599/1024f,"a missing view falls back to canonical peaks");
+                Check(packed.Peaks[319]==593/1024f&&packed.Hash==digest&&linked.Peaks==packed.Peaks,
+                    "loading a shape leaves the full asset identifier unchanged");
                 var old=rows[597];
                 var next=old.Clone();next.Hash=new string('a',64);next.Peaks=new float[]{.25f};
                 db.Tx(()=>db.Put(next));
@@ -102,6 +120,7 @@ namespace Relay
                 Check(pad.Deferred&&pad.Missing&&pad.File.EndsWith(pad.Hash+".f32")&&copy.File=="preview.f32",
                     "lazy path preserves missing flags and an explicit clone path");
                 Check(owner.Search("file:cut").Count()==600&&!owner.Search("file:elsewhere").Any()&&
+                    owner.Search("FILE:CUT.WAV").Count()==600&&!owner.Search("file:elsewhere\\cut").Any()&&
                     owner.Search("\"596 check\"").Single().Id==596&&pad.Deferred,"filters and phrases preserve results without loading waveform buffers");
                 owner.Bulk(null,new List<int>{596});
                 owner.Undo();

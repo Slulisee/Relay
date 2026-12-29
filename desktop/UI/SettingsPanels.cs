@@ -187,11 +187,17 @@ namespace Relay
             var mic=Btn("Listen",()=>{ToggleListen();sync();},"mic",Tile,Muted,"Monitor the microphone locally");
             var pads=Btn("Monitor",()=>{ToggleMonitor();sync();},"phones",Tile,Muted,"Hear live pads on your monitor");
             var local=Pair(mic,pads);Add(panel,local);
-            bool? previousListen=null,previousMonitor=null;
+            bool? previousListen=null,previousMonitor=null,previousAvailable=null;
             sync=()=>{
                 bool visible=!Ui.Visible(voiceArea)||!Ui.Visible(listen)||!Ui.Visible(monitor);
                 if(Ui.Visible(local)!=visible)Ui.Show(local,visible);
                 if(!visible)return;
+                mic.IsEnabled=CanListen();
+                if(previousAvailable!=mic.IsEnabled){
+                    previousAvailable=mic.IsEnabled;
+                    Loc.Tip(mic,mic.IsEnabled?"Monitor the microphone locally":"Listen needs a selected mic channel and live output. Try my voice works with output off.");
+                    ToolTipService.SetShowOnDisabled(mic,true);
+                }
                 if(previousListen!=S.Listen){
                     previousListen=S.Listen;
                     Look(mic,"Listen · "+(S.Listen?"On":"Off"),"mic",S.Listen?LilacDim:Tile,S.Listen?Lilac:Muted);
@@ -240,6 +246,7 @@ namespace Relay
             var all=new List<Button>();
             var current=Note("",Mint);
             Add(panel,current,0);
+            Add(panel,Btn("Try my voice",OpenPhrase,"phones",MintDim,Mint));
             var bank=new UniformGrid{Columns=3};var neural=new UniformGrid{Columns=3};
             for(int i=0;i<Controller.Voices.Length;i++)
             {
@@ -303,13 +310,17 @@ namespace Relay
         }
         void OpenCapture()
         {
+            if(app.HasCaptureReview){OpenCaptureReview(app.CaptureReview);return;}
             var panel=PanelView("Capture & replay");
-            Add(panel,Note("Record a mic clip, then save it to a pad or discard it. New clips never play automatically."),0);
+            var mode=Switch("Review before saving",S.ReviewCaptures,v=>{S.ReviewCaptures=v;app.ApplySettings();});
+            Add(panel,mode,0);
+            var hint=Note("",Muted,12);Add(panel,hint,5);
             var elapsed=T("Ready",24,Ink,true); Add(panel,elapsed);
             var capture=Btn("Start recording",app.Capture,"record",RedDim,Red);
+            capture.Padding=new Thickness(4,0,4,0);
             var cancel=Btn("Discard",app.CaptureCancel);
             Add(panel,Pair(capture,cancel));
-            Add(panel,Btn("Mix check",OpenMixReview,"phones"));
+            var mix=Btn("Mix check",OpenMixReview,"phones");Add(panel,mix);
             Section(panel,"Instant replay");
             Add(panel,Note("Keep only the selected number of seconds of microphone history in memory. Choose Off to disable the replay buffer."));
             var modes=new[]{0,5,15,30};
@@ -319,7 +330,11 @@ namespace Relay
             foreach(int seconds in modes)
             {
                 int n=seconds;
-                var b=Btn(n==0?"Off":n+" s",()=>{S.Replay=n;app.ApplySettings();repaint();});
+                var b=Btn(n==0?"Off":n+" s",()=>{
+                    if(app.PreparingCapture||app.CheckingMix||Live.Recording||app.HasCaptureReview)return;
+                    if(n!=0&&(!Live.Attached||Live.Muted))return;
+                    S.Replay=n;app.ApplySettings();repaint();
+                });
                 choices.Add(b);buttons.Children.Add(Space(b,2,0,2));
             }
             Add(panel,buttons);repaint();
@@ -328,20 +343,31 @@ namespace Relay
             Section(panel,"Make a sound");
             Add(panel,Pair(Btn("Text to speech",OpenSpeech),Btn("Create effect",OpenEffects)));
             int replayBefore=-1;
-            bool rec=!Live.Recording;
+            bool rec=!Live.Recording,review=!S.ReviewCaptures;
             panelTick=()=>{
+                if(app.HasCaptureReview){OpenCaptureReview(app.CaptureReview);return;}
+                bool busy=app.PreparingCapture||app.CheckingMix;
+                mode.IsEnabled=mix.IsEnabled=!Live.Recording&&!busy;
+                if(review!=S.ReviewCaptures){
+                    review=S.ReviewCaptures;
+                    hint.Text=review?"Trim mic, app and replay recordings before adding a pad. No automatic playback.":
+                        "Finish adds a pad immediately. New clips never play automatically.";
+                    Look(save,review?"Review recent audio":"Save recent audio",review?"phones":"plus",Tile,Ink);
+                }
                 if(rec!=Live.Recording)
                 {
                     rec=Live.Recording;
-                    Look(capture,rec?"Finish & save":"Record mic",rec?"stop":"record",RedDim,Red);
+                    Look(capture,rec&&!Live.Loopback?(app.ReviewRecording?"Finish & review":"Finish & save"):"Record mic",
+                        rec&&!Live.Loopback?"stop":"record",RedDim,Red);
                 }
-                cancel.IsEnabled=rec;
-                bool available=Live.Attached&&!Live.Muted&&!Live.Recording;
+                cancel.IsEnabled=rec&&!Live.Loopback;
+                bool available=Live.Attached&&!Live.Muted&&!Live.Recording&&!busy;
+                buttons.IsEnabled=!busy&&!rec;
                 if(choices[1].IsEnabled!=available)for(int i=1;i<choices.Count;i++)choices[i].IsEnabled=available;
                 if(replayBefore!=S.Replay){replayBefore=S.Replay;repaint();}
-                save.IsEnabled=S.Replay>0&&Live.Attached&&!Live.Muted&&!Live.Recording;
-                elapsed.Text=rec?"●  "+Time(app.CaptureSeconds):Live.Attached?"Ready":"Offline";
-                capture.IsEnabled=(Live.Attached||rec)&&!Live.Loopback;
+                save.IsEnabled=S.Replay>0&&available;
+                elapsed.Text=rec?"●  "+Time(app.CaptureSeconds):app.PreparingCapture?"Preparing draft":Live.Attached?"Ready":"Offline";
+                capture.IsEnabled=!busy&&!Live.Muted&&(Live.Attached||rec)&&!Live.Loopback;
             };
             LoopbackControls(panel);panelTick();
         }

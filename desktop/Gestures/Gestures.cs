@@ -69,7 +69,7 @@ namespace Relay
 
     public partial class Controller
     {
-        internal event Action CancelGestures;
+        internal event Action CancelGestures,CancelVoiceGestures;
         internal void ResetGestures(){CancelGestures?.Invoke();}
         internal Action RunGesture(Gesture g){
             if(!g.Valid||!g.Permitted(State))return null;

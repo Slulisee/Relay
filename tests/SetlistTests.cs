@@ -123,6 +123,15 @@ namespace Relay
             app.Stop();await Wait(()=>app.State.Playing==0,"global stop clears unrelated pad");
             app.StartSetlist(show,false);app.Stop();await Task.Delay(610);
             Check(app.ActiveSetlist==null&&app.State.Playing==0,"stop cancels count-in");
+            var oldVoice=pads[1].SceneVoice;
+            pads[1].SceneVoice=3;
+            app.Voice(2);await Wait(()=>app.State.Voice==2,"voice before setlist Clean");
+            app.StartSetlist(show,false);app.Voice(0);
+            await Wait(()=>app.IsPlaying(pads[1])&&app.IsPlaying(pads[7]),"Clean preserves pending setlist and bed");
+            await Task.Delay(90);
+            Check(app.State.Voice==0,"linked voice in previously started setlist stays cancelled");
+            app.CancelSetlist();await Wait(()=>app.State.Playing==0,"cleaned setlist releases normally");
+            pads[1].SceneVoice=oldVoice;
             app.StartSetlist(show,false);await app.ArmAsync(false);
             await Wait(()=>!app.State.Armed&&app.ActiveSetlist==null,"disarm cancels schedule");
             await app.ArmAsync(true);await Wait(()=>app.State.Armed,"rearmed after disarm");

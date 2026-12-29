@@ -23,6 +23,8 @@ if($LASTEXITCODE){throw 'Mix snapshot tests failed'}
 & "$root\native\tests\MixExport.ps1"
 & "$root\tests\ReceiverTests.ps1" -Binary "$root\native\out\Release\RelayReceiver.exe"
 & "$root\tests\MixReviewTests.ps1"
+& "$root\tests\CaptureReviewTests.ps1" -NativeConfig Release
+& "$root\tests\PhraseTests.ps1" -NativeConfig Release
 & "$root\tests\LoudnessTests.ps1"
 & "$root\tests\MatchingTests.ps1"
 & "$root\tests\ReadyPadTests.ps1"

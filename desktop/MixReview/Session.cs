@@ -39,7 +39,7 @@ namespace Relay
                 return "Connect an unmuted route first.";
             if(tap!=ReviewTap.Mix&&Settings.Standalone)return "The B1 receiver needs Potato.";
             if(tap!=ReviewTap.Receiver&&!State.Armed)return "Enable output to check the processed mix.";
-            if(State.Recording||State.Loopback||capturePending||State.Preview||previewToken!=0||
+            if(HasCaptureReview||CaptureReviewBusy||State.Recording||State.Loopback||capturePending||State.Preview||previewToken!=0||
                PrivateScene||PrivateSetlist||CheckingMix)return "Finish the current recording or preview first.";
             return "";
         }

@@ -137,6 +137,25 @@ void tests(){
     auto q=h.summarize();REQUIRE(q.total==1000&&q.median==52&&q.p99==136&&q.p999==1152);
     h.clear();REQUIRE(h.summarize().total==0);
     cout<<"PASS histogram boundaries, overflow, nearest-rank p50, p99 and p99.9"<<endl;
+    for(bool smallFirst:{true,false}){
+        Metrics samples;
+        for(int i=0;i<1000;++i)samples.duration(400,48000,(i<999)==smallFirst?64:512);
+        auto ratios=samples.timing.summarizePeriods();
+        REQUIRE(samples.timing.summarize().p99==400&&ratios.total==1000);
+        REQUIRE(ratios.p99==(smallFirst?300u:38u)&&ratios.p999==ratios.p99);
+        samples.timing.clear();REQUIRE(samples.timing.summarizePeriods().total==0);
+    }
+    Metrics edges;
+    for(int i=0;i<1000;++i)edges.duration(i<990?2000:3500,48000,480);
+    auto periods=edges.timing.summarizePeriods();
+    REQUIRE(periods.p99==200&&periods.p999==350);
+    edges.duration(10666666,48000,512,1000000000);
+    REQUIRE(edges.misses==0&&edges.lastUs==10667);
+    edges.duration(10666667,48000,512,1000000000);
+    REQUIRE(edges.misses==1);
+    edges.duration(10000000,48000,480,1000000000);
+    REQUIRE(edges.misses==2);
+    cout<<"PASS changing periods in both directions, exact budget edges and sub-microsecond deadline checks"<<endl;
     auto c=make_unique<Controller>(false);
     auto send=[&](string line,bool expect=true){auto r=c->execute(line);if(r.starts_with("OK")!=expect)throw runtime_error(line+" returned "+r);return r;};
     auto status=[&]{return fields(send("STATUS"));};
@@ -191,6 +210,9 @@ void tests(){
     send("ARM\t0");send("OPTIONS\t1\t1\t0\t1\t.2\t0\t0");
     cout<<"PASS latest mic channel retained across rapid mute/disarm and re-arm, busy first block rejected"<<endl;
     auto stats=fields(send("HEALTH"));REQUIRE(stats.size()==15&&stoi(stats[2])>=2&&stats[13]=="48000");
+    auto usage=fields(send("HEALTH\tPERIOD"));
+    REQUIRE(usage.size()==18&&usage[1]=="2"&&stoi(usage[15])>=2&&stoi(usage[16])<=stoi(usage[17]));
+    send("HEALTH\tUNKNOWN",false);
     for(auto condition:{Boost,EQ}){
         state=condition;until([&]{auto r=fields(send("HEALTH"));return condition==Boost?r[10]=="6":r[11]=="1";});
     }

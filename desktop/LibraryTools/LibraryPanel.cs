@@ -18,7 +18,7 @@ namespace Relay
         }
         public string SupportReport(){
             return String.Join("\n",new[]{
-                "Relay 0.6.3 · Windows "+Environment.OSVersion.Version,
+                "Relay 0.6.4 · Windows "+Environment.OSVersion.Version,
                 simulated?"Simulation":Settings.Standalone?"Standalone":"Voicemeeter",
                 State.Attached?"Attached":"Disconnected",
                 State.Rate+" Hz · "+State.Frames+" frames · "+Wire.F(State.CallbackUs)+" µs",
@@ -132,6 +132,7 @@ namespace Relay
                 var f=new SaveFileDialog{FileName="Relay-"+DateTime.Now.ToString("yyyyMMdd-HHmm"),Filter="ZIP|*.zip",AddExtension=true,OverwritePrompt=true,DefaultExt=".zip"};
                 if(f.ShowDialog(this)==true)app.BackupTo(f.FileName);
             }));
+            Add(panel,Btn("Recover missing audio",OpenRecovery,"undo"));
         }
     }
 }

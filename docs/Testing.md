@@ -1,6 +1,6 @@
 # Build, tests and remaining work
 
-Relay 0.6.3 is a **Windows x64 preview**. Use these results as examples from specific runs. It has separate simulated-host and hardware tests. No test in the default build opens a real audio callback or arms a real microphone.
+Relay 0.6.4 is a **Windows x64 preview**. Use these results as examples from specific runs. It has separate simulated-host and hardware tests. No test in the default build opens a real audio callback or arms a real microphone.
 
 ## Build from a checkout
 
@@ -24,6 +24,25 @@ The last command opens a separate simulation library and synthetic host. Exit th
 The extensions suite runs 50 [OBS checks](../tests/ObsTests.cs) against a fake WebSocket server on loopback. It requires Node.js 22+ and free loopback port 47632. The VST3 build and packaging retrieve pinned interface headers on first use and check a fixed SHA-256 digest. The Stream Deck packaging command installs a pinned Elgato CLI under build. For the optional Windows ML comparison see [voice test requirements](Voices.md). FFmpeg with libopus and a Windows desktop speech recognizer enable the optional codec and dictation checks.
 
 Packaging creates `dist\RelaySetup.exe`, a portable ZIP and SHA256SUMS.txt. The Stream Deck plugin is separate and included in the hashes if built first. Build the installer from a clean checkout. The installer refuses a staging payload whose file list disagrees with its allowlist.
+
+## 0.6.4 recording, recovery and emergency controls
+
+The standard suite includes the [phrase controller](../tests/PhraseTests.cs), [tap and preview planes](../tests/PhraseTests.cpp) and [capture review](../tests/CaptureReviewTests.cs). The selected-app fixture substitutes a local helper that generates a WAV. These checks do not capture real applications. Run individual checks after building the release.
+
+```powershell
+.\tests\PhraseTests.ps1
+.\tests\CaptureReviewTests.ps1
+.\tests\LibraryTests.ps1
+.\tests\StorageFaultTests.ps1
+.\tests\Test-DesktopUI.ps1 -WithScenes
+```
+
+- **Temporary rehearsal** checks three rates and three channel choices. Nine generated cases preserved 116,441,856 samples bit for bit while exercising the private tap, playback and interruptions. Tests also cover denied arming, silence, changed route, expired session and no phrase files.
+- **Review before saving** checks sample-accurate range export, cancellation during a save, disarm, lock, replay, restarting a recording quickly and stale file cleanup. Closing the review keeps it available for later in the session. Closing the voice comparison discards its temporary phrase.
+- **Recovery** tests linked sounds, deleted media, wrong hashes, late collisions, cancellation and retention of editor state. The [memory trial](Performance.md#libraries-with-many-different-sounds-in-064) describes the two 50,000-pad fixtures.
+- **Clean** failed a new test with 1,024 queued voice changes on the previous implementation. The updated mixer restores dry stereo with both a live pad and a private preview still playing. A newer voice lock still takes priority. Overlapping scenes keep their sounds until release or Stop. [Signal check](Signal.md) estimates load using each individual block's period.
+
+An early five-minute run stopped after one 19.43 ms callback against a 10.67 ms period. The failure appeared by 153 seconds with 14,572 active callbacks while other suites were running. No drops or overflows were reported. The measurement includes scheduling delays. It does not isolate a cause or establish what a caller would hear.
 
 ## 0.6.3 short sounds and idle memory
 

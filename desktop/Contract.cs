@@ -8,7 +8,14 @@ namespace Relay
     public sealed class Pad
     {
         public int Id;
-        public string Name="", Board="Favorites", Tags="", Source="", Hash="", Key="", Group="", Mode="Restart", Color="#8CE9C5";
+        public string Name="", Board="Favorites", Tags="", Source="", Key="", Group="", Mode="Restart", Color="#8CE9C5";
+        // Cold rows share their packed media ID with the waveform handle.
+        // Drafts, relinks and legacy JSON still use the full text identifier.
+        object asset="";
+        public string Hash {
+            get{return asset is Storage.DeferredShape shape?shape.Hash:(string)asset;}
+            set{asset=value;}
+        }
         // Stored pads share a media root. An explicit path (draft, render or
         // relink) always replaces the binding, including on a cloned pad.
         object file="";
@@ -17,16 +24,38 @@ namespace Relay
             set{file=value;}
         }
         internal void BindMedia(Media media){file=media;}
-        public double Duration, Start, End, GainDb, Pan, FadeInMs=4, FadeOutMs=8, Speed=1, Pitch, CooldownMs;
-        public double PeakDb, Loudness;
+        public double Duration, GainDb, PeakDb, Loudness;
         public bool Favorite, Reverse, Normalize, Missing;
-        // Field initializers preserve both sends and normal ducking for older libraries and packs.
-        public double LiveSend=1, MonitorSend=1, LoopCrossfadeMs;
-        public bool DuckUnderSpeech=true, VolumeLocked;
-        public int Priority=1; // 0 low, 1 normal, 2 high
-        public bool ProtectPlayback;
-        public int OtherPads; // 0 mix, 1 mute during playback, 2 stop when triggered
-        public int MaxCopies=2, Uses;
+        public bool DuckUnderSpeech=true, VolumeLocked, ProtectPlayback;
+        public int Uses, Artwork=-1;
+        // An untouched sound has no per-pad editor allocation. The defaults
+        // also cover legacy boards without sends, crossfade or scene settings.
+        sealed class Edits
+        {
+            public double Start, End, Pan, FadeInMs=4, FadeOutMs=8, Speed=1, Pitch, CooldownMs;
+            public double LiveSend=1, MonitorSend=1, LoopCrossfadeMs;
+            public int Priority=1, OtherPads, MaxCopies=2, SceneVoice=-1;
+            public Edits Clone(){return (Edits)MemberwiseClone();}
+        }
+        static readonly Edits defaults=new Edits();
+        Edits edits;
+        Edits Values=>edits??defaults;
+        Edits Edit=>edits??(edits=new Edits());
+        public double Start {get=>Values.Start;set{if(value!=Values.Start)Edit.Start=value;}}
+        public double End {get=>Values.End;set{if(value!=Values.End)Edit.End=value;}}
+        public double Pan {get=>Values.Pan;set{if(value!=Values.Pan)Edit.Pan=value;}}
+        public double FadeInMs {get=>Values.FadeInMs;set{if(value!=Values.FadeInMs)Edit.FadeInMs=value;}}
+        public double FadeOutMs {get=>Values.FadeOutMs;set{if(value!=Values.FadeOutMs)Edit.FadeOutMs=value;}}
+        public double Speed {get=>Values.Speed;set{if(value!=Values.Speed)Edit.Speed=value;}}
+        public double Pitch {get=>Values.Pitch;set{if(value!=Values.Pitch)Edit.Pitch=value;}}
+        public double CooldownMs {get=>Values.CooldownMs;set{if(value!=Values.CooldownMs)Edit.CooldownMs=value;}}
+        public double LiveSend {get=>Values.LiveSend;set{if(value!=Values.LiveSend)Edit.LiveSend=value;}}
+        public double MonitorSend {get=>Values.MonitorSend;set{if(value!=Values.MonitorSend)Edit.MonitorSend=value;}}
+        public double LoopCrossfadeMs {get=>Values.LoopCrossfadeMs;set{if(value!=Values.LoopCrossfadeMs)Edit.LoopCrossfadeMs=value;}}
+        public int Priority {get=>Values.Priority;set{if(value!=Values.Priority)Edit.Priority=value;}}
+        public int OtherPads {get=>Values.OtherPads;set{if(value!=Values.OtherPads)Edit.OtherPads=value;}}
+        public int MaxCopies {get=>Values.MaxCopies;set{if(value!=Values.MaxCopies)Edit.MaxCopies=value;}}
+        public int SceneVoice {get=>Values.SceneVoice;set{if(value!=Values.SceneVoice)Edit.SceneVoice=value;}}
         public long LastUsed;
         // A published waveform is shared by clones and identical library rows.
         // Analysis always assigns a new buffer before it writes a single peak.
@@ -35,11 +64,14 @@ namespace Relay
             get{return peaks is Storage.DeferredShape shape?shape.Resolve():(float[])peaks;}
             set{peaks=value;}
         }
-        internal void DeferShape(Storage.DeferredShape shape){peaks=shape;}
+        internal void DeferShape(Storage.DeferredShape shape){asset=peaks=shape;}
         internal bool Deferred=>peaks is Storage.DeferredShape shape&&!shape.Loaded;
-        public int SceneVoice=-1, Artwork=-1;
         public string Transcript="";
-        public Pad Clone(){return (Pad)MemberwiseClone();}
+        public Pad Clone(){
+            var copy=(Pad)MemberwiseClone();
+            copy.edits=edits?.Clone();
+            return copy;
+        }
         // Start, End, Duration in seconds, End=0 means end of source. Pan -1 to 1.
     }
     public sealed partial class Settings

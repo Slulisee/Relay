@@ -2,6 +2,23 @@
 
 Relay has Clean, 20 fixed DSP effects, three learned colors, one active personal timbre and a [customizable voice rack](Rack.md). The live path runs on the CPU. The optional CUDA provider is available for offline comparisons in Voice lab. Voice processing affects your selected microphone. The soundboard mixes afterwards, so a radio effect leaves clips intact.
 
+## Try your voice before going live
+
+**Leave calls first.** Disarming Relay stops its live additions. Potato can still send the original B1 mix to applications. Keep other sources off B1, use headphones at low volume and confirm that A1 or the Windows monitor is private. Direct monitoring can cause a second copy of your own voice.
+
+1. Connect the route and confirm your microphone channel in **Audio setup**. Leave output disarmed. Finish or discard other recordings and previews and turn off replay.
+2. Open **Voice studio → Try my voice**. Pick a voice such as Dispatch. Choose **Record 3 seconds** once and speak a short phrase. Nothing plays automatically.
+3. Use **Hear Clean** and **Hear voice** to compare in headphones. Choose **Stop preview** before switching. Change the voice to reuse the same phrase. This leaves your live selection alone. My timbre requires a working personal profile.
+4. Choose **Discard take** to try again. Closing the panel, hiding the app, muting, losing the route or reaching 90 seconds from the recording request discards the phrase. Enabling output stays blocked while the temporary session is active.
+
+The comparison uses the current controls and the enabled rack on the changed version. Both versions use a common integrated loudness target of at most −23 LUFS, limited by a +12 dB gain cap and −2 dBTP headroom for each. Silence or a reading below −65 LUFS stops the comparison. A short render can cut off echo tails. This offline CPU render excludes the live worker delay, Potato master, receiver, game and chat processing. Use [Mix check](Receiver.md) for a separate receiver test.
+
+The app creates no pad, audio file or voice profile. A separate three-second tap keeps speech out of recording and replay history. The engine shares temporary samples through a current-user-only Windows memory mapping and clears that mapping on release. The native capture storage is scrubbed and can stay allocated for reuse until disconnect. Ordinary process memory can be paged by Windows. The app makes no secure-erasure guarantee for the operating system.
+
+**Listen** monitors the live mic and needs an active output and a selected channel. It switches off on disarm. The separate pad monitor control can stay enabled.
+
+Developers can run [PhraseTests.ps1](../tests/PhraseTests.ps1) after building the native helpers. The [native fixture](../tests/PhraseTests.cpp) compares individual samples at 44.1, 48 and 96 kHz. The [desktop fixture](../tests/PhraseTests.cs) uses a private simulator to exercise capture, comparison, command rejection, cleanup and four interface languages. These checks use generated signals without opening hardware.
+
 ## Recover after a paused voice
 
 If a learned voice stops responding, **Voice lock** silences its speech while the engine is still running. Independent pads can continue. If you need total silence, mute at your hardware or the mixer master. A disconnected Potato insert can pass the original microphone.

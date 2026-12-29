@@ -209,7 +209,7 @@ struct Standalone::Impl {
                     for(UINT32 i=0;i<frames;i++)mem->capture.take(mem->src[2][i],mem->src[3][i]);
                     auto t=std::chrono::steady_clock::now();
                     mixer.process(mem->b);
-                    mixer.metrics.duration(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now()-t).count(),48000,frames);
+                    mixer.metrics.duration(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-t).count(),48000,frames,1000000000);
                     bool canSend=broadcast.output&&live()&&state==mixer.status.load();
                     BYTE* data=nullptr;check(monitor.output->GetBuffer(frames,&data),"Write monitor");
                     auto p=reinterpret_cast<float*>(data);

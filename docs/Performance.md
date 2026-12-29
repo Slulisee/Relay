@@ -77,6 +77,19 @@ In a 0.6.3 development run the shared-asset fixture drew its first board in 586 
 
 A separate warm reopen with **50,000 distinct files** drew the first board in 857 ms. The offscreen desktop alone used 120.79 MiB after hiding, with 49,872 waveforms still deferred. The test read and checked all 50,000 shapes after that measurement. This is a different fixture from the eight-asset pressure test above.
 
+## Libraries with many different sounds in 0.6.4
+
+The desktop now stores nondefault clip edits separately and shares a packed media ID with each deferred waveform. A clone carries an independent copy of the edits. Filename searches scan just the final component of the existing path. On libraries of 500 pads or more, Relay lists the media folder while it loads the database. The database and pack formats remain unchanged.
+
+| Windows x64 development check | Observed |
+|---|---|
+| Warm launch, 50,000 rows sharing eight files | First offscreen board at 645.2 ms. The synthetic engine acknowledged the first pinned sound at 777.4 ms. |
+| Dispatch, 16 loops, 100 queries at each pace | The 95th percentile from input through bitmap was 35.05 ms at normal pace and 44.64 ms under continuous input. Maximum 63.09 ms. Both processes used 175.77 MiB after the pass. Zero misses, drops or overflows across 876 audio blocks. |
+| 50,000 distinct files, warm, desktop alone | First board at 859.9 ms. 102.79 MiB hidden with 49,872 waveforms deferred. All 50,000 waveforms verified afterwards. |
+| Separate private Windows desktop, full program and simulated engine | The 0.6.3 ZIP used 132.906 MiB with the 50,000 distinct files. A development desktop paired with the prior engine used 114.027 MiB. Medians use three tray cycles at three seconds hidden each. |
+
+The offscreen tests start the stopwatch inside the harness. The private desktop test includes process creation and waits for a visible, enabled pad. In the last development trial that took 1.073 seconds from launch and 72.44 ms when restoring from the tray. Its UI Automation clear action could take over two seconds. These timings do not establish cold disk speed, physical keystroke latency, long-clip decoding or performance while gaming.
+
 ## Reproduce
 
 Use the repository root in PowerShell with Visual Studio Build Tools and a matching native test or release build. The harness creates its own fixtures under `build\responsiveness-tests`. It never points the controller at the active library. Allow space for a roughly 560 MiB database plus transient SQLite files per fixture.

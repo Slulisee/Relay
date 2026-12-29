@@ -154,7 +154,7 @@ namespace Relay
             if(!preview&&p.LiveSend<=0&&(p.MonitorSend<=0||!Settings.Monitor)){
                 Message("Both pad sends are silent. Check pad levels and monitoring.");return;
             }
-            int generation=revision,me=++nextToken;
+            int generation=revision,voiceGeneration=cleanRevision,me=++nextToken;
             if(me>=1000000000){nextToken=1;me=1;}
             long start=time.ElapsedMilliseconds;
             int id=draft?999999999:p.Id;
@@ -192,7 +192,7 @@ namespace Relay
                     group=groupIds.Count+1;groupIds[groupName]=group;
                 }
                 bool loop=preview?repeatPreview:p.Mode=="Loop"||p.Mode=="Hold loop";
-                bool voiceOnPlay=!preview&&VoiceOnPlay(p);
+                bool voiceOnPlay=!preview&&VoiceOnPlay(p)&&(run==null||!run.SuppressVoice);
                 int a=Media.Baked(p)?0:(int)Math.Round(p.Start*Media.Hz),b=Media.Baked(p)?0:(int)Math.Round(p.End*Media.Hz);
                 for(int attempt=0;attempt<2;attempt++){
                     await Load(p,id,attempt!=0);
@@ -207,7 +207,7 @@ namespace Relay
                             admitted=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
                             admissions[me]=admitted;
                         }
-                        if(voiceOnPlay&&!heldVoice&&admitted==null){HoldVoice("scene/"+me,p.SceneVoice,true);heldVoice=true;}
+                        if(voiceOnPlay&&!heldVoice&&admitted==null&&voiceGeneration==cleanRevision){HoldVoice("scene/"+me,p.SceneVoice,true);heldVoice=true;}
                         object[] play={"PLAY",id,me,preview?1:0,loop?1:0,Wire.F(Media.Gain(p)),Wire.F(p.Pan),a,b,(int)p.FadeInMs,(int)p.FadeOutMs,group,p.Mode=="Overlap"?p.MaxCopies:1,
                             Wire.F(p.LiveSend),Wire.F(p.MonitorSend),p.DuckUnderSpeech?1:0,p.OtherPads,Wire.F(p.LoopCrossfadeMs)};
                         if(!preview&&(p.Priority!=1||p.ProtectPlayback)){
@@ -230,7 +230,7 @@ namespace Relay
                     }
                 }
                 if(!valid()){await Send("RELEASE",me);if(heldVoice)HoldVoice("scene/"+me,p.SceneVoice,false);return;}
-                if(voiceOnPlay&&!heldVoice){HoldVoice("scene/"+me,p.SceneVoice,true);heldVoice=true;}
+                if(voiceOnPlay&&!heldVoice&&voiceGeneration==cleanRevision){HoldVoice("scene/"+me,p.SceneVoice,true);heldVoice=true;}
                 entries[me]=new Instance{Pad=p,Token=me,Time=queued,Preview=preview,Loop=loop,Started=admitted!=null};
                 if(!preview){
                     if(p.LiveSend>0&&p.OtherPads==2)CancelLaunching(x=>x.Id!=p.Id);

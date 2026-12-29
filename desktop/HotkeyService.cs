@@ -31,6 +31,7 @@ namespace Relay
             public string Name;
             public Action Down,Up;
             public GestureLatch Latch;
+            public bool VoiceGesture;
         }
         readonly Dictionary<int,Binding> registered=new Dictionary<int,Binding>();
         readonly List<Binding> bindings=new List<Binding>();
@@ -52,6 +53,7 @@ namespace Relay
             window.Deactivated+=Blur;
             app.HotkeysChanged+=Rebind;
             app.CancelGestures+=Cancel;
+            app.CancelVoiceGestures+=CancelVoices;
             Microsoft.Win32.SystemEvents.SessionSwitch+=SessionChanged;
             window.PreviewMouseDown+=SideDown;window.PreviewMouseUp+=SideUp;
             timer.Tick+=Tick;timer.Start();
@@ -59,6 +61,11 @@ namespace Relay
         }
         void SessionChanged(object sender,Microsoft.Win32.SessionSwitchEventArgs e){
             if(!window.Dispatcher.HasShutdownStarted)window.Dispatcher.BeginInvoke(new Action(Cancel));
+        }
+        void CancelVoices(){
+            // Cancel pending key-up, double tap and toggle state. Keep physical
+            // key ownership until release, including unrelated held sounds.
+            foreach(var b in bindings)if(b.VoiceGesture)b.Latch.Cancel();
         }
         void Cancel(){
             foreach(var b in bindings)b.Latch?.Cancel();
@@ -98,7 +105,7 @@ namespace Relay
             }
             foreach(var g in opts.Gestures){
                 var latch=new GestureLatch(g.Mode,opts.DoubleTapMs,()=>app.RunGesture(g));
-                Add(g.Key,()=>{if(g.Permitted(app.State))latch.Press(clock.ElapsedMilliseconds);else latch.Cancel();},latch.Up,latch);
+                Add(g.Key,()=>{if(g.Permitted(app.State))latch.Press(clock.ElapsedMilliseconds);else latch.Cancel();},latch.Up,latch,g.Target=="Switch voice");
             }
             if(opts.GlobalKeys){
                 int code=0x2910;
@@ -118,7 +125,7 @@ namespace Relay
                 }
             }
         }
-        void Add(string name,Action down,Action up=null,GestureLatch latch=null){
+        void Add(string name,Action down,Action up=null,GestureLatch latch=null,bool voiceGesture=false){
             if(String.IsNullOrWhiteSpace(name))return;
             uint mods=0;Key key=Key.None;
             int side=name=="Mouse 4"?5:name=="Mouse 5"?6:0;
@@ -131,7 +138,7 @@ namespace Relay
             }
             int vk=side==0?KeyInterop.VirtualKeyFromKey(key):side;
             if(vk<=0||bindings.Exists(x=>x.Vk==vk&&x.Mods==mods)){app.Message("Duplicate or unknown shortcut · "+name);return;}
-            bindings.Add(new Binding{Vk=vk,Mods=mods,Down=down,Up=up,Name=name,Latch=latch});
+            bindings.Add(new Binding{Vk=vk,Mods=mods,Down=down,Up=up,Name=name,Latch=latch,VoiceGesture=voiceGesture});
         }
         bool Editing(){return window.StudioHasFocus||!window.IsEnabled||window.IsActive&&(window.IsCapturingKey||Keyboard.FocusedElement is TextBoxBase||Keyboard.FocusedElement is System.Windows.Controls.PasswordBox);}
         void Press(Binding b){
@@ -206,6 +213,7 @@ namespace Relay
             timer.Stop();Clear();
             Microsoft.Win32.SystemEvents.SessionSwitch-=SessionChanged;
             app.CancelGestures-=Cancel;
+            app.CancelVoiceGestures-=CancelVoices;
             window.PreviewMouseDown-=SideDown;window.PreviewMouseUp-=SideUp;
             source.RemoveHook(Hook);app.HotkeysChanged-=Rebind;
             window.PreviewKeyDown-=Down;window.PreviewKeyUp-=Up;window.Deactivated-=Blur;

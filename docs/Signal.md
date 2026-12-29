@@ -16,7 +16,9 @@ If Relay loses its route, the live meters and playing indicators clear. Check th
 
 At 48 kHz, 512 frames last 10.67 ms. The callback has to finish before the next block. The numbers in this panel describe callback work in **microseconds** since connection. For example, p99 ≤ 160 means at least 99% of sampled blocks took at most 160 µs. A dash means no bound is available. The [fixed histogram](../native/CallbackStats.h) rounds up, with wider intervals for longer callbacks. Sampling a running host is approximate.
 
-The panel collects at least 1,000 observations before evaluating the p99 and p99.9 budgets of 20% and 35% of the current block period. **Misses** count observed durations at or beyond one period. **Drops** include rejected or starved playback work. **Overflows** count full mixer command queues. Any nonzero count takes precedence over a good percentile. A clean run cannot establish mouth-to-ear delay, network behavior or device stability. For a paired return recording see [Listening test](Listening.md).
+The **Share of each block’s period** line shows the fraction of time used by each callback, rounded up to a tenth of a percentage point. The panel evaluates p99 and p99.9 against budgets of 20% and 35% after at least 1,000 observations. Each block keeps its own deadline even when the frame count changes. For example, 400 µs uses 30% of a 64-frame block and 3.75% of a 512-frame block at 48 kHz. The frame count by the sample rate describes the latest block.
+
+**Misses** count observed durations at or beyond each block’s deadline before display rounding. **Drops** include rejected or starved playback work. **Overflows** count full mixer command queues. Any nonzero count takes precedence over a good percentile. A clean run cannot establish mouth-to-ear delay, network behavior or device stability. For a paired return recording see [Listening test](Listening.md).
 
 If counts climb, stop unnecessary simultaneous sounds, try Clean and reconnect to begin a new measurement. Compare under the same game load. **Copy anonymous report** copies diagnostic text to your clipboard locally. Review it before sharing.
 
@@ -28,6 +30,8 @@ For a quick clip, choose **Capture → Instant replay → 5 s**. In **Hotkeys �
 
 ## Test coverage
 
-[Signal tests](../tests/SignalTests.cs) interrupt a private simulated session, leave its ordinary command pipe waiting and check mute on a separate connection. [Potato tests](../tests/PotatoTests.cpp) inject route, mute, endpoint, ownership and clock failures through a test-only device adapter. The test binary never registers with a live mixer. These exercises do not lock Windows, unplug a device or alter mixer assignments.
+[Signal tests](../tests/SignalTests.cs) check the timing thresholds, interrupt a private simulated session, leave its ordinary command pipe waiting and check mute on a separate connection. [Potato tests](../tests/PotatoTests.cpp) cover changing block sizes and sub-microsecond deadline crossings. They inject route, mute, endpoint, ownership and clock failures through a test-only device adapter. The test binary never registers with a live mixer. These exercises do not lock Windows, unplug a device or alter mixer assignments.
+
+For integrations, `HEALTH` keeps its original 15 fields. `HEALTH PERIOD` returns version 2 with three more fields in order. These give the number of period samples and the nearest-rank p99 and p99.9 in thousandths of each period. A value of 1001 means over 100%. The time and period histograms are read separately, so a busy engine can show slightly different sample counts. With an older engine, Relay falls back to comparing elapsed times against the latest period.
 
 The implementation follows the [Voicemeeter Remote API](https://download.vb-audio.com/Download_CABLE/VoicemeeterRemoteAPI.pdf) and [callback header](https://github.com/vburel2018/Voicemeeter-SDK/blob/main/VoicemeeterRemote.h). Microsoft describes additional parts of the [Windows audio latency path](https://learn.microsoft.com/en-us/windows-hardware/drivers/audio/low-latency-audio).

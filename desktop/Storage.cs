@@ -261,25 +261,40 @@ namespace Relay
         {
             Storage storage;
             readonly int id;
-            readonly string hash;
+            // The on-disk ID is 64 lowercase hex characters. Keep its exact
+            // 32 bytes here so the large library only needs a single handle.
+            readonly ulong a,b,c,d;
+            static ulong Part(string text,int offset){
+                ulong result=0;
+                for(int i=offset;i<offset+16;i++){
+                    var ch=text[i];
+                    result=(result<<4)|(uint)(ch<='9'?ch-'0':ch-'a'+10);
+                }
+                return result;
+            }
+            internal string Hash=>a.ToString("x16")+b.ToString("x16")+c.ToString("x16")+d.ToString("x16");
             readonly uint stamp;
             float[] data;
             internal bool Loaded=>data!=null;
             internal DeferredShape(Storage owner,int key,string asset,uint check){
-                storage=owner;id=key;hash=asset;stamp=check;
+                Media.ValidateHash(asset);
+                storage=owner;id=key;stamp=check;
+                a=Part(asset,0);b=Part(asset,16);c=Part(asset,32);d=Part(asset,48);
             }
             internal float[] Resolve(){
                 if(data==null){
-                    data=storage.ReadShape(id,hash,stamp);
-                    storage.unread.Remove(id);
+                    data=storage.ReadShape(id,Hash,stamp);
+                    storage.unread[id]=null;
                     storage=null;
                 }
                 return data;
             }
         }
-        readonly Dictionary<int,DeferredShape> unread=new Dictionary<int,DeferredShape>();
+        // Rows arrive in key order. Parallel arrays avoid a hash table per
+        // library. Clear each resolved slot in place to keep lookups logarithmic.
+        readonly SortedList<int,DeferredShape> unread=new SortedList<int,DeferredShape>();
         void KeepShape(int id){
-            if(unread.TryGetValue(id,out var pending))pending.Resolve();
+            if(unread.TryGetValue(id,out var pending))pending?.Resolve();
         }
         float[] ReadShape(int id,string hash,uint stamp){
             if(db==IntPtr.Zero)throw new ObjectDisposedException(nameof(Storage));
@@ -346,8 +361,11 @@ namespace Relay
             }
             return Wire.Read<int[]>(json);
         }
+        // Avoid counting the whole table just to select a startup strategy.
+        internal bool LargeLibrary()=>Sql("SELECT 1 FROM pads LIMIT 1 OFFSET 499").Count!=0;
         public List<Pad> Load(bool deferShapes=false){
-            foreach(var pending in unread.Values.ToArray())pending.Resolve();
+            foreach(var pending in unread.Values.ToArray())pending?.Resolve();
+            unread.Clear();
             var ids=Order(Read("order"));
             view=Installed();viewSchema=Sql("PRAGMA schema_version")[0];CachedRows=0;
             var byId=new Dictionary<int,Pad>(ids.Length);
@@ -355,7 +373,7 @@ namespace Relay
             refill=new Queue<Pad>();changed.Clear();
             if(view){
                 IntPtr st;
-                Check(sqlite3_prepare16_v2(db,"SELECT id,payload FROM pad_view_1",-1,out st,IntPtr.Zero));
+                Check(sqlite3_prepare16_v2(db,"SELECT id,payload FROM pad_view_1 ORDER BY id",-1,out st,IntPtr.Zero));
                 try{
                     int r;
                     while((r=sqlite3_step(st))==100){
@@ -380,7 +398,7 @@ namespace Relay
             foreach(int id in allIds)if(!byId.ContainsKey(id))misses.Add(id);
             if(byId.Count+misses.Count!=allIds.Length){
                 var valid=new HashSet<int>(allIds);
-                foreach(var id in byId.Keys.Where(i=>!valid.Contains(i)).ToArray()){byId.Remove(id);unread.Remove(id);}
+                foreach(var id in byId.Keys.Where(i=>!valid.Contains(i)).ToArray()){byId.Remove(id);if(unread.ContainsKey(id))unread[id]=null;}
             }
             CachedRows=byId.Count;
             for(int offset=0;offset<misses.Count;offset+=1024){

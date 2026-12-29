@@ -2,12 +2,12 @@
 
 Start with headphones and a low monitor level. Pick **one** route below. If other people are listening, wait until you can test privately before enabling a send. Even with Relay disarmed, your existing mixer may still carry your microphone.
 
-[Download the Windows build](https://github.com/Slulisee/Relay/releases/tag/v0.6.3) · [Installation](#installation) · [Headphones only](#headphones-only) · [Voicemeeter Potato](#voicemeeter-potato) · [Windows with a virtual cable](#windows-with-a-virtual-cable) · [Troubleshooting](#troubleshooting)
+[Download the Windows build](https://github.com/Slulisee/Relay/releases/tag/v0.6.4) · [Installation](#installation) · [Headphones only](#headphones-only) · [Voicemeeter Potato](#voicemeeter-potato) · [Windows with a virtual cable](#windows-with-a-virtual-cable) · [Troubleshooting](#troubleshooting)
 
 ## Installation
 
 1. Use a Windows 11 x64 PC with desktop audio and .NET Framework 4.8 or later. Windows 10, Windows on ARM, macOS and Linux have no validated release. Windows N users may need the [Media Feature Pack](https://support.microsoft.com/en-us/windows/media-feature-pack-for-windows-n-8622b390-4ce6-43c9-9b42-549e5328e407).
-2. On the [release page](https://github.com/Slulisee/Relay/releases/tag/v0.6.3), expand **Assets** and get **RelaySetup.exe**. The GitHub source archives are for developers. The preview installer is unsigned. If Windows reports an unknown publisher, check the source and verify the download against **SHA256SUMS.txt**. Keep security controls in place.
+2. On the [release page](https://github.com/Slulisee/Relay/releases/tag/v0.6.4), expand **Assets** and get **RelaySetup.exe**. The GitHub source archives are for developers. The preview installer is unsigned. If Windows reports an unknown publisher, check the source and verify the download against **SHA256SUMS.txt**. Keep security controls in place.
 3. Double-click **RelaySetup.exe**. Choose whether to add a desktop shortcut, then **Install Relay**. It installs in `%LOCALAPPDATA%\Programs\Relay` for the current account and adds a Start menu entry. No mixer or driver is installed or reconfigured.
 4. For a portable copy, extract **Relay-Windows-x64.zip** to a writable folder and run **Relay.exe**. Keep the helper programs next to it. Both editions normally use the same local library.
 5. The first launch builds eight starter sounds locally. Press **F1** for the guide. The program opens disarmed. The upper **Connect** button opens **Audio setup**. The panel has a second **Connect** button to apply your route.
@@ -97,6 +97,17 @@ Right-click a sound and open **Find similar or transcribe** to compare its sound
 
 **VST3 effects** opens the offline effect renderer. Use trusted installed plugins only. A worker runs plugin code with your account's permissions. It can fail independently of the live mixer, but is not a security sandbox. [Plugin guide](https://github.com/Slulisee/Relay/blob/main/docs/Vst.md)
 
+## Capture and review
+
+Open **Capture & replay** to record up to 30 seconds from the mic or one selected app and its child processes. **Finish & save** adds a pad immediately. **Discard** cancels. To check a take before saving, switch on **Review before saving** first.
+
+1. Choose **Record mic** or select an app and choose **Record app**. Choose **Finish & review** or let the timer finish. With mic replay enabled, **Review recent audio** and the **Save recent audio** shortcut use the same review.
+2. Name the pad. Drag either edge of the waveform or enter the start and end times in seconds. With the waveform focused, Left and Right move the start. Hold Shift to move the end or Ctrl for a 1 ms step. **Reset** selects the full take.
+3. Use **Disarm output** before **Private preview**. This clears rolling replay and keeps the finished take. Use headphones on your monitor. Preview never starts automatically. If you recorded an app offline, save or discard the take before connecting.
+4. Choose **Save selection** to add just the highlighted audio to the board or **Discard take** to clear it. Closing the panel stops preview. Return to **Capture & replay** to finish the pending take before starting another recording.
+
+Mute, a lost connection, reconnecting, locking Windows or quitting Relay clears an unsaved review. The review uses memory and temporary files for transfer. Relay removes those files after use and retries interrupted cleanup at startup. The full recording only enters your library if you save the entire range.
+
 ## Voice and performance
 
 1. Open **Voice studio → Voice lab**. Choose a recorded pad and a local voice. Compare clean, pitch-only and processed audio before enabling live output. The live worker uses the CPU. CUDA rendering is optional for offline comparison.
@@ -104,7 +115,9 @@ Right-click a sound and open **Find similar or transcribe** to compare its sound
 3. In **[Setlists](https://github.com/Slulisee/Relay/blob/main/docs/Setlists.md)**, choose **From board**, review the order and rehearse. Live adds the optional bed. Use **Finish** to move to the outro, or **Stop sounds** to cancel.
 4. **Preferences → [OBS Studio](https://github.com/Slulisee/Relay/blob/main/docs/Obs.md)** offers an optional local connection. Link a program scene to an existing board. Switching the scene can switch the board without playing a sound.
 
-Use **Voice studio** to choose a voice after enabling the correct route. The [timing labels](VoiceTiming.md) below the DSP names show how long the default effect took to start in a synthetic test. Your pitch settings, audio devices and chat service can change the delay. **Clean** restores the ordinary signal. **Amount**, **Pitch**, **Tone** and **Room** shape the preset. **Save preset** keeps a variation. The voice rack affects speech before mixing pads. **Listen** monitors your own mic locally. Turn off hardware monitoring first to avoid two copies of your voice.
+For a first try, leave calls, connect headphones and select a microphone channel with Relay output off. Choose **Voice studio → Try my voice** and record a three-second phrase. Compare **Hear Clean** with **Hear voice** and switch characters as often as you like within 90 seconds. Closing the panel discards the phrase. Your mixer may still send your ordinary mic to B1. [Rehearsal details](Voices.md).
+
+Use **Voice studio** to choose a live voice after enabling the correct route. The [timing labels](VoiceTiming.md) below the DSP names show how long the default effect took to start in a synthetic test. Your pitch settings, audio devices and chat service can change the delay. **Clean** restores the ordinary signal. **Amount**, **Pitch**, **Tone** and **Room** shape the preset. **Save preset** keeps a variation. The voice rack affects speech before mixing pads. **Listen** monitors your own mic locally. Turn off hardware monitoring first to avoid two copies of your voice.
 
 Right-click a pad and choose **Listen as caller** to test a recording with an effect, bandwidth limit, mono, gate or available Opus codec. It approximates a receiving client. The actual call app may have different settings, noise removal or packet loss. Use its own input test before a session.
 

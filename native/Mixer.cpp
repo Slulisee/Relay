@@ -134,15 +134,16 @@ MixTake::View MixTake::view()const noexcept {
     if(ticket()!=id)return {};
     return {id,rate,frames,rate*int(uint32_t(id)>>20)};
 }
-void MixTake::push(uint64_t id,const float* l,const float* r,int n,int rate) noexcept {
+void MixTake::push(uint64_t id,const float* l,const float* r,int n,int rate,int channel) noexcept {
     if(!uint32_t(id)||ticket()!=id||rate!=int(id&0xfffff))return;
     if(current!=id){current=id;written=0;}
     n=std::min(n,rate*int(uint32_t(id)>>20)-written);
     if(n<=0)return;
     samples.writer().visit(written,n,10,[&](auto* dst,int count){
         for(int i=0;i<count;++i){
-            auto bits=std::bit_cast<uint32_t>(clean(*l++))|
-                (uint64_t(std::bit_cast<uint32_t>(clean(*r++)))<<32);
+            float left=clean(*l++),right=clean(*r++);
+            if(channel)left=right=choose(left,right,channel);
+            auto bits=std::bit_cast<uint32_t>(left)|(uint64_t(std::bit_cast<uint32_t>(right))<<32);
             dst[i].store(bits,std::memory_order_relaxed);
         }
     });
@@ -176,13 +177,20 @@ std::vector<float> MixTake::snapshot(View take)const {
     }
     return out;
 }
-void Metrics::duration(uint64_t micros,int sampleRate,int n) noexcept {
+void Metrics::duration(uint64_t ticks,int sampleRate,int n,uint64_t frequency) noexcept {
+    // Measure against the actual period before rounding wall time. The
+    // normalized histogram's 200 and 350 bin edges are the budget cutoffs.
+    const auto micros=uint64_t(std::ceil(double(ticks)*1000000.0/double(frequency)));
     timing.observe(micros);
     ++callbacks;
     lastUs.store(micros);
     if(micros>peakUs.load())peakUs.store(micros);
     totalUs.fetch_add(micros);
-    if(sampleRate>0&&n>0&&micros*sampleRate>=uint64_t(n)*1000000)++misses;
+    if(sampleRate>0&&n>0){
+        const double elapsed=double(ticks)*sampleRate,period=double(frequency)*n;
+        if(elapsed>=period)++misses;
+        timing.observePeriod(elapsed>period?1001u:unsigned(std::ceil(elapsed*1000.0/period)));
+    }
 }
 Mixer::Session::Session(){
     voices[0].prepare(44100);voices[1].prepare(48000);voices[2].prepare(96000);
@@ -224,7 +232,7 @@ void Mixer::cleanup()noexcept {
     resetVoices();
     Command c;
     while(queue.pop(c))if(c.op==Op::Trigger||c.op==Op::Seek||c.op==Op::Solo)c.play.releaseClip();
-    history.release();mix.release();sr=0;voice=nullptr;
+    history.release();mix.release();phrase.release();sr=0;voice=nullptr;
     if(deferred)session.reset();
     settings={};duckTarget=db(-settings.duckDb);
     metrics.left=0;metrics.right=0;metrics.a1=0;metrics.b1=0;metrics.correlation=0;metrics.rate=0;metrics.frames=0;
@@ -237,6 +245,7 @@ void Mixer::changeFlags(uint64_t set,uint64_t clear,bool invalidate)noexcept {
         if(status.compare_exchange_weak(s,next))break;
     }
     if(invalidate||(set&Mute)||(clear&(Live|Online|Route)))mix.cancel();
+    if(invalidate||(set&(Mute|Live))||(clear&(Headphones|Online|Route)))phrase.cancel();
     if(invalidate){history.cancel();silenceUntilReady=0;++voiceSerial;}
 }
 void Mixer::fail(Fault reason)noexcept {
@@ -259,6 +268,16 @@ bool Mixer::send(Command c,uint64_t expectedState)noexcept {
     const auto flags=status.load();
     if(epoch(flags)!=epoch(expectedState)||!(flags&Online))return false;
     c.generation=epoch(flags);
+    if(c.op==Op::SetVoice&&!c.voice.id){
+        // Clean must fit even when several blocks of ordinary work are queued.
+        // Production reserves its serial during VOICE dispatch. A direct mixer
+        // caller can also request Clean without first reserving a serial.
+        if(c.adjustVoice)return false;
+        const auto serial=c.voiceSerial?c.voiceSerial:++voiceSerial;
+        if(serial!=voiceSerial.load())return false;
+        cleanRequest.store(serial);
+        return true;
+    }
     if(c.op==Op::SetVoice&&!c.voiceSerial)c.voiceSerial=voiceSerial.load();
     c.stop=stopRequest.load();
     if(c.op==Op::Trigger){
@@ -446,6 +465,15 @@ void Mixer::transport(Command& c,uint64_t state)noexcept {
 void Mixer::consume(uint64_t state)noexcept {
     auto& rack=session->rack;
     if(epoch(state)!=lastEpoch){resetVoices();lastEpoch=epoch(state);}
+    const auto clean=cleanRequest.load();
+    if(clean>appliedVoiceSerial){
+        // A newer selection may have reached the previous consume pass after
+        // it sampled cleanRequest. Never undo that selection or a newer lock.
+        appliedVoiceSerial=clean;
+        effect={};voice->reset();rack.reset();
+        auto locked=silenceUntilReady.load();
+        if(locked&&locked<=clean)silenceUntilReady.compare_exchange_strong(locked,0);
+    }
     const auto stop=stopRequest.load();
     if(stop!=lastStop){
         for(auto& s:slots)fade(s);
@@ -466,22 +494,22 @@ void Mixer::consume(uint64_t state)noexcept {
         case Op::SetVoice:
             if(c.voiceSerial!=voiceSerial.load())break;
             if(c.adjustVoice&&(effect.id!=c.voice.id||silenceUntilReady.load()))break;
-            if(!c.voice.id || (state&Live&&settings.channel)){
+            if(state&Live&&settings.channel){
                 // A failed selection can freeze the previous rack and packets.
                 // A retry can reuse the same ID. The worker's global status may
                 // already say ready, so use the audio client's own pause latch.
                 const bool resume=!c.adjustVoice&&(silenceUntilReady.load()||voice->neuralPaused());
-                if(c.voice.id)rack.set(c.voice.rack,sr,resume||c.voice.id!=effect.id||c.voice.lock!=effect.lock);
-                else rack.reset();
+                rack.set(c.voice.rack,sr,resume||c.voice.id!=effect.id||c.voice.lock!=effect.lock);
                 effect=c.voice;
                 voice->setNeuralLock(effect.lock);
                 voice->setStudio(effect.studio,effect.formant);
-                if(!effect.id||effect.id==25)voice->reset();
+                if(effect.id==25)voice->reset();
                 else {
                     if(resume)voice->reset();
                     voice->set(effect.id,effect.amount,effect.pitch,effect.tone,effect.room,!c.adjustVoice);
                 }
                 if(c.adjustVoice)break;
+                appliedVoiceSerial=c.voiceSerial;
                 auto serial=silenceUntilReady.load();
                 if(serial<=c.voiceSerial)silenceUntilReady.compare_exchange_strong(serial,0);
             }
@@ -551,6 +579,7 @@ bool Mixer::copy(Block& b)noexcept {
 void Mixer::process(Block& b)noexcept {
     FpuGuard fpu;
     const auto take=mix.ticket();
+    const auto rehearsal=phrase.ticket();
     if(!session||!copy(b)){
         fail(InvalidLayout);
         return;
@@ -572,6 +601,8 @@ void Mixer::process(Block& b)noexcept {
         return;
     }
     consume(state);
+    if(uint32_t(rehearsal)&&has(state,Online|Route|Headphones)&&!(state&(Mute|Live))&&state==status.load())
+        phrase.push(rehearsal,b.write[mic],b.write[mic+1],b.frames,b.rate,phraseChannel.load());
     render(b,state);
     if(uint32_t(take)&&has(state,Online|Route|Live)&&!(state&Mute)&&state==status.load())
         mix.push(take,b.write[mic],b.write[mic+1],b.frames,b.rate);

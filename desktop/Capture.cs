@@ -1,7 +1,5 @@
 using System;
 using System.IO;
-using System.Linq;
-using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading.Tasks;
 namespace Relay
@@ -13,59 +11,79 @@ namespace Relay
         Process loop;
         bool discardLoop;
         public double CaptureSeconds {get{return State.Recording?(time.ElapsedMilliseconds-recordAt)/1000d:0;}}
-        void Draft(string path,string name){
-            string board=Destination();
-            Job("Preparing draft",async ()=>{
-                try{
-                    var pad=await Task.Run(()=>media.Import(path,board));
-                    pad.Name=name+" "+DateTime.Now.ToString("HH.mm.ss");
-                    pad.Source="";pad.Tags="recording";pad.Color=Media.Palette[3];
-                    Append(new List<Pad>{pad},board);
-                    Message("Saved a private draft. Use headphones to review it.");
-                }finally{if(File.Exists(path))File.Delete(path);}
-            });
+        internal bool PreparingCapture {get{return capturePending||CaptureReviewBusy;}}
+        bool CaptureBlocked(){
+            if(closing||connecting||PreparingCapture||CheckingMix)return true;
+            if(!HasCaptureReview)return false;
+            Message("Review or discard your pending recording first.");
+            return true;
+        }
+        void RemoveCaptureFile(string path){
+            try{if(File.Exists(path))File.Delete(path);}
+            catch(Exception e)when(e is IOException||e is UnauthorizedAccessException){Message("Could not remove temporary audio. Restart Relay to retry.");}
         }
         public async void Capture(){
-            if(capturePending||CheckingMix)return;
+            if(CaptureBlocked())return;
             if(State.Loopback){StopLoopback(true);return;}
-            int current=session;
+            int current=session,generation=++captureGeneration;
             capturePending=true;
             try{
                 if(!State.Recording){
                     if(!State.Attached||State.Muted){Message("Connect an unmuted microphone to record.");return;}
-                    if(await Send("CAPTURE","BEGIN")&&current==session&&!closing){
+                    ReviewRecording=Settings.ReviewCaptures;
+                    if(await Send("CAPTURE","BEGIN")&&current==session&&generation==captureGeneration&&!closing){
                         State.Recording=true;recordAt=time.ElapsedMilliseconds;
-                        replayMode=-1;Settings.Replay=0;
+                        // BEGIN has already replaced the replay ring. A later
+                        // settings refresh must not send a redundant REPLAY 0.
+                        replayMode=Settings.Replay=0;
                     }
                 }else{
-                    string tmp=media.Temp(".wav");
-                    try{await loader.Send("CAPTURE","END",tmp);if(current==session&&!closing)Draft(tmp,"Voice");else File.Delete(tmp);}
-                    catch(Exception e){Message(e.Message);await Send("CAPTURE","CANCEL");if(File.Exists(tmp))File.Delete(tmp);}
-                    finally{State.Recording=false;}
+                    string tmp=CheckFile(".wav");
+                    try{
+                        await loader.Send("CAPTURE","END",tmp);
+                        State.Recording=false;
+                        if(current==session)await FinishCapture(tmp,"Voice",ReviewRecording,generation);
+                    }catch(Exception e){
+                        if(current==session&&generation==captureGeneration){Message(e.Message);await Send("CAPTURE","CANCEL");}
+                    }finally{State.Recording=false;RemoveCaptureFile(tmp);}
                 }
             }finally{capturePending=false;Refresh();}
         }
         public async void CaptureCancel(){
             if(State.Loopback){StopLoopback(false);return;}
+            if(!State.Recording&&!capturePending)return;
+            captureGeneration++;
             State.Recording=false;await Send("CAPTURE","CANCEL");Refresh();
         }
         public async void SaveReplay(int seconds){
-            if(!State.Attached||State.Recording||Settings.Replay==0){Message("Enable replay before saving a clip.");return;}
-            int current=session;
-            string path=media.Temp(".wav");
-            try{await loader.Send("SAVE",Math.Min(Settings.Replay,seconds),path);if(current==session&&!closing)Draft(path,"Replay");else File.Delete(path);}
-            catch(Exception e){if(File.Exists(path))File.Delete(path);Message(e.Message);}
+            if(CaptureBlocked())return;
+            if(!State.Attached||State.Muted||State.Recording||Settings.Replay==0){Message("Enable replay before saving a clip.");return;}
+            int current=session,generation=++captureGeneration;
+            string path=CheckFile(".wav");
+            bool review=Settings.ReviewCaptures;
+            capturePending=true;
+            try{
+                await loader.Send("SAVE",Math.Min(Settings.Replay,seconds),path);
+                if(current==session)await FinishCapture(path,"Replay",review,generation);
+            }catch(Exception e){if(current==session&&generation==captureGeneration)Message(e.Message);}
+            finally{RemoveCaptureFile(path);capturePending=false;Refresh();}
         }
+        // The simulation build can exercise the same stdin/stdout protocol
+        // with an injected fixture. Never launch a hardware capture in it.
+        internal string SyntheticCaptureHelper {private get;set;}
         public async void StartLoopback(int pid){
-            if(CheckingMix||loop!=null||State.Recording||capturePending)return;
-            capturePending=true;string tmp=media.Temp(".wav");
+            if(CaptureBlocked()||loop!=null||State.Recording||State.Muted)return;
+            if(simulated&&String.IsNullOrEmpty(SyntheticCaptureHelper)){Message("App recording is unavailable in simulation.");return;}
+            int current=session,generation=++captureGeneration;
+            ReviewRecording=Settings.ReviewCaptures;
+            capturePending=true;string tmp=CheckFile(".wav");
             try{
                 using(var p=Process.GetProcessById(pid)){
                     string name=p.ProcessName.ToLowerInvariant();
                     if(name.StartsWith("relay")||name.StartsWith("voicemeeter")||name=="audiodg"||p.SessionId!=Process.GetCurrentProcess().SessionId)
                         throw new InvalidOperationException("Choose another application in this session.");
                 }
-                string exe=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"RelayCapture.exe");
+                string exe=simulated?SyntheticCaptureHelper:Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"RelayCapture.exe");
                 discardLoop=false;
                 loop=Process.Start(new ProcessStartInfo(exe,pid+" \""+tmp+"\""){
                     UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true
@@ -76,21 +94,25 @@ namespace Relay
                 capturePending=false;
                 var worker=loop;
                 await Task.Run(()=>worker.WaitForExit());
-                if(!closing&&!discardLoop){
-                    if(worker.ExitCode==0&&File.Exists(tmp)){Draft(tmp,"App");tmp=null;}
+                if(!closing&&!discardLoop&&session==current&&generation==captureGeneration){
+                    capturePending=true;
+                    if(worker.ExitCode==0&&File.Exists(tmp)){
+                        State.Recording=State.Loopback=false;
+                        await FinishCapture(tmp,"App",ReviewRecording,generation);
+                    }
                     else Message(worker.ExitCode==7?"No audio was playing in the selected process.":"Application stopped or capture failed.");
                 }
             }catch(Exception e){Message(e.Message);}
             finally{
                 loop?.Dispose();loop=null;
                 State.Loopback=State.Recording=capturePending=false;
-                if(tmp!=null&&File.Exists(tmp))File.Delete(tmp);
+                RemoveCaptureFile(tmp);
                 Refresh();
             }
         }
         public void StopLoopback(bool save){
             if(loop==null)return;
-            if(!save)discardLoop=true;
+            if(!save){discardLoop=true;captureGeneration++;}
             try{
                 if(!loop.HasExited){loop.StandardInput.Write(save?"S":"C");loop.StandardInput.Flush();}
             }catch(IOException){}

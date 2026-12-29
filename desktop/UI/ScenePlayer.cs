@@ -32,7 +32,7 @@ namespace Relay
         sealed class SceneRun
         {
             internal Scene Plan;
-            internal bool Private;
+            internal bool Private,SuppressVoice;
             internal string Source {get{return "sequence/"+Plan.Id;}}
             internal long Start;
             internal int Index;
@@ -154,13 +154,13 @@ namespace Relay
                         break;
                     case "Stop":ReleaseSceneSounds(run,cue.Id);break;
                     case "Voice":
-                        if(!run.Private)
+                        if(!run.Private&&!run.SuppressVoice)
                         {
                             if(Settings.Channel==0&&cue.Id!=0){Message("Scene stopped because the mic channel changed.");CancelScene(run.Plan.Id);return;}
                             HoldVoice(run.Source,cue.Id,true);
                         }
                         break;
-                    case "Restore":if(!run.Private)HoldVoice(run.Source,0,false);break;
+                    case "Restore":if(!run.Private&&!run.SuppressVoice)HoldVoice(run.Source,0,false);break;
                 }
                 if(!activeScenes.Contains(run))return;
             }

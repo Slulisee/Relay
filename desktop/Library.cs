@@ -187,8 +187,8 @@ namespace Relay
             public Pad Pad;
             public int Position,Uses;
             public long Last;
-            public readonly string File;
-            public readonly string TagsKey,BoardKey,GroupKey,FileKey;
+            readonly int fileStart;
+            public readonly string TagsKey,BoardKey,GroupKey;
             public readonly bool Loop;
             // Keep the original OrdinalIgnoreCase semantics for Unicode. For
             // common ASCII metadata the query is already folded, so names can
@@ -203,10 +203,14 @@ namespace Relay
                 return upper?value.ToLowerInvariant():value;
             }
             static bool Has(string field,string term)=>field!=null&&field.IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0;
+            internal bool FileContains(string term){
+                var path=Pad.Source??"";
+                return path.IndexOf(term,Math.Min(fileStart,path.Length),StringComparison.OrdinalIgnoreCase)>=0;
+            }
             internal bool Contains(string term){
                 if(term.IndexOf(' ')>=0)return Has(Storage.Words(Pad),term);
                 return Has(Pad.Name,term)||Has(Pad.Tags,term)||Has(Pad.Transcript,term)||
-                    Has(Pad.Board,term)||Has(Pad.Key,term)||Has(File,term);
+                    Has(Pad.Board,term)||Has(Pad.Key,term)||FileContains(term);
             }
             static string FoldLabel(string text,Dictionary<string,string> labels){
                 if(labels==null||String.IsNullOrEmpty(text))return Fold(text);
@@ -216,12 +220,11 @@ namespace Relay
                 return key;
             }
             public SearchRow(Pad p,int n,Dictionary<string,string> labels=null){
-                Pad=p;Position=n;string label=Storage.FileLabel(p.Source);
-                // Keep one filename for typed filters. A full joined copy of
-                // every transcript and label is only needed for a phrase that
-                // may cross field boundaries when SQLite cannot serve it.
-                TagsKey=Fold(p.Tags);BoardKey=FoldLabel(p.Board,labels);GroupKey=FoldLabel(p.Group,labels);FileKey=Fold(label);
-                File=FileKey??label;
+                Pad=p;Position=n;
+                // The path already owns the filename. A search must exclude
+                // parent folders even when a quoted phrase spans fields.
+                fileStart=(p.Source??"").Length-Storage.FileLabel(p.Source).Length;
+                TagsKey=Fold(p.Tags);BoardKey=FoldLabel(p.Board,labels);GroupKey=FoldLabel(p.Group,labels);
                 Loop=(p.Mode??"").IndexOf("loop",StringComparison.OrdinalIgnoreCase)>=0;
                 Last=p.LastUsed;Uses=p.Uses;
             }
@@ -294,7 +297,7 @@ namespace Relay
                     if(f[0]=="star"){items=items.Where(r=>r.Pad.Favorite==(f[1]=="true"));continue;}
                     if(f[0]=="missing"){items=items.Where(r=>r.Pad.Missing==(f[1]=="true"));continue;}
                     if(f[0]=="group"){items=items.Where(r=>contains(r.GroupKey,r.Pad.Group));continue;}
-                    if(f[0]=="file"){items=items.Where(r=>contains(r.FileKey,r.File));continue;}
+                    if(f[0]=="file"){items=items.Where(r=>r.FileContains(value));continue;}
                     if(f[0]=="folder"){items=items.Where(r=>match(FolderFor(r.Pad.Board)));continue;}
                     if(f[0]=="mode"){items=items.Where(r=>match(r.Pad.Mode));continue;}
                 }

@@ -17,7 +17,7 @@ Use **Preferences → Library tools** or the **…** beside the board name. A bo
 | `loop:true >5s` | Loops whose edited duration exceeds five seconds |
 | `mode:restart key:F8` | Restart playback and an exact shortcut |
 | `file:ding` | A filename containing *ding*. Imported packs omit the original filename. |
-| `missing:true` | Missing library audio detected at launch. Right-click a sound and use **Relink file**. |
+| `missing:true` | Missing library audio. Use **Relink file** for one sound or [recover from an archive](#recover-missing-audio). |
 
 To group ordinary boards, choose one under **Board folders**, type a folder name and press **Apply folder**. Give other boards the same folder name. **Clear folder** takes the board out of the group.
 
@@ -43,6 +43,17 @@ Relay supports twelve non-overlapping local folders outside its own data directo
 For a complete migration including personal voice profiles, quit Relay via the tray and copy the entire `%LOCALAPPDATA%\Relay` folder. Save the original on the destination PC before making changes. To restore a library ZIP, close Relay, keep the previous data folder under a different name, and extract your own ZIP into a fresh `%LOCALAPPDATA%\Relay` folder. Confirm that `Relay.db` and `Media` sit directly in that folder. Avoid mixing sidecar files from different databases. Review watched folders and selected devices on the new machine before enabling live output.
 
 For troubleshooting, **Activity → Copy anonymous report** copies version, audio configuration type, sizes, counters and booleans. It excludes device names, window titles, transcripts, paths and free-form log messages. Check any screenshots before sharing them.
+
+## Recover missing audio
+
+Use this when the board is still there but some sounds no longer play.
+
+1. Stop recording and disarm the output. Open **Preferences → Library tools → Private backup → Recover missing audio**.
+2. Select **Choose archive** and pick a Relay library ZIP or a `.relaypack` board pack. Leave the file compressed. Relay scans the current media folder again.
+3. Review the missing pad count, matching pads and space needed. Several pads can share one file. Relay lists up to eight matching names.
+4. Choose **Recover missing audio** to verify and copy the matching files. **Show missing sounds** opens the `missing:true` search. Repeat with another archive or use **Relink file** for a different source.
+
+Relay verifies the decoded audio's size and SHA-256 before copying. It skips existing files and ignores settings, pad names and the older database. A file with the same name and different audio cannot repair the pad. Cancel during verification to leave the library untouched. If copying has already started, any files already restored stay in place. Undoing a pad edit keeps the recovered audio.
 
 ## If a write fails
 

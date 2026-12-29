@@ -222,7 +222,7 @@ long __stdcall Vm::callback(void* user,long action,void* data,long)noexcept{
         auto& b=*static_cast<Block*>(data);
         engine.process(b);
         QueryPerformanceCounter(&end);
-        engine.metrics.duration(uint64_t((end.QuadPart-begin.QuadPart)*1000000/host.freq),b.rate,b.frames);
+        engine.metrics.duration(uint64_t(end.QuadPart-begin.QuadPart),b.rate,b.frames,uint64_t(host.freq));
     }else if(action==3&&!host.stopping.load())engine.fail(FormatChanged);
     else if(action==2&&!host.stopping.load())engine.fail(Ended);
     --host.inFlight;

@@ -13,6 +13,23 @@ namespace Relay
     {
         static IEnumerable<string> VoiceLabTables()
         {
+            yield return @"Try my voice|Stimme ausprobieren|Essayer ma voix|Probar mi voz
+Listen needs a selected mic channel and live output. Try my voice works with output off.|Zum Mithören brauchst du einen Mikrofonkanal und eine aktive Ausgabe. Stimme ausprobieren funktioniert bei ausgeschalteter Ausgabe.|L’écoute exige un canal micro et une sortie active. Essayer ma voix fonctionne avec la sortie coupée.|La escucha requiere un canal de micrófono y la salida activa. Probar mi voz funciona con la salida apagada.
+Temporary phrase. Close the panel to discard.|Temporäre Aufnahme. Zum Verwerfen das Fenster schließen.|Phrase temporaire. Fermez le panneau pour l’effacer.|Frase temporal. Cierra el panel para descartarla.
+Record three seconds of your selected mic in memory. Compare voices through headphones. Nothing plays automatically.|Nimm drei Sekunden vom gewählten Mikrofon im Arbeitsspeicher auf. Vergleiche Stimmen über Kopfhörer. Nichts spielt automatisch ab.|Enregistrez en mémoire trois secondes du micro choisi. Comparez les voix au casque. La lecture reste manuelle.|Graba en memoria tres segundos del micrófono elegido. Compara voces con auriculares. Nada se reproduce automáticamente.
+Potato can still send your dry mic to B1. Leave calls first and make sure your headphone monitor is private.|Potato kann dein unbearbeitetes Mikrofon weiterhin an B1 senden. Verlasse zuerst alle Anrufe und prüfe, ob nur du die Kopfhörer hörst.|Potato peut toujours envoyer votre micro sans effet vers B1. Quittez les appels et vérifiez que vous seul entendez le retour casque.|Potato aún puede enviar tu micrófono sin efectos a B1. Sal de las llamadas y comprueba que solo tú oyes el retorno de los auriculares.
+Uses the current studio controls. Change the voice to reuse your phrase. Both versions are level matched.|Nutzt die aktuellen Studioeinstellungen. Wechsle die Stimme für dieselbe Aufnahme. Beide Versionen sind in der Lautheit angeglichen.|Les réglages du studio sont appliqués. Changez de voix pour réutiliser la phrase. Les volumes sont harmonisés.|Usa los ajustes del estudio. Cambia la voz para reutilizar la frase. Se iguala el volumen de ambas versiones.
+No pad or audio file is saved. Closing or hiding this panel, muting or waiting 90 seconds discards the phrase.|Kein Pad und keine Audiodatei werden gespeichert. Die Aufnahme wird beim Schließen, Ausblenden, Stummschalten oder nach 90 Sekunden verworfen.|Aucun pad ni fichier audio enregistré. La phrase est effacée à la fermeture ou au masquage du panneau, à la coupure du micro ou après 90 secondes.|No se guarda ningún pad ni archivo de audio. La frase se borra al cerrar u ocultar el panel, al silenciar o tras 90 segundos.
+Recording phrase|Aufnahme läuft|Enregistrement de la phrase|Grabando frase
+Record 3 seconds|3 Sekunden aufnehmen|Enregistrer 3 secondes|Grabar 3 segundos
+Hear Clean|Original hören|Écouter sans effet|Oír original
+Hear voice|Stimme hören|Écouter la voix|Oír voz
+Playing in headphones|Wiedergabe über Kopfhörer|Lecture au casque|Reproduciendo en auriculares
+Choose a version to hear.|Wähle eine Version zum Anhören.|Choisissez une version à écouter.|Elige una versión para escuchar.
+Turn off replay before recording a temporary phrase.|Schalte die Rückschau vor der temporären Aufnahme aus.|Désactivez la réécoute avant d’enregistrer une phrase temporaire.|Desactiva la repetición antes de grabar una frase temporal.
+Preview failed. The phrase was discarded.|Vorschau fehlgeschlagen. Die Aufnahme wurde verworfen.|Échec de l’écoute. La phrase a été effacée.|Falló la escucha. Se descartó la frase.
+Check My timbre. The phrase was discarded.|Prüfe Mein Klang. Die Aufnahme wurde verworfen.|Vérifiez Mon timbre. La phrase a été effacée.|Revisa Mi timbre. Se descartó la frase.
+The temporary phrase expired.|Die temporäre Aufnahme ist abgelaufen.|La phrase temporaire a expiré.|La frase temporal ha caducado.";
             yield return @"Voice lab|Stimmlabor|Labo vocal|Laboratorio de voz
 Compare local voices, adjust formants or import a voice package.|Lokale Stimmen vergleichen, Formanten anpassen oder ein Stimmpaket importieren.|Comparez les voix locales, ajustez les formants ou importez un pack vocal.|Compara voces locales, ajusta los formantes o importa un paquete de voz.
 No audio plays automatically.|Es wird nichts automatisch abgespielt.|Aucun son ne démarre automatiquement.|No se reproduce audio automáticamente.

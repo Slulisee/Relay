@@ -195,7 +195,7 @@ namespace Relay
             TakeReading("Saturated");
             await Task.Delay(1000);
             TakeReading("After");
-            var m=SignalHealth.Parse(await engine.Send("HEALTH"));
+            var m=await ReadHealth();
             var s=await engine.Send("STATUS");
             Console.WriteLine("active={0} voice={1} blocks={2} p99={3} p999={4} peak={5} misses={6} drops={7} overflows={8}",s[11],s[12],m.Blocks,m.P99,m.P999,s[22],m.Misses,m.Drops,m.Overflows);
             ResponsivenessTests.Require(s[11]=="16"&&s[12]=="1"&&s[5]=="1"&&m.Blocks>300,"Reference work interrupted");

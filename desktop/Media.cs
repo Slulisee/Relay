@@ -27,6 +27,13 @@ namespace Relay
             if(hash==null||hash.Length!=64)throw new InvalidDataException("Invalid media digest");
             foreach(char c in hash)if(!(c>='0'&&c<='9'||c>='a'&&c<='f'))throw new InvalidDataException("Invalid media digest");
         }
+        internal HashSet<string> ListAssets(){
+            try{
+                return new HashSet<string>(Directory.EnumerateFiles(Files,"*.f32")
+                    .Where(x=>x.EndsWith(".f32",StringComparison.OrdinalIgnoreCase))
+                    .Select(Path.GetFileNameWithoutExtension),StringComparer.OrdinalIgnoreCase);
+            }catch(Exception e)when(e is IOException||e is UnauthorizedAccessException){return null;}
+        }
         public string Content(string hash){
             ValidateHash(hash);
             return Path.Combine(Files,hash+".f32");

@@ -10,6 +10,7 @@ Strip 1 → Relay → B1|Kanal 1 → Relay → B1|Tranche 1 → Relay → B1|Can
 This panel reads levels and timing. It never plays a test sound.|Die Anzeige misst Pegel und Timing ohne Testton.|Ce panneau indique les niveaux et les temps sans émettre de son.|Este panel muestra niveles y tiempos sin reproducir sonidos.
 Callback time in µs since connection. Upper bounds exclude the driver, device and chat delay.|Audiozeit in µs seit Verbindung. Obergrenzen ohne Treiber, Hardware und Chat.|Durée des blocs en µs depuis la connexion. Bornes hors pilote, matériel et chat.|Tiempo por bloque en µs desde la conexión. Límites sin controlador, dispositivo ni chat.
 Signal path|Signalweg|Trajet du signal|Ruta de la señal
+Share of each block’s period|Anteil an der Zeit jedes Audioblocks|Part de la durée de chaque bloc|Porcentaje de la duración de cada bloque
 EQ and gain on the B1 master act after Relay. Confirm the final level with the Windows meter.|EQ und Gain von B1 wirken nach Relay. Prüfe den Endpegel mit der Windows-Anzeige.|Le gain et l’égaliseur B1 agissent après Relay. Vérifiez le niveau final sous Windows.|La ganancia y el ecualizador de B1 actúan tras Relay. Comprueba el nivel final en Windows.
 Near full scale. Check B1 gain and EQ for clipping.|Fast Vollpegel. Prüfe Gain und EQ von B1 auf Übersteuerung.|Niveau presque maximal. Vérifiez le gain et l’égaliseur B1.|Nivel casi máximo. Revisa la ganancia y el ecualizador de B1.
 Missed audio deadline or dropped work|Aussetzer oder verworfene Daten|Retard ou perte de données|Retraso o pérdida de datos

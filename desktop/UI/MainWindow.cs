@@ -162,11 +162,13 @@ namespace Relay
             app.Arm(true);
         }
         void ToggleMonitor(){S.Monitor=!S.Monitor;app.ApplySettings();UpdateStatus(true);}
+        bool CanListen(){return Live.Attached&&Live.Armed&&!Live.Muted&&S.Channel!=0;}
         void ToggleListen()
         {
-            if(!S.Listen&&!Live.Attached){OpenRoutes();return;}
+            if(!CanListen())return;
             if(!S.Listen&&MessageBox.Show(this,Loc.Text("Use headphones and turn off direct monitoring first to avoid feedback or hearing two copies. Listen locally now?"),
                 Loc.Text("Listen to the mic"),MessageBoxButton.OKCancel,MessageBoxImage.Information,MessageBoxResult.Cancel)!=MessageBoxResult.OK)return;
+            if(!CanListen())return;
             S.Listen=!S.Listen;app.ApplySettings();UpdateStatus(true);
         }
         void ActivateVoice(int id)
@@ -207,9 +209,11 @@ namespace Relay
             var s=Live;
             string msg=s.Note??"";
             if(s.Muted)msg="App mute is active. For privacy, use your mixer master or hardware mute.";
+            else if(app.InPhrase)msg="Temporary phrase. Close the panel to discard.";
             else if(app.CheckingMix)msg="Checking the mix. Close the panel to discard.";
             else if(s.Loopback)msg="Recording selected app · Finish or discard in Capture & replay.";
             else if(s.Recording)msg="Recording microphone · Finish or discard in Capture & replay.";
+            else if(app.HasCaptureReview)msg="Review your recording in Capture & replay.";
             else if(!s.Attached&&String.IsNullOrWhiteSpace(msg))msg="Open Audio setup to connect. Editing and import are available offline.";
             else if(s.Armed&&String.IsNullOrWhiteSpace(msg))msg="Pads send to "+Send+". Use the headphones button for a private "+Monitor+" preview.";
             else if(!s.Armed&&String.IsNullOrWhiteSpace(msg))msg="Original mic passes through. Enable "+Send+" to perform.";
@@ -220,6 +224,7 @@ namespace Relay
         void UpdateStatus(bool force)
         {
             var s=Live;
+            arm.IsEnabled=!s.Muted&&!app.InPhrase;
             bool reportRoute=wasArmed!=s.Armed||wasMuted!=s.Muted||wasAttached!=s.Attached||
                 previousVoice!=s.Voice||wasRecording!=(s.Recording||s.Loopback);
             if(force||wasArmed!=s.Armed||wasMuted!=s.Muted||wasAttached!=s.Attached||wasStandalone!=S.Standalone||wasSimulation!=s.Simulated||previousVoice!=s.Voice)
@@ -231,7 +236,6 @@ namespace Relay
                 string label=s.Attached?(s.Armed?(s.Simulated?"Test active":outName+" active"):"Enable "+outName):"Connect";
                 Look(arm,label,s.Armed?"check":"mic",s.Armed?MintDim:Ink,s.Armed?Mint:Bg);
                 Loc.Tip(arm,s.Armed?"Disarm live playback and restore the original mic":"Connect and enable live sound separately");
-                arm.IsEnabled=!s.Muted;
                 Look(mute,compact?"":(s.Muted?"Unmute":"Mute "+outName),s.Muted?"mic":"mute",s.Muted?RedDim:Tile,s.Muted?Red:Ink);
                 Ui.Name(mute,s.Muted?"Unmute":"Mute "+outName);
                 mute.IsEnabled=s.Attached||s.Muted;
@@ -251,21 +255,30 @@ namespace Relay
                 ((TextBlock)((StackPanel)levelName.Parent).Children[1]).Text=S.Standalone?"MON":"A1";
                 LayoutVoice();
             }
-            if(force||S.Listen!=wasListen||S.Monitor!=wasMonitor)
+            bool canListen=CanListen();
+            if(!canListen&&S.Listen){S.Listen=false;app.ApplySettings();}
+            if(force||listen.IsEnabled!=canListen||S.Listen!=wasListen||S.Monitor!=wasMonitor)
             {
+                listen.IsEnabled=canListen;
+                Loc.Tip(listen,canListen?"Monitor the microphone locally":"Listen needs a selected mic channel and live output. Try my voice works with output off.");
+                ToolTipService.SetShowOnDisabled(listen,true);
                 wasListen=S.Listen;wasMonitor=S.Monitor;
                 Look(listen,"Listen","mic",S.Listen?LilacDim:Tile,S.Listen?Lilac:Muted);
                 Ui.Name(listen,"Listen · "+(S.Listen?"On":"Off"));
                 Look(monitor,S.Monitor?"Monitor on":"Monitor off","phones",S.Monitor?LilacDim:Tile,S.Monitor?Lilac:Muted);
             }
-            if(force||(s.Recording||s.Loopback)!=wasRecording)
+            bool reviewChanged=wasReviewPending!=app.HasCaptureReview;
+            if(force||(s.Recording||s.Loopback)!=wasRecording||reviewChanged)
             {
                 wasRecording=s.Recording||s.Loopback;
-                Look(record,wasRecording?"Finish":"","record",wasRecording?RedDim:Tile,wasRecording?Red:Muted);
-                Ui.Show(record,!Side(WindowWidth())&&WindowWidth()>700||wasRecording);
+                wasReviewPending=app.HasCaptureReview;
+                Loc.Tip(record,wasReviewPending?"Review recording":"Capture, replay or record a mic clip");
+                Look(record,wasRecording?"Finish":"",wasReviewPending?"phones":"record",
+                    wasRecording?RedDim:wasReviewPending?LilacDim:Tile,wasRecording?Red:wasReviewPending?Lilac:Muted);
+                Ui.Show(record,!Side(WindowWidth())&&WindowWidth()>700||wasRecording||wasReviewPending);
             }
             if(force||s.Busy!=wasBusy){wasBusy=s.Busy;Loc.Tip(add,s.Busy?"Library tasks in progress":"Import files or drop a folder"); }
-            if(force||previousNote!=s.Note||s.Recording||s.Muted)
+            if(force||previousNote!=s.Note||s.Recording||s.Muted||reviewChanged)
             {
                 previousNote=s.Note;if(!dismiss.IsEnabled)NoteStatus();else NameActivity();
             }
@@ -293,7 +306,8 @@ namespace Relay
             if(s.Playing>0)current+="   ·   "+s.Playing+" playing";
             if(app.RunningScene!=null)current+="   ·   "+(app.PrivateScene?"Rehearsal":"Scene")+" · "+app.RunningScene.Name;
             if(app.ActiveSetlist!=null)current=app.PerformanceTitle+"   ·   "+current;
-            if(app.CheckingMix)current="●  "+Loc.Text("Mix check")+"    "+Time(app.CheckSeconds)+"   ·   "+current;
+            if(app.InPhrase)current=Loc.Text(app.PhraseCapturing?"Recording phrase":"Try my voice")+"   ·   "+current;
+            else if(app.CheckingMix)current="●  "+Loc.Text("Mix check")+"    "+Time(app.CheckSeconds)+"   ·   "+current;
             if(s.Recording)current=(s.Loopback?"●  Recording app   ":"●  Recording mic   ")+Time(app.CaptureSeconds)+"   ·   "+current;
             if(!String.IsNullOrEmpty(s.Activity)&&(s.Busy||s.Playing>0))current=s.Activity+"   ·   "+current;
             bool stalled=s.Neural==2&&s.Voice>=21&&s.Voice<=24&&s.Armed&&!s.Muted;
@@ -361,7 +375,7 @@ namespace Relay
             transport.Padding=compact?new Thickness(12,5,12,5):new Thickness(25,11,25,13);
             Ui.Show(nowPlaying,!compact||w>=540);Ui.Show(detail,!compact);Ui.Show(undo,w>1110);Ui.Show(speech,!rail&&w>1050);Ui.Show(selectPads,w>793);
             Ui.Show(star,!rail&&w>900);Ui.Show(shuffle,w>790);Ui.Show(hotkeys,!rail&&w>720);
-            Ui.Show(soundCount,w>1030);Ui.Show(record,!rail&&w>700||Live.Recording||Live.Loopback);
+            Ui.Show(soundCount,w>1030);Ui.Show(record,!rail&&w>700||Live.Recording||Live.Loopback||app.HasCaptureReview);
             boardBtn.MaxWidth=w>1080?218:w>820?175:138;
             LayoutVoice();LayoutPanel();LayoutBoard();
         }

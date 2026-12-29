@@ -204,7 +204,7 @@ public:
     uint64_t ticket() const noexcept{return requested.load(std::memory_order_acquire);}
     View view() const noexcept;
     bool finish(uint64_t expected) noexcept;
-    void push(uint64_t blockTicket,const float* l,const float* r,int n,int rate) noexcept;
+    void push(uint64_t blockTicket,const float* l,const float* r,int n,int rate,int channel=0) noexcept;
     std::vector<float> snapshot(View take)const;
 };
 struct Metrics {
@@ -216,7 +216,7 @@ struct Metrics {
     std::atomic<uint64_t> callbacks{0}, misses{0}, drops{0}, overflows{0}, peakUs{0}, lastUs{0}, totalUs{0};
     std::atomic<uint64_t> rejected{0};
     std::array<std::atomic<int>,34> tokens{};
-    void duration(uint64_t micros,int sampleRate,int n) noexcept;
+    void duration(uint64_t ticks,int sampleRate,int n,uint64_t frequency=1000000) noexcept;
 };
 
 class Mixer {
@@ -277,6 +277,8 @@ class Mixer {
     Queue<Command,1024> queue;
     static constexpr unsigned commandBudget=64;
     std::atomic<uint64_t> stopRequest{0};
+    std::atomic<uint64_t> cleanRequest{0};
+    uint64_t appliedVoiceSerial=0; // audio thread only
     uint64_t producerStop=0;
     void resetVoices() noexcept;
     void trigger(const Play& p) noexcept;
@@ -292,6 +294,9 @@ public:
     std::atomic<uint64_t> silenceUntilReady{0};
     History history;
     MixTake mix;
+    // Disarmed rehearsal has no access to the replay or file capture buffers.
+    MixTake phrase;
+    std::atomic<int> phraseChannel{0};
     Metrics metrics;
     enum class Preparation { Immediate, OnAttach };
     explicit Mixer(int voices=16,bool optimized=true,Preparation when=Preparation::Immediate);

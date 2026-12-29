@@ -54,6 +54,8 @@ namespace Relay
             Check(app.RunningScene==null,"disarmed scenes blocked");
             app.LaunchScene(scene.Id,true);
             await Wait(()=>app.State.Preview&&app.State.A1>0&&app.State.Voice==0&&app.State.Playing==0,"private rehearsal skips voice and live send");
+            app.Voice(0);await Task.Delay(100);
+            Check(app.PrivateScene&&app.State.Preview&&!app.State.Armed&&app.State.Playing==0,"Clean keeps a disarmed rehearsal private and playing");
             app.StopPreview();
             await Wait(()=>app.RunningScene==null&&!app.State.Preview,"stop private sequence");
             app.Settings.Pronunciations["FX"]="effects";
@@ -102,6 +104,32 @@ namespace Relay
             await Wait(()=>app.HasScene(layer.Id)&&app.State.Voice==7&&!app.IsPlaying(loop),"older release preserves newer voice");
             app.ReleaseSceneKey(layer.Id);
             await Wait(()=>app.RunningScene==null&&app.State.Voice==1&&app.State.Playing==0,"layer cleanup restores baseline and stops both clips");
+            // Exercise a future voice cue and a future sound with a linked
+            // voice. Only the sound should run after an explicit Clean.
+            var linked=app.Pads[1];
+            var oldMode=linked.Mode;int oldVoice=linked.SceneVoice;
+            linked.Mode="Loop";linked.SceneVoice=8;
+            var keep=new Scene{Name="Keep the bed",Id=6544,Duration=5000,Hold=true};
+            keep.Cues.Add(new SceneCue{Kind="Play",Id=loop.Id,At=0});
+            keep.Cues.Add(new SceneCue{Kind="Voice",Id=3,At=0});
+            keep.Cues.Add(new SceneCue{Kind="Voice",Id=6,At=450});
+            keep.Cues.Add(new SceneCue{Kind="Play",Id=linked.Id,At=700});
+            app.StartScene(keep,false);
+            await Wait(()=>app.IsPlaying(loop)&&app.State.Voice==3,"voice and bed before Clean");
+            app.Voice(0);
+            await Wait(()=>app.State.Voice==0&&app.State.Playing==1&&app.HasScene(keep.Id),"Clean clears voice and keeps the held bed");
+            await Wait(()=>app.State.Playing==2&&app.IsPlaying(linked),"future sound runs after Clean");
+            await Task.Delay(100);
+            Check(app.State.Voice==0&&app.IsPlaying(loop),"old scheduled and linked voice changes stay cancelled");
+            app.Voice(2);await Wait(()=>app.State.Voice==2,"explicit fresh voice accepted during cleaned scene");
+            app.ReleaseSceneKey(keep.Id);
+            await Wait(()=>app.State.Playing==0&&app.State.Voice==2,"release still owns both sounds and preserves fresh voice");
+            app.StartScene(keep,false);
+            await Wait(()=>app.State.Playing==1&&app.State.Voice==3,"fresh run of same scene restores its voice cues");
+            app.ReleaseSceneKey(keep.Id);
+            await Wait(()=>app.State.Playing==0&&app.State.Voice==2,"fresh run releases normally");
+            linked.Mode=oldMode;linked.SceneVoice=oldVoice;
+            app.Voice(1);await Wait(()=>app.State.Voice==1,"baseline before panic");
             app.LaunchScene(scene.Id);app.Stop();
             await Task.Delay(900);
             Check(app.RunningScene==null&&!app.IsPlaying(loop)&&app.State.Voice==1,"panic during in-flight clip start");

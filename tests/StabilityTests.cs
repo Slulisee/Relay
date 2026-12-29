@@ -55,7 +55,7 @@ namespace Relay
                     peak=Math.Max(peak,lastMiB);
                     if(t>=Math.Min(120,seconds/3d)&&baseMiB==0)baseMiB=lastMiB;
                     if(t<report&&t<seconds)continue;
-                    var m=SignalHealth.Parse(await engine.Send("HEALTH"));
+                    var m=await ReadHealth(requireAttached:false);
                     var sample=await engine.Send("STATUS");
                     double use=(me.TotalProcessorTime+audio.TotalProcessorTime-first).TotalSeconds*100/t/Environment.ProcessorCount;
                     Console.WriteLine("{0},{1:F2},{2:F3},{3:F2},{4},{5},{6},{7},{8},{9},{10},{11}",

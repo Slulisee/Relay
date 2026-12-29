@@ -141,12 +141,24 @@ namespace Relay
                 Require(!Tree<TextBlock>(openPanel).Any(x=>x.Text.StartsWith("Route the mic")),"localized routing instructions "+pair[0]);
                 OpenSpeech();RenderView("speech-"+pair[0],1024,720);
                 Require(!Tree<TextBlock>(openPanel).Any(x=>x.Text.StartsWith("Preview goes")),"localized speech panel "+pair[0]);
+                OpenRecovery();RenderView("recover-"+pair[0],850,640);
+                Require(Loc.Text("Recover missing audio")!="Recover missing audio"&&Loc.Text("Choose archive")!="Choose archive","translated recovery controls "+pair[0]);
+                OpenPhrase();RenderView("phrase-"+pair[0],850,640);
+                Require(Loc.Text("Try my voice")!="Try my voice"&&Loc.Text("Record 3 seconds")!="Record 3 seconds","translated phrase controls "+pair[0]);
                 ClosePanel();
             }
             hits[0].Name=sourceName;
             S.Language="en";Loc.Select(this,"en");RedrawPreferences();
             Require(AutomationProperties.GetName(add)=="Import","switch back to invariant English");
             RenderView("language-return");
+            bool missingBefore=app.Pads[0].Missing;
+            app.Pads[0].Missing=true;
+            OpenRecovery();RenderView("recover-en",850,640);
+            Require(Tree<TextBlock>(openPanel).Any(x=>x.Text.Contains(app.Pads[0].Name)),"recovery lists affected pad before choosing a backup");
+            ClosePanel();app.Pads[0].Missing=missingBefore;
+            OpenPhrase();RenderView("phrase-en",1150,765);
+            Require(!app.InPhrase&&!listen.IsEnabled&&!S.Listen,"opening the phrase panel keeps Listen and recording off");
+            ClosePanel();
             Require(!Live.Armed&&!Live.Attached,"disarmed startup");
             cells[0].Body.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Require(!Live.Armed&&!app.IsPlaying(hits[0]),"disarmed trigger");
@@ -288,8 +300,12 @@ namespace Relay
                 if(app.RunningScene!=null||app.FixtureVoice!=0)throw new Exception("stuck scene");
             }
             Require(true,"1,000 pairs of held scenes released in alternating orders");
-            app.LaunchScene(plan.Id);app.StartScene(layer,false);app.Voice(0);
-            Require(app.RunningScene==null&&app.FixtureVoice==0,"Clean ends held scene cues");
+            app.StartScene(layer,false);app.LaunchScene(plan.Id);app.Voice(0);
+            Require(app.HasScene(plan.Id)&&app.HasScene(layer.Id)&&app.FixtureVoice==0,"Clean clears held voices without ending either scene");
+            app.FixtureAdvance(1500);
+            Require(app.HasScene(plan.Id)&&app.HasScene(layer.Id)&&app.FixtureVoice==0,"scheduled scene voices stay cleared");
+            app.Stop();
+            Require(app.RunningScene==null&&app.FixtureVoice==0,"Stop ends both cleaned scenes");
             app.LaunchScene(plan.Id);app.FixtureRoute(false);
             Require(app.RunningScene==null&&app.FixtureVoice==0,"route purge clears active scene");
             app.DeleteScene(plan.Id);

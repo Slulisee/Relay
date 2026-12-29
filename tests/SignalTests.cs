@@ -70,10 +70,23 @@ namespace Relay
                 try{SignalHealth.Parse(item);throw new Exception("accepted bad field "+i);}catch(InvalidDataException){}
             }
             Assert(true,"reject malformed signal reports");
+            h=SignalHealth.Parse("OK 2 1000 400 400 400 0 0 0 1 0 0 0 48000 512 1000 300 300".Split(' '));
+            Assert(h.NearBudget&&h.BudgetLine.Contains("30.0%"),"last long block cannot hide an expensive short-block history");
+            h=SignalHealth.Parse("OK 2 1000 400 400 400 0 0 0 1 0 0 0 48000 64 1000 38 38".Split(' '));
+            Assert(!h.NearBudget&&h.Summary().Contains("3.8%"),"last short block cannot create a false warning for long blocks");
+            h=SignalHealth.Parse("OK 2 1000 10 100 200 0 0 0 1 0 0 0 48000 512 1000 200 350".Split(' '));
+            Assert(!h.NearBudget&&!h.Collecting,"exact 20% and 35% edges are within budget");
+            h.Period999=351;Assert(h.NearBudget,"p99.9 over budget");
+            h.PeriodSamples=999;Assert(!h.NearBudget&&h.Collecting,"wait for 1,000 period samples");
+            foreach(var bad in new[]{"1 200 199","1 0 1002","0 0 1","-1 0 0","2000 0"}){
+                try{SignalHealth.Parse(("OK 2 1000 10 100 200 0 0 0 1 0 0 0 48000 512 "+bad).Split(' '));throw new Exception("accepted bad period data");}
+                catch(InvalidDataException){}
+            }
             c.Start();await Wait(()=>c.State.Phase=="ready","isolated simulation");
             Assert(await c.ConnectAsync(),"attach");await Task.Delay(400);
             h=await c.ReadHealth();
             Assert(h.Blocks>1&&h.Frames==512&&h.Rate==48000&&h.P99>=h.Median,"live simulator timing samples");
+            Assert(h.PeriodSamples>1&&h.Period999>=h.Period99,"simulator returns independent period bounds");
             var save=new Gesture{Target="Save recent audio",Mode="Press",Key="Ctrl+F7"};
             int pads=c.Pads.Count;
             c.RunGesture(save);await Task.Delay(120);

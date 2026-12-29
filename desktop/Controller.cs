@@ -88,20 +88,16 @@ namespace Relay
             if(Boards.Count==0)Boards.Add("Favorites");
             NormalizeCollections();
             Board=Settings.RememberBoard&&(Boards.Contains(Settings.SelectedBoard)||Virtual(Settings.SelectedBoard))?Settings.SelectedBoard:Boards[0];
+            // Reading names needs no database handle. Overlap the directory
+            // walk with decoding cached rows. Only the UI thread touches SQLite.
+            Task<HashSet<string>> listing=db.LargeLibrary()?Task.Run(()=>media.ListAssets()):null;
             Pads=db.Load(true);
-            HashSet<string> present=null;
-            if(Pads.Count>=500){
-                // Retain only the digest during the presence check. Materialize
-                // full paths on demand for playback, backup and editing.
-                try{present=new HashSet<string>(Directory.EnumerateFiles(media.Files,"*.f32")
-                    .Where(x=>x.EndsWith(".f32",StringComparison.OrdinalIgnoreCase))
-                    .Select(Path.GetFileNameWithoutExtension),StringComparer.OrdinalIgnoreCase);}
-                catch(Exception e)when(e is IOException||e is UnauthorizedAccessException){}
-            }
+            var present=listing?.GetAwaiter().GetResult();
             foreach(var p in Pads){
                 if(present!=null){
-                    Media.ValidateHash(p.Hash);
-                    p.BindMedia(media);p.Missing=!present.Contains(p.Hash);
+                    string asset=p.Hash;
+                    Media.ValidateHash(asset);
+                    p.BindMedia(media);p.Missing=!present.Contains(asset);
                 }else{
                     p.File=media.Content(p.Hash);p.Missing=!File.Exists(p.File);
                 }
@@ -120,7 +116,7 @@ namespace Relay
                     WriteOrder();db.Set("seed","1");
                 });
             }
-            if(db.Read("release")!="0.6.3")db.Set("release","0.6.3");
+            if(db.Read("release")!="0.6.4")db.Set("release","0.6.4");
             PrimeSearch();
         }
         internal void Start(){
@@ -240,7 +236,8 @@ namespace Relay
             if(State.Muted&&State.Loopback)CancelLoopback();
             bool interrupted=ReadInterruptions(r);
             if(interrupted||(was&&!State.Attached)||State.Muted&&!wasMuted)CancelCheck(true);
-            if(interrupted||(previous&&!State.Armed)||(was&&!State.Attached))ClearCaptureSession();
+            if(interrupted||(previous&&!State.Armed)||(was&&!State.Attached)||State.Muted&&!wasMuted)
+                ClearCaptureSession(previous&&!State.Armed&&State.Attached&&!State.Muted&&!interrupted);
             if(r.Length>16)SyncTokens(r[16]);
             ReadTransport(r);
             if(State.Recording&&CaptureSeconds>=29.9&&!capturePending)Capture();
@@ -261,7 +258,7 @@ namespace Relay
         void Fail(Exception e){
             if(closing)return;
             if(State.Attached)CancelCheck(true);
-            if(State.Attached||State.Armed||State.Recording||Settings.Replay!=0)ClearCaptureSession();
+            if(State.Attached||State.Armed||State.Recording||Settings.Replay!=0||HasCaptureReview||CaptureReviewBusy)ClearCaptureSession();
             attached=false;State.Attached=State.Armed=State.Muted=State.Recording=false;
             State.Phase="offline";State.Note=e.Message;State.Left=State.Right=State.B1=State.A1=0;
             Refresh();Meters?.Invoke();
@@ -358,6 +355,7 @@ namespace Relay
             finally{connecting=false;}
         }
         public async void Arm(bool yes){await ArmAsync(yes);}
+        int armRequests;
         internal async Task<bool> ArmAsync(bool yes){
             if(yes&&connecting){Message("Wait for the connection to finish.");return false;}
             if(yes&&Settings.Channel==3&&MonoUnsafe){Message(InputCalibration.PhaseWarning);return false;}
@@ -366,10 +364,13 @@ namespace Relay
             if(yes&&RouteKey()!=connectedRoute){Message("Audio devices changed. Reconnect before arming.");return false;}
             if(yes&&CheckingMix){Message("Finish the current recording or preview first.");return false;}
             if(yes)EndReviewPreview();
-            if(!yes)ClearCaptureSession();
-            bool result=await Send("ARM",yes?1:0);
-            if(result){if(yes)await SendOptions();Poll();}
-            return result;
+            if(!yes)ClearCaptureSession(true);
+            armRequests++;
+            try{
+                bool result=await Send("ARM",yes?1:0);
+                if(result){if(yes)await SendOptions();Poll();}
+                return result;
+            }finally{armRequests--;}
         }
         int interruptionCounter=-1;
         bool ReadInterruptions(string[] r){
@@ -380,9 +381,10 @@ namespace Relay
             if(changed)Message("Session interrupted. Playback and replay cleared.");
             return changed;
         }
-        internal void ClearCaptureSession(){
+        internal void ClearCaptureSession(bool keepCompletedTake=false){
+            InvalidateCaptureReview(keepCompletedTake);
             CancelCheck();EndReviewPreview();
-            Purge();Settings.Voice=Settings.Replay=0;replayMode=-1;
+            Purge();Settings.Listen=false;Settings.Voice=Settings.Replay=0;replayMode=-1;
             if(!State.Loopback)State.Recording=false;
         }
         public async void Mute(bool yes){
@@ -414,11 +416,20 @@ namespace Relay
             }
             await Send("STOP");Meters?.Invoke();
         }
+        int cleanRevision;
         public void Voice(int id){
             if(id<0||id>=Voices.Length)return;
-            if(id==0){ResetGestures();if(!PrivateScene)CancelScene();}
             if(id!=0&&(!State.Armed||State.Muted||Settings.Channel==0)){Message("Confirm the mic channel and enable live output before changing voices.");return;}
-            voiceHolds.Clear();Settings.Voice=id;UpdateVoice();Refresh();
+            voiceHolds.Clear();Settings.Voice=id;
+            if(id==0){
+                // Invalidate only voice intentions. Keep every sound's original
+                // owner so a later key-up, scheduled stop or scene end still works.
+                ++cleanRevision;
+                foreach(var run in activeScenes)run.SuppressVoice=true;
+                if(performance!=null)performance.SuppressVoice=true;
+                CancelVoiceGestures?.Invoke();
+            }
+            UpdateVoice();Refresh();
         }
         readonly List<KeyValuePair<string,int>> voiceHolds=new List<KeyValuePair<string,int>>();
         internal void HoldVoice(string source,int id,bool down){
@@ -461,7 +472,9 @@ namespace Relay
             await Send("OPTIONS",Settings.Channel,Settings.Monitor?1:0,Settings.Listen?1:0,
                 Wire.F(Math.Min(4,Media.Ratio(Settings.LiveDb))),Wire.F(Math.Min(4,Media.Ratio(Settings.LocalDb))),
                 Wire.F(Settings.DuckDb),Settings.Center?1:0);
-            if(replayMode!=Settings.Replay&&!State.Recording){
+            // A capture can start while OPTIONS awaits its reply. REPLAY 0
+            // would clear the new mic buffer before BEGIN is acknowledged.
+            if(replayMode!=Settings.Replay&&!State.Recording&&!capturePending){
                 int s=Settings.Replay;
                 if(await Send("REPLAY",s))replayMode=s;
             }
@@ -508,6 +521,7 @@ namespace Relay
         public void Shutdown(){
             if(closing)return;
             CancelCheck(true);
+            InvalidateCaptureReview();
             closing=true;clock?.Stop();saveTimer?.Stop();CloseWatchers();
             CancelSetlist(bulkStop:true);
             CancelScene(bulkStop:true);

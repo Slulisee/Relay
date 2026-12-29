@@ -32,9 +32,23 @@ class Controller {
     Args stagedVoice;
     uint64_t stamp=0,lastCallback=0,lastTick=0,interruptions=0;
     uint64_t initialMisses=0,initialDrops=0,initialOverflows=0;
-    std::string health()const;
+    std::string health(bool perBlock)const;
     std::unordered_map<int,CacheItem> cache;
     std::vector<std::unique_ptr<Clip>> retired;
+    struct Phrase {
+        std::string key;
+        HANDLE mapping=nullptr;
+        float* memory=nullptr;
+        uint64_t state=0,ticket=0,deadline=0;
+        int channel=0,rate=0;
+        bool ready=false;
+        Clip playback;
+        bool active()const noexcept{return !key.empty();}
+        bool busy()const noexcept{return active()||playback.refs.load()!=0;}
+    } phrase;
+    void finishPhrase() noexcept;
+    void servicePhrase() noexcept;
+    std::string tryPhrase(const Args&);
     std::mutex guard,workerGuard,loaderGuard,mixExport;
     std::deque<std::packaged_task<std::string()>> tasks;
     std::condition_variable waiting;

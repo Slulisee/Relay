@@ -13,31 +13,46 @@ namespace Relay
     {
         internal long Blocks,Misses,Drops,Overflows;
         internal int Median,P99,P999,Rate,Frames,Eq;
+        internal long PeriodSamples=-1;
+        internal int Period99,Period999;
         internal double Master,Guard,Correlation;
         internal double Period {get{return Rate<=0?0:1000000.0*Frames/Rate;}}
         internal bool Late {get{return Misses>0||Drops>0||Overflows>0;}}
-        internal bool NearBudget {get{return Blocks>=1000&&(P99==0||P999==0||P99>Period*.20||P999>Period*.35);}}
+        internal bool Collecting=> (PeriodSamples<0?Blocks:PeriodSamples)<1000;
+        internal bool NearBudget=>!Collecting&&(PeriodSamples>=0
+            ?Period99>200||Period999>350
+            :P99==0||P999==0||P99>Period*.20||P999>Period*.35);
+        internal static string Fraction(int value)=>value>1000?">100%":(value/10d).ToString("0.0",CultureInfo.InvariantCulture)+"%";
+        internal string BudgetLine=>PeriodSamples<=0?"":"p99 / p99.9   "+Fraction(Period99)+" / "+Fraction(Period999);
         internal static SignalHealth Parse(string[] raw){
-            if(raw==null||raw.Length!=15||raw[0]!="OK"||raw[1]!="1")throw new InvalidDataException();
+            if(raw==null||!(raw.Length==15&&raw[1]=="1"||raw.Length==18&&raw[1]=="2")||raw[0]!="OK")throw new InvalidDataException();
             Func<int,long> n=i=>{long v;if(!long.TryParse(raw[i],NumberStyles.None,CultureInfo.InvariantCulture,out v))throw new InvalidDataException();return v;};
             Func<int,double> f=i=>{double v;if(!double.TryParse(raw[i],NumberStyles.Float,CultureInfo.InvariantCulture,out v)||double.IsInfinity(v)||double.IsNaN(v))throw new InvalidDataException();return v;};
             var s=new SignalHealth{Blocks=n(2),Median=checked((int)n(3)),P99=checked((int)n(4)),P999=checked((int)n(5)),
                 Misses=n(6),Drops=n(7),Overflows=n(8),Guard=f(9),Master=f(10),Eq=raw[11]=="-1"?-1:checked((int)n(11)),
                 Correlation=f(12),Rate=checked((int)n(13)),Frames=checked((int)n(14))};
             if(s.Eq>1||s.Guard<0||s.Guard>1||s.Master< -60||s.Master>12||s.Rate>192000||s.Frames>8192)throw new InvalidDataException();
+            if(raw.Length==18){
+                s.PeriodSamples=n(15);
+                var p99=n(16);var p999=n(17);
+                if(p999>1001||p99>p999||s.PeriodSamples==0&&p999!=0)throw new InvalidDataException();
+                s.Period99=(int)p99;s.Period999=(int)p999;
+            }
             return s;
         }
         internal string Summary(){
             return String.Format(CultureInfo.InvariantCulture,"Blocks {0} · p50/p99/p99.9 bounds (µs, 0 = unavailable) {1}/{2}/{3}\nMisses {4} · drops {5} · overflows {6}\nLimiter multiplier {7:0.000} · correlation {8:0.00}",
-                Blocks,Median,P99,P999,Misses,Drops,Overflows,Guard,Correlation);
+                Blocks,Median,P99,P999,Misses,Drops,Overflows,Guard,Correlation)
+                +(PeriodSamples>0?"\nPeriod use · "+BudgetLine:"");
         }
     }
 
     public partial class Controller
     {
-        internal async Task<SignalHealth> ReadHealth(){
-            if(!State.Attached||engine==null)throw new InvalidOperationException();
-            return SignalHealth.Parse(await engine.Send("HEALTH"));
+        internal async Task<SignalHealth> ReadHealth(bool requireAttached=true){
+            if((requireAttached&&!State.Attached)||engine==null)throw new InvalidOperationException();
+            try{return SignalHealth.Parse(await engine.Send("HEALTH","PERIOD"));}
+            catch(InvalidOperationException){return SignalHealth.Parse(await engine.Send("HEALTH"));}
         }
     }
 
@@ -62,6 +77,7 @@ namespace Relay
             for(int i=0;i<3;i++)Put(meter,Col(T(labels[i],12,Muted),Space(stats[i],0,5)),i);
             Add(panel,Box(meter,Bg,12,10));
             Add(panel,Note("Callback time in µs since connection. Upper bounds exclude the driver, device and chat delay.",Muted,12),6);
+            var budget=Note("",Muted,12);Add(panel,budget,4);
             var totals=Note("",Ink);Add(panel,totals);
             Section(panel,"Signal path");
             var path=Note("",Ink);Add(panel,path,4);
@@ -86,12 +102,13 @@ namespace Relay
                     panel.Visibility=Live.Attached?Visibility.Visible:Visibility.Collapsed;
                     idle.Visibility=Live.Attached?Visibility.Collapsed:Visibility.Visible;
                     if(!Live.Attached){result.Text="Connect your audio first.";result.Foreground=B(Gold);
-                        baseRow.Text=totals.Text=path.Text=warning.Text=bus.Text=last="";
+                        baseRow.Text=budget.Text=totals.Text=path.Text=warning.Text=bus.Text=last="";
                         foreach(var t in stats)t.Text="—";return;}
                     var s=await app.ReadHealth();if(closed||!Live.Attached)return;
                     last=s.Summary();
-                    result.Text=s.Late?"Missed audio deadline or dropped work":s.NearBudget?"Above target":s.Blocks<1000?"Collecting timing samples…":"Within timing targets";
-                    result.Foreground=B(s.Late?Red:s.NearBudget?Gold:s.Blocks<1000?Muted:Mint);
+                    result.Text=s.Late?"Missed audio deadline or dropped work":s.NearBudget?"Above target":s.Collecting?"Collecting timing samples…":"Within timing targets";
+                    result.Foreground=B(s.Late?Red:s.NearBudget?Gold:s.Collecting?Muted:Mint);
+                    budget.Text=s.BudgetLine==""?"":Loc.Text("Share of each block’s period")+"   ·   "+s.BudgetLine;
                     baseRow.Text=(app.Fake?Loc.Text("Simulation")+" · ":"")+s.Rate+" Hz · "+s.Frames+" · "+(s.Period/1000).ToString("0.00",Inv)+" ms";
                     int[] values={s.Median,s.P99,s.P999};
                     for(int i=0;i<3;i++)stats[i].Text=values[i]==0?"—":"≤ "+values[i];
@@ -103,7 +120,7 @@ namespace Relay
                     bus.Text=s.Eq<0?"":"B1   "+Db(s.Master)+"   ·   EQ   "+Loc.Text(s.Eq==1?"On":"Off");
                     warning.Text=s.Eq>=0&&s.Master>0?"B1 gain adds level after limiting. Check for clipping.":s.Eq==1?"B1 EQ can change peak levels.":s.Correlation<-.65&&Live.Left>.001&&Live.Right>.001?"Check mono compatibility.":"";
                 warning.Visibility=warning.Text==""?Visibility.Collapsed:Visibility.Visible;
-                }catch(Exception){if(!closed){last=baseRow.Text=totals.Text=path.Text=warning.Text=bus.Text="";
+                }catch(Exception){if(!closed){last=baseRow.Text=budget.Text=totals.Text=path.Text=warning.Text=bus.Text="";
                     foreach(var t in stats)t.Text="—";result.Text="Timing unavailable";result.Foreground=B(Gold);}}
                 finally{next.Restart();busy=false;}
             };

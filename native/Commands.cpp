@@ -2,6 +2,7 @@
 #include "dsp/Neural.h"
 #include <objbase.h>
 #include <bcrypt.h>
+#include <sddl.h>
 #pragma comment(lib,"bcrypt.lib")
 #include <charconv>
 #include <chrono>
@@ -220,8 +221,10 @@ void Controller::loop(){
         }
         if(task.valid())task();
         mixer.mix.scrub();
+        servicePhrase();
     }
     close();
+    finishPhrase();
     if(SUCCEEDED(hr))CoUninitialize();
 }
 std::string Controller::onControl(std::packaged_task<std::string()> task){
@@ -409,15 +412,19 @@ std::string Controller::status()const{
     if(ownerGone)result<<"\t1";
     return result.str();
 }
-std::string Controller::health()const{
+std::string Controller::health(bool perBlock)const{
     const auto& m=mixer.metrics;
     const auto times=m.timing.summarize();
     const bool current=currentTelemetry(mixer,mixer.status.load());
     std::ostringstream out;
-    out<<"OK\t1\t"<<times.total<<'\t'<<times.median<<'\t'<<times.p99<<'\t'<<times.p999
+    out<<"OK\t"<<(perBlock?2:1)<<'\t'<<times.total<<'\t'<<times.median<<'\t'<<times.p99<<'\t'<<times.p999
        <<'\t'<<m.misses.load()-initialMisses<<'\t'<<m.drops.load()-initialDrops<<'\t'<<m.overflows.load()-initialOverflows
        <<'\t'<<std::setprecision(7)<<(current?m.guardGain.load():1)<<'\t'<<route.masterDb<<'\t'<<(windowsMode?-1:route.equalizer)
        <<'\t'<<(current?m.correlation.load():0)<<'\t'<<m.rate.load()<<'\t'<<m.frames.load();
+    if(perBlock){
+        const auto usage=m.timing.summarizePeriods();
+        out<<'\t'<<usage.total<<'\t'<<usage.p99<<'\t'<<usage.p999;
+    }
     return out.str();
 }
 std::string Controller::inspect(){
@@ -532,14 +539,19 @@ std::string Controller::add(int key,std::unique_ptr<Clip> c){
     discard(key);cache[key]={std::move(c),++stamp};
     return "OK";
 }
+#include "Phrase.inl"
 std::string Controller::dispatch(const Args& a,std::unique_ptr<Clip>& incoming,uint64_t serial){
     auto& op=a[0];
     const auto arity=[&](size_t n){require(a.size()==n,"Incorrect number of parameters");};
     if(op=="STATUS"){arity(1);return status();}
-    if(op=="HEALTH"){arity(1);return health();}
+    if(op=="HEALTH"){
+        if(a.size()==2&&a[1]=="PERIOD")return health(true);
+        arity(1);return health(false);
+    }
     if(op=="QUIT"){arity(1);auto r=close();if(r=="OK")quitting=true;return r;}
     require(!ownerGone,"The previous Relay session is muted. Reconnect to continue.");
     require(!quitting,"Engine closing");
+    if(op=="PHRASE")return tryPhrase(a);
     if(op=="LOCK"||op=="UNLOCK"||op=="SUSPEND"){
         arity(1);
         if(op!="SUSPEND")locked=op=="LOCK";
@@ -612,9 +624,13 @@ std::string Controller::dispatch(const Args& a,std::unique_ptr<Clip>& incoming,u
     if(op=="ARM"){
         arity(2);
         if(!flag(a[1])){mixer.changeFlags(0,Live,true);return "OK";}
+        require(!phrase.busy(),"Finish the current recording or preview first.");
         poll(true);
         require(attached&&phase=="attached"&&!locked&&!mixer.fault,"Check the route first");
         require(!(mixer.status.load()&Mute),"Unmute B1 first");
+        // An old sidetone must never resume on the first newly armed block,
+        // even if the desktop is hidden or its OPTIONS refresh is delayed.
+        if(!(mixer.status.load()&Live))settings.listen=false;
         require(mixer.arm(settings),"Route changed or controls busy. Check the route and enable output again.");
         return "OK";
     }
@@ -645,6 +661,7 @@ std::string Controller::dispatch(const Args& a,std::unique_ptr<Clip>& incoming,u
     auto flags=mixer.status.load();
     if(op=="CAPTURE"||op=="REPLAY"){
         arity(2);
+        require(!phrase.active(),"Finish the current recording or preview first.");
         require(!(flags&Mute)&&has(flags,Route|Online),"No recordable mic");
         require(mixer.history.mode()!=History::recording,"Finish the current recording first");
         uint32_t mode=History::recording;
@@ -672,6 +689,7 @@ std::string Controller::dispatch(const Args& a,std::unique_ptr<Clip>& incoming,u
         require(!c.voice.id||settings.channel,"Confirm a microphone channel first");
         require(!c.voice.id||((flags&Live)&&!(flags&Mute)),"Arm B1 before selecting a voice");
     }else if(op=="PLAY"){
+        require(!phrase.active(),"Finish the current recording or preview first.");
         require(a.size()==13||a.size()==18||a.size()==20,"Incorrect number of PLAY parameters");
         auto& p=c.play;
         p.id=id(a[1]);p.token=id(a[2]);p.preview=flag(a[3]);p.loop=flag(a[4]);
