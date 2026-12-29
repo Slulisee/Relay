@@ -114,6 +114,7 @@ namespace Relay
             // The folder may have changed since launch. Refresh the missing
             // filter even if the user decides to choose a different archive.
             foreach(var p in plan.Absent)p.Missing=true;
+            if(plan.Absent.Any(p=>WantsReady(p.Id)))PrepareReady();
             Refresh();
             return plan;
         }
@@ -138,6 +139,7 @@ namespace Relay
                     foreach(var row in Pads)if(row.Missing)changed.Add(row);
                     foreach(var snapshot in history)foreach(var row in snapshot.Pads)if(row.Missing)changed.Add(row);
                     foreach(var row in changed)if(restored.Contains(row.Hash))row.Missing=false;
+                    if(changed.Any(p=>!p.Missing&&WantsReady(p.Id)))PrepareReady();
                 }
                 State.Busy=false;State.Activity="";jobs.Release();Refresh();
             }

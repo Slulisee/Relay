@@ -84,7 +84,8 @@ namespace Relay
         }
         void OpenLibrary(){
             var panel=PanelView("Library tools");
-            Add(panel,Btn("Match levels",()=>MatchLevels(hits.Where(p=>!selecting||marked.Contains(p.Id)).ToList()),"wave"),0);
+            Add(panel,Pair(Btn("Match levels",()=>MatchLevels(hits.Where(p=>!selecting||marked.Contains(p.Id)).ToList()),"wave"),
+                Btn("Ready list",OpenReady,"pin")),0);
             string board=app.Boards.Contains(app.Board)?app.Board:app.Boards[0];
             string current=app.IsSmart(app.Board)?app.Board:null;
             string initial=find.Text.Trim();

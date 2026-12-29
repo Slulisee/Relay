@@ -446,15 +446,23 @@ namespace Relay
                 var c=pair.Value;if(c.Pad==null)continue;
                 bool playing=app.IsPlaying(c.Pad), preview=app.IsPreview(c.Pad);
                 bool picked=selecting&&marked.Contains(c.Pad.Id);
-                int state=(playing?1:0)+(preview?2:0)+(picked?4:0)+(selecting?8:0);
+                int pin=S.ReadyPads.Count==0||!app.WantsReady(c.Pad.Id)?0:!c.Pad.Missing&&app.ReadyBytes(c.Pad.Id)>0?2:1;
+                int state=(playing?1:0)+(preview?2:0)+(picked?4:0)+(selecting?8:0)+pin*16;
                 if(c.State!=state)
                 {
-                    c.State=state;var p=c.Pad;
+                    var p=c.Pad;
+                    if(pin!=0||c.State>=16){
+                        string key=p.Missing?Loc.Text("Missing"):!String.IsNullOrEmpty(p.Key)?p.Key:(pair.Key+1).ToString("00",Inv);
+                        c.Key.Text=(pin==2?"● ":pin==1?"○ ":"")+key;
+                    }
+                    c.State=state;
                     string action=Loc.ActionLabel(selecting?(picked?"Deselect {0}":"Select {0}"):"Play {0}",p.Name);
                     string mode=Loc.Text(p.Mode);
                     string selection=selecting?Loc.Text(picked?"Selected":"Not selected"):"";
                     string name=selecting?action+" · "+selection:action+" · "+mode;
+                    if(pin!=0)name+=" · "+Loc.Text(pin==2?"Ready":"On ready list");
                     string tip=(selecting?name:p.Name+"  ·  "+mode)+"  ·  "+p.Board+(p.Missing?"  ·  "+Loc.Text("Missing source"):"");
+                    if(!selecting&&pin!=0)tip+="  ·  "+Loc.Text(pin==2?"Ready":"On ready list");
                     Loc.RawAction(c.Body,name,tip);
                     if(selecting||AutomationProperties.GetItemStatus(c.Body)!="")AutomationProperties.SetItemStatus(c.Body,selection);
                     c.Outline.BorderBrush=B(picked?Gold:playing?Mint:preview?Lilac:c.Paper==Sheet?Line:c.Paper);
@@ -479,6 +487,7 @@ namespace Relay
             var actions=new List<Tuple<string,Action>>{
                 Item("Edit pad   ·   F2",()=>OpenPad(p)), Item("Preview on "+Monitor,()=>Preview(p)),
                 Item("Clip Studio",()=>OpenClipStudio(p)),Item("Stem separation",()=>OpenStems(p)),Item("Listen as caller",()=>OpenCaller(p)),Item("Find similar or transcribe",()=>OpenDiscover(p)),Item("VST3 effects",()=>OpenVst(p)),
+                Item(app.WantsReady(p.Id)?"Remove from ready list":"Keep ready",()=>ChangeReady(new[]{p},!app.WantsReady(p.Id))),
                 Item("Stop this sound",()=>app.StopPad(p)), Item(p.Favorite?"Remove star":"Star for compact view",()=>Star(p)),
                 Item("Assign MIDI or gamepad",()=>OpenControls(p)),Item("Duplicate",()=>app.Duplicate(p)),Item("Move earlier",()=>app.Move(p,-1)),Item("Move later",()=>app.Move(p,1)),
                 Item("Export clip…",()=>ExportClip(p)),Item("Prepare WAV drag",()=>PrepareDrag(p)), Item("Relink file…",()=>Relink(p)),null,Item("Remove pad…",()=>Remove(p))

@@ -13,6 +13,7 @@ namespace relay {
 struct CacheItem {
     std::unique_ptr<Clip> clip;
     uint64_t touched=0;
+    bool pinned=false;
 };
 class Controller {
     using Args=std::vector<std::string>;

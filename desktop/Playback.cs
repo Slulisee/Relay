@@ -70,6 +70,7 @@ namespace Relay
             if(State.Attached&&groupIds.TryGetValue(group,out id))await Send("STOPGROUP",id);
         }
         void Purge(){
+            if(preloading!=null&&(pinRequests.Count!=0||Settings.ReadyPads.Count!=0))retryReady=true;
             preloading?.Cancel();
             ResetGestures();
             foreach(var pending in admissions.Values)pending.TrySetResult(false);
@@ -78,7 +79,12 @@ namespace Relay
             CancelSetlist(bulkStop:true);
             CancelScene(bulkStop:true);
             revision++;session++;previewSeq++;previewToken=0;
-            entries.Clear();loaded.Clear();heldPads.Clear();pendingPads.Clear();launching.Clear();voiceHolds.Clear();
+            // Mute and disarm invalidate play events. Previously confirmed pins
+            // remain owned by this connection across either transition.
+            PreparingReady=false;ReadyRevision++;
+            if(readyBytes.Count==0)loaded.Clear();
+            else foreach(int id in loaded.Keys.Where(x=>!readyBytes.ContainsKey(x)).ToArray())loaded.Remove(id);
+            entries.Clear();heldPads.Clear();pendingPads.Clear();launching.Clear();voiceHolds.Clear();
         }
         void SyncTokens(string list){
             if(entries.Count==0&&admissions.Count==0)return;
@@ -107,20 +113,33 @@ namespace Relay
             double overlap=Math.Min(v.Pad.LoopCrossfadeMs*.001,length*.5);
             return (overlap+(elapsed-length)%(length-overlap))/length;
         }
-        async Task Load(Pad p,int id,bool force=false,CancellationToken cancel=default){
+        static int LoadHead(Pad p){return Media.Baked(p)?0:(int)Math.Round(p.Start*Media.Hz);}
+        static string LoadVersion(Pad p){return Media.Version(p)+"/"+LoadHead(p);}
+        async Task Load(Pad p,int id,bool force=false,CancellationToken cancel=default,bool pin=false){
             int stamp=session;
-            int head=Media.Baked(p)?0:(int)Math.Round(p.Start*Media.Hz);
-            string version=Media.Version(p)+"/"+head,prev;
-            if(!force&&loaded.TryGetValue(id,out prev)&&prev==version)return;
+            int head=LoadHead(p);
+            string version=LoadVersion(p),prev;
+            if(!pin&&!force&&loaded.TryGetValue(id,out prev)&&prev==version)return;
             await loading.WaitAsync(cancel);
             try{
                 if(stamp!=session||closing)return;
-                if(!force&&loaded.TryGetValue(id,out prev)&&prev==version)return;
+                if(!force&&loaded.TryGetValue(id,out prev)&&prev==version){
+                    if(!pin||ReadyBytes(id)>0)return;
+                    if(await PinCached(id,stamp,cancel)>0)return;
+                    if(stamp!=session||closing||cancel.IsCancellationRequested)return;
+                    loaded.Remove(id); // Old, unprotected copy was already evicted.
+                }
                 string path=await Task.Run(()=>media.Prepared(p,cancel),cancel);
                 cancel.ThrowIfCancellationRequested();
                 if(session!=stamp||closing)return;
+                // Until LOAD completes another request must wait for this
+                // replacement, even if it happens to want the old version.
+                loaded.Remove(id);ForgetPin(id);
                 await loader.Send("LOAD",id,path,head);
-                if(stamp==session)loaded[id]=version;
+                if(stamp!=session||closing)return;
+                loaded[id]=version;
+                if(pin&&await PinCached(id,stamp,cancel)==0&&!cancel.IsCancellationRequested&&stamp==session)
+                    throw new InvalidOperationException("Could not verify the audio cache.");
             }finally{loading.Release();}
         }
         CancellationTokenSource preloading;
@@ -128,19 +147,34 @@ namespace Relay
             // Speculative loads have a shorter lifetime than the connection.
             // Never make a real trigger wait behind a queue of obsolete boards.
             preloading?.Cancel();
-            if(!State.Attached||closing||Offline.Paused)return;
+            readyErrors.Clear();PreparingReady=false;ReadyRevision++;
+            if(!State.Attached||closing)return;
             int stamp=session;
             using(var owner=new CancellationTokenSource()){
                 preloading=owner;
                 try{
-                    var candidates=Search("").Where(x=>!x.Missing).OrderByDescending(x=>x.Favorite).ThenBy(x=>x.Duration).Take(64).ToArray();
-                    double budget=State.Rate==96000?120:235;
+                    var list=ReadyList();
+                    if(list.Count>0||pinRequests.Count>0){
+                        PreparingReady=!Offline.Paused;
+                        await SyncReady(list,stamp,owner.Token);
+                        if(owner.IsCancellationRequested||stamp!=session||!State.Attached||closing)return;
+                        PreparingReady=false;ReadyRevision++;
+                    }
+                    if(Offline.Paused)return;
+                    var skip=list.Count>0?new HashSet<int>(list.Select(p=>p.Id)):null;
+                    var candidates=Search("").Where(x=>!x.Missing&&(skip==null||!skip.Contains(x.Id))).OrderByDescending(x=>x.Favorite).ThenBy(x=>x.Duration).Take(64).ToArray();
+                    double budget=(State.Rate==96000?120:235)-readyBytes.Values.Sum()/(8.0*Math.Max(1,State.Rate));
                     foreach(var p in candidates){
                         if(owner.IsCancellationRequested||stamp!=session||!State.Attached||closing)return;
                         double n=Media.Baked(p)?Media.Seconds(p):p.Duration;if(n>8)n=.25;if(n>budget)continue;
                         try{await Load(p,p.Id,false,owner.Token);budget-=n;}catch(Exception){}
                     }
-                }finally{if(preloading==owner)preloading=null;}
+                }catch(OperationCanceledException){}
+                catch(Exception e){
+                    if(!owner.IsCancellationRequested&&stamp==session&&!closing)Message(e.Message);
+                }finally{
+                    if(preloading==owner){preloading=null;PreparingReady=false;ReadyRevision++;}
+                }
             }
         }
         public void Play(Pad p,bool preview=false){PlayCore(p,preview,false);}
@@ -233,7 +267,7 @@ namespace Relay
                         await engine.Send(play);
                         break;
                     }catch(InvalidOperationException e)when(attempt==0&&(e.Message.ToLowerInvariant().Contains("load")||e.Message.ToLowerInvariant().Contains("cache"))){
-                        loaded.Remove(id);
+                        loaded.Remove(id);ForgetPin(id);
                         if(heldVoice){HoldVoice("scene/"+me,p.SceneVoice,false);heldVoice=false;}
                     }
                 }

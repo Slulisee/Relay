@@ -546,35 +546,108 @@ void Mixer::consume(uint64_t state)noexcept {
     }
 }
 
+namespace {
+// The host supplies storage for each declared span. Never probe arbitrary
+// memory from the callback. Reject null, misaligned and wrapping spans.
+inline bool planeAddress(uintptr_t a,size_t bytes)noexcept {
+    return a>=65536&&a<=UINTPTR_MAX-bytes&&!(a&(alignof(float)-1));
+}
+inline bool b1Plane(int p)noexcept{return p>=mic&&p<mic+8;}
+inline bool stereoPlane(int p)noexcept{return p<2||p==mic||p==mic+1;}
+// The Windows adapter sends its unused virtual planes to identical sinks.
+// Only an exact duplicate dry transfer in the same mute domain can share one.
+bool sharedSink(const Block& b,int p,int q)noexcept {
+    return !stereoPlane(p)&&!stereoPlane(q)&&b1Plane(p)==b1Plane(q)&&
+           b.write[p]==b.write[q]&&b.read[p]==b.read[q];
+}
+bool checkOutputs(const Block& b,size_t bytes,bool silence=false)noexcept {
+    // Called only for out-of-order or invalid destinations. Adjacent spans in
+    // address order cover every shared sample and bound the work of clearing
+    // a bad block to one span per plane, even when all outputs coincide.
+    struct Span{uintptr_t start;int plane;};
+    std::array<Span,capacity> spans;
+    int count=0;
+    for(int i=0;i<std::min(b.outputs,capacity);++i){
+        const auto start=reinterpret_cast<uintptr_t>(b.write[i]);
+        if(planeAddress(start,bytes))spans[count++]={start,i};
+    }
+    std::sort(spans.begin(),spans.begin()+count,[](Span a,Span d){return a.start<d.start;});
+    bool ok=true;
+    for(int i=1;i<count;++i){
+        auto [a,p]=spans[i-1];auto [d,q]=spans[i];
+        if(d-a>=bytes||(p<b.inputs&&q<b.inputs&&sharedSink(b,p,q)))continue;
+        if(!silence)return false;
+        std::memset(b.write[q],0,bytes-(d-a));ok=false;
+    }
+    return ok;
+}
+
+// Unsupported blocks never enter the graph. Salvage identifiable dry spans
+// using the preallocated alias scratch, including an exact plane permutation
+// larger than the normal block. For shifted aliases, copy pages in the safe
+// direction. When both directions are required, silence unsafe dependencies.
+template<class Scratch>
+void dryFallback(const Block& b,Scratch& scratch,size_t bytes)noexcept {
+    const int nw=std::clamp(b.outputs,0,capacity),nr=std::clamp(b.inputs,0,nw);
+    static_assert(capacity==2*outputs);
+    const int page=nr>outputs?maxFrames/2:maxFrames;
+    auto storage=[&](int p){return scratch[p%outputs].data()+(p/outputs)*page;};
+    std::array<bool,capacity> read{},write{},backward{},forward{};
+    int direction=0;
+    for(int p=0;p<nw;++p){
+        write[p]=planeAddress(reinterpret_cast<uintptr_t>(b.write[p]),bytes);
+        const auto src=p<nr?reinterpret_cast<uintptr_t>(b.read[p]):0;
+        read[p]=write[p]&&planeAddress(src,bytes);
+        if(read[p]&&b.frames>page)for(int q=0;q<nw;++q){
+            const auto dst=reinterpret_cast<uintptr_t>(b.write[q]);
+            if(dst!=src&&planeAddress(dst,bytes)&&dst<src+bytes&&src<dst+bytes){
+                if(dst>src)backward[p]=true;
+                else forward[p]=true;
+            }
+        }
+        direction+=int(backward[p])-int(forward[p]);
+    }
+    for(int p=0;p<nw;++p)if(direction>0?forward[p]:backward[p])read[p]=false;
+    for(int done=0;done<b.frames;done+=page){
+        const int frames=std::min(page,b.frames-done),start=direction>0?b.frames-done-frames:done;
+        const size_t count=size_t(frames)*sizeof(float);
+        for(int p=0;p<nw;++p)if(read[p])std::memcpy(storage(p),b.read[p]+start,count);
+        for(int p=0;p<nw;++p)if(write[p]){
+            if(read[p])std::memcpy(b.write[p]+start,storage(p),count);
+            else std::memset(b.write[p]+start,0,count);
+        }
+    }
+    checkOutputs(b,bytes,true);
+}
+}
+
 bool Mixer::copy(Block& b)noexcept {
     auto& aliasScratch=session->aliasScratch;
     if(b.frames<=0||b.frames>65536)return false;
+    const size_t bytes=size_t(b.frames)*sizeof(float);
     bool ok=b.inputs==outputs&&b.outputs==outputs&&b.frames<=maxFrames&&b.frames>=64&&supported(b.rate);
-    int nr=std::clamp(b.inputs,0,capacity),nw=std::clamp(b.outputs,0,capacity);
-    size_t bytes=size_t(b.frames)*sizeof(float);
-    // Layouts with cross-plane aliases are copied through prepared scratch. The
-    // normal separate-buffer case uses one linear scan and no scratch copies.
+    // Read/write aliasing is safe with a snapshot. Write/write aliasing can
+    // turn a private A1 addition into B1 audio, even for in-place blocks.
     uintptr_t lowRead=UINTPTR_MAX,lowWrite=UINTPTR_MAX,highRead=0,highWrite=0;
-    bool equal=true;
-    for(int p=0;p<std::max(nr,nw);p++){
-        uintptr_t a=p<nr?reinterpret_cast<uintptr_t>(b.read[p]):0;
-        uintptr_t o=p<nw?reinterpret_cast<uintptr_t>(b.write[p]):0;
-        if(!a||!o||((a|o)&(alignof(float)-1)))ok=false;
-        if(a!=o)equal=false;
+    bool equal=true,ordered=true;
+    if(ok)for(int p=0;p<outputs;++p){
+        auto a=reinterpret_cast<uintptr_t>(b.read[p]),o=reinterpret_cast<uintptr_t>(b.write[p]);
+        if(!planeAddress(a,bytes)||!planeAddress(o,bytes)){ok=false;break;}
+        equal&=a==o;
+        ordered&=o>=highWrite+bytes;
         lowRead=std::min(lowRead,a);highRead=std::max(highRead,a);
         lowWrite=std::min(lowWrite,o);highWrite=std::max(highWrite,o);
     }
-    if(equal)return ok;
-    bool overlap=lowRead<highWrite+bytes && lowWrite<highRead+bytes && b.frames<=maxFrames&&nr<=outputs;
-    if(overlap)for(int p=0;p<nr;p++)if(b.read[p])std::memcpy(aliasScratch[p].data(),b.read[p],bytes);
-    for(int p=0;p<nw;p++){
-        auto o=b.write[p];
-        if(!o)continue;
-        if(p>=nr||!b.read[p])std::memset(o,0,bytes);
-        else if(overlap)std::memcpy(o,aliasScratch[p].data(),bytes);
-        else if(o!=b.read[p])std::memmove(o,b.read[p],bytes);
+    if(!ok||(!ordered&&!checkOutputs(b,bytes))){
+        dryFallback(b,aliasScratch,bytes);
+        return false;
     }
-    return ok;
+    if(equal)return true;
+    const bool overlap=lowRead<highWrite+bytes&&lowWrite<highRead+bytes;
+    if(overlap)for(int p=0;p<outputs;++p)std::memcpy(aliasScratch[p].data(),b.read[p],bytes);
+    for(int p=0;p<outputs;++p)
+        std::memcpy(b.write[p],overlap?aliasScratch[p].data():b.read[p],bytes);
+    return true;
 }
 
 void Mixer::process(Block& b)noexcept {
@@ -583,6 +656,13 @@ void Mixer::process(Block& b)noexcept {
     const auto rehearsal=phrase.ticket();
     if(!session||!copy(b)){
         fail(InvalidLayout);
+        // A fault elsewhere must not lift app mute on a known OUT map.
+        // Never guess B1 indices when the host changes the output count.
+        if((status.load()&Mute)&&b.outputs==outputs&&b.frames>0&&b.frames<=65536){
+            const size_t bytes=size_t(b.frames)*sizeof(float);
+            for(int p=mic;p<mic+8;++p)
+                if(planeAddress(reinterpret_cast<uintptr_t>(b.write[p]),bytes))std::memset(b.write[p],0,bytes);
+        }
         return;
     }
     metrics.rate=b.rate;

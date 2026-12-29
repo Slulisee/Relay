@@ -106,11 +106,13 @@ struct Stream {
 };
 struct Planes {
     Block b;
-    float src[4][maxFrames]{}, dst[4][maxFrames]{}, zero[maxFrames]{}, sink[maxFrames]{};
+    float src[4][maxFrames]{}, dst[4][maxFrames]{}, zero[maxFrames]{}, sink[maxFrames]{}, b1Sink[maxFrames]{};
     PacketQueue capture,send;
     Planes(){
         b.rate=48000;b.inputs=b.outputs=64;
-        for(int i=0;i<64;i++){b.read[i]=zero;b.write[i]=sink;}
+        // The six silent B1 surrounds are still subject to eight-plane mute.
+        // Never let them share a destination with an unrelated output.
+        for(int i=0;i<64;i++){b.read[i]=zero;b.write[i]=(i>=mic&&i<mic+8)?b1Sink:sink;}
         for(int i=0;i<4;i++){int p=i<=1?i:mic+i-2;b.read[p]=src[i];b.write[p]=dst[i];}
     }
     void gather(Stream& device,PacketCounts& counts){

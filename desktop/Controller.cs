@@ -103,6 +103,7 @@ namespace Relay
                 }
                 nextId=Math.Max(nextId,p.Id+1);
             }
+            NormalizeReady();
             db.EnablePadView();
             if(db.Read("seed")==null){
                 // First run installs only original procedural effects.
@@ -116,7 +117,7 @@ namespace Relay
                     WriteOrder();db.Set("seed","1");
                 });
             }
-            if(db.Read("release")!="0.8.0")db.Set("release","0.8.0");
+            if(db.Read("release")!="0.8.1")db.Set("release","0.8.1");
             PrimeSearch();
         }
         internal void Start(){
@@ -238,6 +239,13 @@ namespace Relay
             if(interrupted||(was&&!State.Attached)||State.Muted&&!wasMuted)CancelCheck(true);
             if(interrupted||(previous&&!State.Armed)||(was&&!State.Attached)||State.Muted&&!wasMuted)
                 ClearCaptureSession(previous&&!State.Armed&&State.Attached&&!State.Muted&&!interrupted);
+            if(was&&!State.Attached)ClearReady();
+            // A repeated mute can cancel a pending reservation without a
+            // visible state transition. Reconcile once at the next valid poll.
+            if(State.Attached&&!connecting&&(retryReady||interrupted||previous&&!State.Armed||State.Muted!=wasMuted)){
+                retryReady=false;
+                if(pinRequests.Count!=0||Settings.ReadyPads.Count!=0)Preload();
+            }
             if(r.Length>16)SyncTokens(r[16]);
             ReadTransport(r);
             if(State.Recording&&CaptureSeconds>=29.9&&!capturePending)Capture();
@@ -259,6 +267,7 @@ namespace Relay
             if(closing)return;
             if(State.Attached)CancelCheck(true);
             if(State.Attached||State.Armed||State.Recording||Settings.Replay!=0||HasCaptureReview||CaptureReviewBusy)ClearCaptureSession();
+            ClearReady();
             attached=false;State.Attached=State.Armed=State.Muted=State.Recording=false;
             State.Phase="offline";State.Note=e.Message;State.Left=State.Right=State.B1=State.A1=0;
             Refresh();Meters?.Invoke();
@@ -317,7 +326,7 @@ namespace Relay
         public async void Connect(){await ConnectAsync();}
         internal async Task<bool> ConnectAsync(){
             if(connecting||engine==null)return false;
-            connecting=true;CancelCheck(true);ClearCaptureSession();Settings.Listen=false;
+            connecting=true;CancelCheck(true);ClearCaptureSession();ClearReady();loaded.Clear();Settings.Listen=false;
             try {
                 if(audio!=null&&audio.HasExited){retainedMute=false;StartChild();}
                 else if(retainedMute)await RestartAfterMute();

@@ -5,6 +5,23 @@ namespace Relay
     internal static partial class Loc
     {
         static IEnumerable<string> LibraryTables(){
+            yield return @"Ready list|Startbereite Sounds|Sons prêts|Sonidos listos
+Keep ready|Bereithalten|Garder prêt|Mantener listo
+On ready list|Vorgemerkt|En attente|Pendiente
+Remove from ready list|Nicht mehr bereithalten|Retirer de la liste|Quitar de la lista
+Add favorites|Favoriten laden|Ajouter favoris|Añadir favoritos
+Add the first four starred sounds in the current results.|Die ersten vier markierten Favoriten aus den aktuellen Ergebnissen hinzufügen.|Ajouter les quatre premiers favoris des résultats actuels.|Añade los cuatro primeros favoritos de los resultados actuales.
+Prepare again|Neu laden|Réessayer|Reintentar
+Keep up to 64 sounds ready.|Bis zu 64 Sounds können bereitgehalten werden.|Vous pouvez garder jusqu’à 64 sons prêts.|Puedes mantener hasta 64 sonidos listos.
+The ready list exceeds 64 MiB.|Die Liste überschreitet 64 MiB.|La liste dépasse 64 Mio.|La lista supera los 64 MiB.
+Could not verify the audio cache.|Audiopuffer konnte nicht geprüft werden.|Impossible de vérifier le cache audio.|No se pudo verificar la caché de audio.
+Remove {0} from the ready list|{0} nicht mehr bereithalten|Retirer {0} de la liste|Quitar {0} de la lista
+Choose Keep ready from a sound’s menu or add your first four favorites.|Wähle im Soundmenü „Bereithalten“ oder lade deine ersten vier Favoriten.|Choisissez « Garder prêt » dans le menu d’un son ou ajoutez vos quatre premiers favoris.|Elige «Mantener listo» en el menú de un sonido o añade tus cuatro primeros favoritos.
+Connect to prepare these sounds. Output can stay off.|Verbinde die Audiogeräte. Die Ausgabe kann ausgeschaltet bleiben.|Connectez les appareils audio. La sortie peut rester coupée.|Conecta el audio para preparar los sonidos. La salida puede seguir desactivada.
+Waiting for the game profile to end|Wartet auf das Ende des Spielprofils|En attente de la fin du profil de jeu|En espera del fin del perfil de juego
+Loading audio…|Audio wird geladen…|Chargement audio…|Cargando audio…
+Not ready|Nicht bereit|Non prêt|No está listo
+Ready sounds stay in memory across boards. For audio over 8 seconds, Relay keeps the first 250 ms from the trim point and streams the rest.|Bereite Sounds bleiben beim Boardwechsel im Speicher. Bei mehr als 8 Sekunden hält Relay 250 ms ab dem Schnittpunkt bereit und liest den Rest beim Abspielen.|Les sons prêts restent en mémoire quand vous changez de tableau. Au-delà de 8 s, Relay garde 250 ms à partir du début choisi et lit la suite depuis le disque.|Los sonidos listos siguen en memoria al cambiar de tablero. Para audios de más de 8 s, Relay conserva 250 ms desde el recorte y lee el resto del disco.";
             yield return @"Library tools|Bibliothek|Bibliothèque|Biblioteca
 Now playing|Wiedergabe|En lecture|En reproducción
 Nothing is playing.|Keine Wiedergabe.|Aucun son en cours.|No se reproduce nada.

@@ -1,6 +1,6 @@
 # Build, tests and remaining work
 
-Relay 0.8.0 is a **Windows x64 preview**. Use these results as examples from specific runs. It has separate simulated-host and hardware tests. No test in the default build opens a real audio callback or arms a real microphone.
+Relay 0.8.1 is a **Windows x64 preview**. Use these results as examples from specific runs. It has separate simulated-host and hardware tests. No test in the default build opens a real audio callback or arms a real microphone.
 
 ## Build from a checkout
 
@@ -24,6 +24,14 @@ The last command opens a separate simulation library and synthetic host. Exit th
 The extensions suite runs 50 [OBS checks](../tests/ObsTests.cs) against a fake WebSocket server on loopback. It requires Node.js 22+ and free loopback port 47632. The VST3 build and packaging retrieve pinned interface headers on first use and check a fixed SHA-256 digest. The Stream Deck packaging command installs a pinned Elgato CLI under build. For the optional Windows ML comparison see [voice test requirements](Voices.md). FFmpeg with libopus and a Windows desktop speech recognizer enable the optional codec and dictation checks.
 
 Packaging creates `dist\RelaySetup.exe`, a portable ZIP and SHA256SUMS.txt. The Stream Deck plugin is separate and included in the hashes if built first. Build the installer from a clean checkout. The installer refuses a staging payload whose file list disagrees with its allowlist.
+
+## 0.8.1 output isolation and ready sounds
+
+The [native layout tests](../native/tests/PlaneSafetyTests.inl) provide synthetic buffers with shared and partially overlapping destinations, invalid inputs and the Windows adapter’s silent sinks. These cases check that private cues cannot enter B1 through a shared destination, that invalid layouts stop new playback, and that app mute still silences identifiable B1 outputs when a different plane fails. The tests do not establish how a real driver behaves after it loses a callback.
+
+Run `./tests/KeepReadyTests.ps1` after building. The [cache trial](../native/tests/PinCache.py) loads 44 eight-second clips into a simulated engine. At 48 kHz their samples exceed 128 MiB. The oldest protected entry must stay resident and the oldest unprotected entry must leave. Other cases include the reservation limit, short file tails and playback during removal. The [desktop suite](../tests/KeepReadyTests.cs) exercises game pauses, replacing a trim, rapidly cancelling requests, reconnecting without playback and four localized panels.
+
+The [offscreen board tests](../tests/DesktopUiTests.cs) now set and restore their own thread’s modifier state around clicks. Ctrl-click and Shift-click should select. A plain click while disconnected should show the connection message. All three must keep playback off.
 
 ## 0.8.0 private scene mix and short peaks
 

@@ -2,7 +2,7 @@
 
 Mit Relay kannst du Sounds über dein Mikrofon abspielen und deine Stimme verändern. Zum Ausprobieren reichen Kopfhörer. Für den Sprachchat brauchst du Voicemeeter Potato oder ein virtuelles Audiokabel.
 
-[Download für Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.8.0) · [Handbuch auf Englisch](Handbook.md) · [Zurück zur Übersicht](../README.md)
+[Download für Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.8.1) · [Handbuch auf Englisch](Handbook.md) · [Zurück zur Übersicht](../README.md)
 
 ## Installation
 
@@ -62,6 +62,10 @@ Wähle mehrere Sounds aus und öffne **Bearbeiten → Pegel angleichen**. Lass d
 - Beende zuerst alle Anrufe. Verbinde die Kopfhörer, wähle den Mikrofonkanal und lass die Ausgabe aus. Unter **Stimmstudio → Stimme ausprobieren** kannst du **3 Sekunden aufnehmen** und denselben Satz mit verschiedenen Stimmen hören. Beim Schließen wird er verworfen. Potato kann das unveränderte Mikrofon weiterhin an B1 senden.
 - Aktiviere unter **Aufnahme & Rückschau** die Option **Vor dem Speichern prüfen**. Wähle den gewünschten Bereich und drücke **Auswahl speichern**.
 - Fehlen Sounds, öffne **Bibliothek → Audio wiederherstellen**. Wähle eine Sicherung oder ein Board-Paket. Relay ergänzt nur passende fehlende Dateien und behält deine aktuellen Einstellungen.
+
+## Sounds bereithalten
+
+Öffne am Pad **… → Bereithalten**. Unter **Einstellungen → Bibliothek → Startbereite Sounds** siehst du, was geladen ist. Ein ausgefüllter Punkt bedeutet, dass der Anfang im Speicher liegt. Bei langen Sounds liest Relay den Rest während der Wiedergabe. Mit × entfernst du den Eintrag aus der Liste. Der Sound bleibt erhalten.
 
 ## Neu in Relay 0.8
 

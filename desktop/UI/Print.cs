@@ -119,10 +119,23 @@ namespace Relay
             };
             return logo;
         }
+        // The entire caption is the button's name. A second, non-interactive
+        // text peer repeats each destination during screen-reader navigation.
+        sealed class NavigationCaption:TextBlock
+        {
+            protected override System.Windows.Automation.Peers.AutomationPeer OnCreateAutomationPeer()=>null;
+        }
         Button Nav(string text,string glyph,Action action,bool on=false,bool userBoard=false)
         {
-            var b=Btn("",action,null,on?RailMid:Clear,on?Bright:RailSoft,text,5);
-            b.Content=Split(Space(userBoard?Loc.Raw(text,14,on?Bright:RailSoft,on):T(text,14,on?Bright:RailSoft,on),32),new Border());
+            var b=Btn("",action,null,on?RailMid:Clear,on?Bright:RailSoft,userBoard?null:text,5);
+            var caption=new NavigationCaption{FontSize=14,Foreground=B(on?Bright:RailSoft),
+                FontWeight=on?FontWeights.SemiBold:FontWeights.Normal,
+                VerticalAlignment=VerticalAlignment.Center,TextTrimming=TextTrimming.CharacterEllipsis};
+            if(userBoard){
+                caption.Text=text;
+                Loc.RawAction(b,text,text);
+            }else Loc.Set(caption,TextBlock.TextProperty,text);
+            b.Content=Split(Space(caption,32),new Border());
             ((Grid)b.Content).Children.Add(new Border{Child=Icon(glyph,on?Brand:RailSoft,17),HorizontalAlignment=HorizontalAlignment.Left});
             b.Padding=new Thickness(10,0,9,0);
             b.HorizontalContentAlignment=HorizontalAlignment.Stretch;

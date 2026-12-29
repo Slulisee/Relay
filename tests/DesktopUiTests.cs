@@ -1,10 +1,14 @@
 using System;
 using System.IO;
+using System.Text;
+using System.ComponentModel;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -15,7 +19,69 @@ namespace Relay
     // started and no global shortcut, MIDI or gamepad device is registered.
     internal static class UiProof
     {
-        [STAThread] static int Main(string[] args)
+        [DllImport("user32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
+        static extern IntPtr CreateDesktop(string name,IntPtr device,IntPtr mode,uint flags,uint access,IntPtr security);
+        [DllImport("user32.dll",SetLastError=true)]
+        static extern bool CloseDesktop(IntPtr hDesktop);
+        [DllImport("user32.dll",SetLastError=true)]
+        static extern IntPtr GetThreadDesktop(uint thread);
+        [DllImport("user32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
+        static extern bool GetUserObjectInformation(IntPtr handle,int index,StringBuilder buffer,int bytes,out int used);
+        [DllImport("kernel32.dll")]
+        static extern uint GetCurrentThreadId();
+        [StructLayout(LayoutKind.Sequential,CharSet=CharSet.Unicode)]
+        struct Startup {
+            public int Size;
+            public string Reserved,Desktop,Title;
+            public int X,Y,Width,Height,CharsX,CharsY,Fill,Flags;
+            public short Show,Unused;
+            public IntPtr Buffer,Input,Output,Error;
+        }
+        [StructLayout(LayoutKind.Sequential)]
+        struct Child { public IntPtr Process,Thread;public int Id,Tid; }
+        [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
+        static extern bool CreateProcess(string app,StringBuilder cmd,IntPtr process,IntPtr thread,bool inherit,int flags,IntPtr environment,string dir,ref Startup si,out Child child);
+        [DllImport("kernel32.dll")] static extern uint WaitForSingleObject(IntPtr handle,uint milliseconds);
+        [DllImport("kernel32.dll")] static extern bool GetExitCodeProcess(IntPtr process,out int exit);
+        [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
+        [STAThread] public static int Main(string[] args){
+            var Stage=Path.GetFullPath(args[0]);
+            var DesktopName="Relay_Offscreen_"+Guid.NewGuid().ToString("N");
+            int result;
+
+            if(args.Length==2&&System.Text.RegularExpressions.Regex.IsMatch(args[1],"^Relay_Offscreen_[0-9a-f]{32}$")){
+                var actual=new StringBuilder(160);int used;
+                if(!GetUserObjectInformation(GetThreadDesktop(GetCurrentThreadId()),2,actual,actual.Capacity*2,out used)||actual.ToString()!=args[1])return 1;
+                var output=Path.Combine(Stage,args[1]+".log");
+                using(var report=new StreamWriter(output,false,new UTF8Encoding(false)){AutoFlush=true}){
+                    Console.SetOut(report);Console.SetError(report);
+                    result=Run(args);
+                }
+                return result;
+            }
+            // Never bind a thread that has created windows on another desktop.
+            // Start the whole test worker on a private noninteractive desktop.
+            var desktop=CreateDesktop(DesktopName,IntPtr.Zero,IntPtr.Zero,0,0x87,IntPtr.Zero);
+            if(desktop==IntPtr.Zero){Console.Error.WriteLine(new Win32Exception(Marshal.GetLastWin32Error()));return 1;}
+            Child child=new Child();
+            try{
+                var startup=new Startup{Size=Marshal.SizeOf(typeof(Startup)),Desktop=DesktopName};
+                string exe=typeof(UiProof).Assembly.Location;
+                if(!CreateProcess(exe,new StringBuilder("\""+exe+"\" \""+Stage+"\" "+DesktopName),IntPtr.Zero,IntPtr.Zero,false,0x08000000,IntPtr.Zero,Stage,ref startup,out child))
+                    throw new Win32Exception(Marshal.GetLastWin32Error());
+                if(WaitForSingleObject(child.Process,90000)!=0)throw new TimeoutException("Private UI timed out.");
+                if(!GetExitCodeProcess(child.Process,out result))throw new Win32Exception(Marshal.GetLastWin32Error());
+                Console.Write(File.ReadAllText(Path.Combine(Stage,DesktopName+".log")));
+                return result;
+            }catch(Exception e){Console.Error.WriteLine(e);return 1;}
+            finally{
+                if(child.Thread!=IntPtr.Zero)CloseHandle(child.Thread);
+                if(child.Process!=IntPtr.Zero)CloseHandle(child.Process);
+                CloseDesktop(desktop);
+            }
+        }
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        static int Run(string[] args)
         {
             try
             {
@@ -57,6 +123,54 @@ namespace Relay
     {
         int screenCount,checks;
         string folder;
+        // WPF reads modifiers from this offscreen STA's input queue even on
+        // RaiseEvent. Set only that queue's state, without sending any input.
+        [DllImport("user32.dll",SetLastError=true)]
+        static extern bool GetKeyboardState([Out] byte[] state);
+        [DllImport("user32.dll",SetLastError=true)]
+        static extern bool SetKeyboardState(byte[] state);
+        void CheckDetachedClicks()
+        {
+            var original=new byte[256];
+            if(!GetKeyboardState(original))throw new System.ComponentModel.Win32Exception();
+            try
+            {
+                foreach(var modifier in new[]{ModifierKeys.Control,ModifierKeys.Shift,ModifierKeys.None})
+                {
+                    var state=new byte[256];
+                    // Set both the generic virtual key and its left-hand variant.
+                    if(modifier==ModifierKeys.Control)state[0x11]=state[0xA2]=0x80;
+                    if(modifier==ModifierKeys.Shift)state[0x10]=state[0xA0]=0x80;
+                    if(!SetKeyboardState(state))throw new System.ComponentModel.Win32Exception();
+                    var actual=Keyboard.Modifiers;
+                    Require(actual==modifier,"fixture modifier "+modifier+" observed "+actual);
+                    Require(!selecting&&marked.Count==0,"fresh click outside selection "+modifier);
+                    notice.Text="";
+                    cells[0].Body.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Require(!Live.Armed&&!Live.Attached&&!app.IsPlaying(hits[0]),"disarmed trigger "+modifier);
+                    if(modifier==ModifierKeys.None)
+                    {
+                        Require(!selecting&&marked.Count==0,"plain click must not select");
+                        Require(notice.Text.IndexOf("connect",StringComparison.OrdinalIgnoreCase)>=0,"disarmed message");
+                    }
+                    else
+                    {
+                        Require(selecting&&marked.SetEquals(new[]{hits[0].Id}),modifier+" click starts selection");
+                        cells[2].Body.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        var expected=modifier==ModifierKeys.Shift?new[]{0,1,2}:new[]{0,2};
+                        Require(marked.SetEquals(expected.Select(i=>hits[i].Id)),modifier+" selection after second click");
+                        Require(notice.Text.Length==0&&!Live.Armed&&!Live.Attached&&!app.IsPlaying(hits[2]),
+                            modifier+" selection stays offline without a connection warning");
+                    }
+                    Console.WriteLine("Detached click "+modifier+" selected="+marked.Count+" notice="+notice.Text);
+                    if(selecting)SelectionMode(false);
+                }
+            }
+            finally
+            {
+                if(!SetKeyboardState(original))throw new System.ComponentModel.Win32Exception();
+            }
+        }
         void Require(bool ok,string detail)
         {
             if(!ok)throw new InvalidOperationException(detail);
@@ -160,9 +274,7 @@ namespace Relay
             Require(!app.InPhrase&&!listen.IsEnabled&&!S.Listen,"opening the phrase panel keeps Listen and recording off");
             ClosePanel();
             Require(!Live.Armed&&!Live.Attached,"disarmed startup");
-            cells[0].Body.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Require(!Live.Armed&&!app.IsPlaying(hits[0]),"disarmed trigger");
-            Require(notice.Text.Contains("connect")||notice.Text.Contains("Connect"),"disarmed message");
+            CheckDetachedClicks();
             bool before=S.Monitor;
             monitor.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Require(S.Monitor!=before,"monitor action");

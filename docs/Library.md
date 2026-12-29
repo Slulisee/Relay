@@ -2,6 +2,19 @@
 
 Use **Preferences → Library tools** or the **…** beside the board name. A board contains pads. A board folder groups several boards in the sidebar. A saved search is a live list of matching sounds from any board. A watched folder imports local audio files. These are separate controls.
 
+## Keep a sound ready
+
+For a reaction you want available even after switching boards, open the sound’s **…** menu. Choose **Keep ready**. To add several sounds, select them with Ctrl+click and choose **Edit batch → Keep ready**. This changes only the local ready list. You can still stop, mute, edit or remove those sounds normally.
+
+1. Open **Preferences → Library tools → Ready list** to see all requested sounds. **Add favorites** adds up to the first four starred, available sounds in the current results. Starring alone leaves a sound eligible for normal cache eviction.
+2. Connect your audio route. You can leave live output off. A hollow circle by the pad number means the sound was requested. A filled circle means the engine has confirmed that its audio is in memory. Loading the list never starts playback.
+3. Before opening a game, wait for the count to reach the size of your list. A game profile can pause new loads. Previously confirmed sounds remain available while paused. If a sound cannot load, check the message beside it, fix the source or free space, then choose **Prepare again**.
+4. Use **×** beside a sound to remove its reservation. The audio stays in your library and a playing instance can finish. Disconnecting releases reservations. Reconnecting prepares your saved list again. A board pack does not carry this preference to a different library.
+
+![Two ready sounds, the reservation meter and the remove buttons in the simulator](../docs/images/ready-list.png)
+
+The limits are **64 sounds** and **64 MiB** of reserved samples inside the engine’s 128 MiB cache. The remaining space lets you play other sounds. Audio up to eight seconds loads in full. Longer sources keep up to 250 ms from the trim point and stream the rest from disk. Reversing, changing speed or shifting pitch can require preparation first. An oversized item remains available for regular playback and shows a message on the list. The indicator describes cached audio only. It cannot confirm your chat mic or an open push-to-talk gate.
+
 ## Make a quick-reaction board
 
 1. On a pad, choose **F2**, add the tag `reaction` and save. Repeat on another sound. You can also select pads with Ctrl+click and use **Edit batch**.

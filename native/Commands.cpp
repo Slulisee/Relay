@@ -492,6 +492,7 @@ std::string Controller::close(){
         vm.close();
     if(result!="OK"){phase="fault";note=result.substr(4);return result;}
     attached=false;
+    for(auto& entry:cache)entry.second.pinned=false;
     mixer.cleanup();
     mixer.changeFlags(0,FlagMask,true);
     phase="offline";
@@ -542,9 +543,9 @@ std::string Controller::add(int key,std::unique_ptr<Clip> c){
     for(auto& [k,v]:cache)if(k!=key||v.clip->refs.load())total+=v.clip->pcm.size()*4;
     while(total>MaxCache||cache.size()>=50000){
         auto victim=cache.end();
-        for(auto it=cache.begin();it!=cache.end();++it)if(it->first!=key&&!it->second.clip->refs.load()&&
+        for(auto it=cache.begin();it!=cache.end();++it)if(it->first!=key&&!it->second.pinned&&!it->second.clip->refs.load()&&
               (victim==cache.end()||it->second.touched<victim->second.touched))victim=it;
-        require(victim!=cache.end(),"Active clips fill the audio cache");
+        require(victim!=cache.end(),"Active or pinned clips fill the audio cache");
         total-=victim->second.clip->pcm.size()*4;
         cache.erase(victim);
     }
@@ -650,6 +651,37 @@ std::string Controller::dispatch(const Args& a,std::unique_ptr<Clip>& incoming,u
     }
     if(op=="LOAD"){require(a.size()==3||a.size()==4,"Expected clip ID, .f32 path and optional start frame");return add(id(a[1]),std::move(incoming));}
     if(op=="UNLOAD"){arity(2);discard(id(a[1]));return "OK";}
+    // Only the serialized control owner mutates residency. The callback
+    // already holds independent references to each active clip.
+    if(op=="PIN"||op=="UNPIN"){
+        arity(2);
+        auto it=cache.find(id(a[1]));
+        if(op=="UNPIN"){
+            if(it!=cache.end())it->second.pinned=false;
+            return "OK";
+        }
+        require(attached&&phase=="attached"&&!locked&&!mixer.fault,"Connect audio before pinning");
+        if(it==cache.end()||it->second.clip->rate!=mixer.metrics.rate.load())return "OK\t0";
+        auto& item=it->second;
+        const size_t bytes=item.clip->pcm.size()*sizeof(float);
+        if(!item.pinned){
+            size_t count=0,total=bytes;
+            for(const auto& entry:cache)if(entry.second.pinned){
+                ++count;total+=entry.second.clip->pcm.size()*sizeof(float);
+            }
+            require(count<64,"Keep up to 64 sounds ready.");
+            require(total<=MaxCache/2,"The ready list exceeds 64 MiB.");
+            item.pinned=true;
+        }
+        return "OK\t"+std::to_string(bytes);
+    }
+    if(op=="PINNED"){
+        arity(2);
+        auto it=cache.find(id(a[1]));
+        if(!attached||phase!="attached"||it==cache.end()||!it->second.pinned||
+           it->second.clip->rate!=mixer.metrics.rate.load())return "OK\t0";
+        return "OK\t"+std::to_string(it->second.clip->pcm.size()*sizeof(float));
+    }
     if(op=="CACHED"){
         arity(2);
         auto it=cache.find(id(a[1]));

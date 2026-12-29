@@ -2,12 +2,12 @@
 
 Start with headphones and a low monitor level. Pick **one** route below. If other people are listening, wait until you can test privately before enabling a send. Even with Relay disarmed, your existing mixer may still carry your microphone.
 
-[Download the Windows build](https://github.com/Slulisee/Relay/releases/tag/v0.8.0) · [Installation](#installation) · [Headphones only](#headphones-only) · [Voicemeeter Potato](#voicemeeter-potato) · [Windows with a virtual cable](#windows-with-a-virtual-cable) · [Troubleshooting](#troubleshooting)
+[Download the Windows build](https://github.com/Slulisee/Relay/releases/tag/v0.8.1) · [Installation](#installation) · [Headphones only](#headphones-only) · [Voicemeeter Potato](#voicemeeter-potato) · [Windows with a virtual cable](#windows-with-a-virtual-cable) · [Troubleshooting](#troubleshooting)
 
 ## Installation
 
 1. Use a Windows 11 x64 PC with desktop audio and .NET Framework 4.8 or later. Windows 10, Windows on ARM, macOS and Linux have no validated release. Windows N users may need the [Media Feature Pack](https://support.microsoft.com/en-us/windows/media-feature-pack-for-windows-n-8622b390-4ce6-43c9-9b42-549e5328e407).
-2. On the [release page](https://github.com/Slulisee/Relay/releases/tag/v0.8.0), expand **Assets** and get **RelaySetup.exe**. The GitHub source archives are for developers. The preview installer is unsigned. If Windows reports an unknown publisher, check the source and verify the download against **SHA256SUMS.txt**. Keep security controls in place.
+2. On the [release page](https://github.com/Slulisee/Relay/releases/tag/v0.8.1), expand **Assets** and get **RelaySetup.exe**. The GitHub source archives are for developers. The preview installer is unsigned. If Windows reports an unknown publisher, check the source and verify the download against **SHA256SUMS.txt**. Keep security controls in place.
 3. Double-click **RelaySetup.exe**. Choose whether to add a desktop shortcut, then **Install Relay**. It installs in `%LOCALAPPDATA%\Programs\Relay` for the current account and adds a Start menu entry. No mixer or driver is installed or reconfigured.
 4. For a portable copy, extract **Relay-Windows-x64.zip** to a writable folder and run **Relay.exe**. Keep the helper programs next to it. Both editions normally use the same local library.
 5. The first launch builds eight starter sounds locally. Press **F1** for the guide. The program opens disarmed. The upper **Connect** button opens **Audio setup**. The panel has a second **Connect** button to apply your route.
@@ -96,6 +96,12 @@ Open **Preferences → Library tools** to group boards, subscribe to local folde
 Right-click a sound and open **Find similar or transcribe** to compare its sound with other pads, or use an installed desktop speech recognizer. Check the draft before saving. Choose **Slice, isolate & tag** to review cut points, phase, center or sides and suggested tags. Stereo channel separation cannot reliably separate individual instruments. Recording quality, language and background music affect recognition. [Discovery guide](https://github.com/Slulisee/Relay/blob/main/docs/Discover.md)
 
 **VST3 effects** opens the offline effect renderer. Use trusted installed plugins only. A worker runs plugin code with your account's permissions. It can fail independently of the live mixer, but is not a security sandbox. [Plugin guide](https://github.com/Slulisee/Relay/blob/main/docs/Vst.md)
+
+## Keep a favorite ready
+
+Open a pad’s **…** menu and choose **Keep ready**. A hollow dot beside the number fills when Relay has loaded the audio. Check **Preferences → Library tools → Ready list** before a game. The list persists across restarts. Connecting prepares the audio without playing it. Use the × to remove a reservation. See [limits and troubleshooting](Library.md#keep-a-sound-ready).
+
+If Relay reports an unexpected audio layout, stop using that route and check the mixer before reconnecting. Relay rejects conflicting headphone and broadcast output buffers. A disconnected insert can pass the original mic again. Use your hardware mute when you need silence.
 
 ## Capture and review
 

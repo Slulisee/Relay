@@ -115,6 +115,21 @@ The two development runs and a final check after adding protection against dupli
 
 A separate check compared the pixels of all 100 board images before and after the drawing change. All matched. Managed allocations on the UI thread during the 100 updates fell from 73.25 MB to 65.16 MB. These are cumulative allocations, separate from resident memory. The test also checks 224 field and phrase results against ordinal matching, 16 kinds of pad metadata changes and artwork reuse at 96 and 192 dpi.
 
+## Restoring a 50,000-file library from the tray
+
+The sidebar now exposes each destination as one named button. Previously, a second text entry repeated the same name for each button. The 20-board test library had 33 of these duplicate entries. The other 216 entries, including all 122 buttons, retained their names, order, focusability and visibility. User board names also stay literal when they match translated commands.
+
+The trial launched Relay on a private Windows desktop with 50,000 distinct generated files and the simulated audio process. Each build ran twice with three restores per run. Each cycle used three seconds hidden, a restore through the same event as a second launch, and a search and clear. The observer verified that the first pad was on screen, enabled and supported the Invoke action. It never played the pad.
+
+| Median over six restores | Packaged 0.8.0 | Updated sidebar |
+|---|---:|---:|
+| Window responded to a message | 17.45 ms | 18.66 ms |
+| Windows UI Automation located the first pad | 155.02 ms | 98.31 ms |
+| Restore request to verified usable pad | 173.10 ms | 118.64 ms |
+| Combined private memory after three seconds hidden | 113.875 MiB | 113.242 MiB |
+
+The visible gain was in finding controls through accessibility tools. This test does not measure when pixels reach the monitor. The slowest usable-pad checks were 226.87 ms and 171.01 ms, respectively. The separate UI Automation call to clear the search still took about two seconds in both builds. The small memory difference is within normal variation on this shared machine.
+
 ## Reproduce
 
 Use the repository root in PowerShell with Visual Studio Build Tools and a matching native test or release build. The harness creates its own fixtures under `build\responsiveness-tests`. It never points the controller at the active library. Allow space for a roughly 560 MiB database plus transient SQLite files per fixture.
