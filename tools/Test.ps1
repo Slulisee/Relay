@@ -33,6 +33,9 @@ if($LASTEXITCODE){throw 'Mix snapshot tests failed'}
 & "$root\tests\PhraseTests.ps1" -NativeConfig Release
 & "$root\tests\LoudnessTests.ps1"
 & "$root\tests\MatchingTests.ps1"
+& "$root\tests\CancellationTests.ps1"
+& "$root\tests\VoiceHoldTests.ps1"
+& "$root\tests\TalkTimingTests.ps1"
 & "$root\tests\ReadyPadTests.ps1"
 & "$root\tests\KeepReadyTests.ps1"
 & "$root\tests\ListeningTests.ps1"

@@ -117,7 +117,7 @@ namespace Relay
                     WriteOrder();db.Set("seed","1");
                 });
             }
-            if(db.Read("release")!="0.8.1")db.Set("release","0.8.1");
+            if(db.Read("release")!="0.8.2")db.Set("release","0.8.2");
             PrimeSearch();
         }
         internal void Start(){
@@ -415,7 +415,7 @@ namespace Relay
         }
         public async void Stop(){
             CancelCheck();EndReviewPreview();
-            ResetGestures();
+            ClearTalk();ResetGestures();
             CancelSetlist(bulkStop:true);
             CancelScene(bulkStop:true);
             revision++;entries.Clear();previewToken=0;heldPads.Clear();pendingPads.Clear();

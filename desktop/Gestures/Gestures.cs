@@ -40,10 +40,11 @@ namespace Relay
         readonly string mode;
         readonly int window;
         readonly Func<Action> start;
+        readonly Func<bool> owns;
         Action release;
         bool pressed;
         long last=-1;
-        public GestureLatch(string timing,int interval,Func<Action> action){mode=timing;window=interval;start=action;}
+        public GestureLatch(string timing,int interval,Func<Action> action,Func<bool> active=null){mode=timing;window=interval;start=action;owns=active;}
         public void Press(long stamp){
             if(pressed)return;
             pressed=true;
@@ -52,7 +53,11 @@ namespace Relay
                 case "Double tap":
                     if(last<0||stamp-last>window||stamp<last){last=stamp;return;}
                     last=-1;start();return;
-                case "Toggle":if(release!=null){End();return;}goto case "While held";
+                case "Toggle":
+                    // A previous launch may have been cancelled while waiting,
+                    // or its one-shot may have finished between presses.
+                    if(release!=null&&(owns==null||owns())){End();return;}
+                    goto case "While held";
                 case "While held":release=start();return;
                 default:start();return;
             }
@@ -71,6 +76,16 @@ namespace Relay
     {
         internal event Action CancelGestures,CancelVoiceGestures;
         internal void ResetGestures(){CancelGestures?.Invoke();}
+        internal GestureLatch BindGesture(Gesture g){
+            if(g.Target!="Play pad"||g.Mode!="Toggle")
+                return new GestureLatch(g.Mode,Settings.DoubleTapMs,()=>RunGesture(g));
+            int owner=0;
+            return new GestureLatch(g.Mode,Settings.DoubleTapMs,()=>{
+                var release=RunGesture(g);
+                if(release!=null)heldPads.TryGetValue(g.Id,out owner);
+                return release;
+            },()=>heldPads.TryGetValue(g.Id,out var current)&&current==owner);
+        }
         internal Action RunGesture(Gesture g){
             if(!g.Valid||!g.Permitted(State))return null;
             bool pair=g.Mode=="While held"||g.Mode=="Toggle";
@@ -98,7 +113,7 @@ namespace Relay
             var draft=p.Clone();
             draft.Mode=pair?(p.Mode=="Hold loop"||p.Mode=="Loop"?"Hold loop":"Hold"):"Restart";
             int before=nextToken,token;
-            Play(draft);
+            PlayCore(draft,false,false,source:p);
             if(pair&&nextToken!=before&&heldPads.TryGetValue(p.Id,out token)&&token==nextToken){
                 return ()=>{int active;if(heldPads.TryGetValue(p.Id,out active)&&active==token)Release(draft);};
             }

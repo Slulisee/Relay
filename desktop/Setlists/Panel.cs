@@ -89,6 +89,8 @@ namespace Relay
             var grid=Pick("Beat grid",gridLabels,gridLabels[Math.Max(0,Array.IndexOf(SetPlanner.Grids,view.GridBeats))],v=>view.GridBeats=SetPlanner.Grids[gridLabels.IndexOf(v)]);
             Add(panel,Pair(tempo,grid));
             Add(panel,Note("Tap before starting. The talk delay lets you hold your own push-to-talk key.",Muted,12),6);
+            var checkSounds=Btn("Check sounds",()=>OpenSoundCheck(new SoundPlan(selected),()=>SetlistView(selected)),"check");
+            Add(panel,checkSounds);
             Section(panel,"Queue next");
             AddSetPicker(panel,id=>app.QueueNext(id),"Queue next",true);
             var clearQueue=Btn("Clear queue",app.ClearNext);Add(panel,clearQueue);
@@ -111,7 +113,7 @@ namespace Relay
                 bool playing=app.ActiveSetlist!=null;
                 var active=app.ActiveSetlist??view;
                 choose.IsEnabled=edit.IsEnabled=tempo.IsEnabled=grid.IsEnabled=shortcuts.IsEnabled=!playing;
-                rehearse.IsEnabled=live.IsEnabled=!playing;
+                checkSounds.IsEnabled=rehearse.IsEnabled=live.IsEnabled=!playing;
                 skip.IsEnabled=playing&&app.CurrentTrack>0;
                 finish.IsEnabled=stopSet.IsEnabled=playing;
                 clearQueue.IsEnabled=app.QueueSize>0;

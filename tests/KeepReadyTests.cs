@@ -79,12 +79,49 @@ namespace Relay
             Check(app.ReadyBytes(first.Id)>0&&app.ReadyBytes(p2.Id)>0&&!app.State.Armed&&!app.State.Preview&&app.State.Playing==0,
                 "resident favorites and no automatic playback");
             view.ReadyScreenshot();
+            var picks=app.Pads.Take(5).ToArray();
+            var plan=new Scene{Name="Radio dispatch",Id=35,Hold=true,ReleasePadId=picks[4].Id,Cues=new List<SceneCue>{
+                new SceneCue{Id=picks[0].Id},new SceneCue{Kind="Voice",Id=1},
+                new SceneCue{Kind="Pick",Choices=new[]{picks[1].Id,picks[2].Id,picks[3].Id}},
+                new SceneCue{Kind="Stop",Id=picks[0].Id},new SceneCue{Id=picks[0].Id}}};
+            int next=app.SceneForAudition(plan).Cues[2].Id;
+            var expected=new SoundPlan(plan);
+            var prior=app.ReadyList().ToArray();
+            var review=app.CheckSounds(expected);
+            Check(review.Lines.Count==5&&review.CanAdd&&review.Missing==0&&expected.Ids.SequenceEqual(picks.Select(x=>x.Id)),
+                "all takes, repeated cue counted once, no voice ID or duplicate stop, release included");
+            var list=new Setlist{Name="Review",Tracks=new List<SetTrack>{
+                new SetTrack{Pad=picks[1].Id,Role="Bed"},new SetTrack{Pad=picks[2].Id,Alternates=new List<int>{picks[3].Id,picks[4].Id}},
+                new SetTrack{Pad=picks[0].Id,Role="Outro"}}};
+            Check(new SoundPlan(list).Ids.OrderBy(x=>x).SequenceEqual(expected.Ids.OrderBy(x=>x)),"setlist includes bed, alternates and ending");
+            view.CheckSoundLayout(plan,list);
+            Check(app.ReadyList().SequenceEqual(prior)&&app.SceneForAudition(plan).Cues[2].Id==next&&
+                app.State.Playing==0&&!app.State.Armed&&!app.State.Preview&&app.RunningScene==null,"sound checks leave reservations, next draw and audio untouched");
+            var broken=plan.Copy();broken.Cues.Add(new SceneCue{Kind="Stop",Id=999});
+            Check(app.CheckSounds(new SoundPlan(broken)).Missing==1&&!app.AddSounds(new SoundPlan(broken)),"missing stop target blocks batch");
+            broken.ReleasePadId=998;
+            Check(app.CheckSounds(new SoundPlan(broken)).Missing==2&&!app.AddSounds(new SoundPlan(broken)),"missing ending cannot be reserved");
+            var sizes=new Pad{Duration=9,Start=8.95};
+            Check(SoundReview.Estimate(sizes,48000)==19200&&SoundReview.Estimate(sizes,96000)==38400&&
+                SoundReview.Estimate(sizes,44100)==17640,"trimmed stream tail forecasts at all three rates");
+            sizes.Start=3;sizes.Speed=2;
+            Check(SoundReview.Estimate(sizes,48000)==1152000,"speed edit forecast uses prepared length");
+            app.ProfileActive=true;await Wait(()=>app.PinIdle,"pause before sound check");
+            Check(app.AddSounds(expected),"save plan while paused");
+            await Wait(()=>app.PinIdle,"pause retained");
+            Check(app.CheckSounds(expected).Ready==review.Ready&&prior.All(x=>app.WantsReady(x.Id)),"no load or prior removal while paused");
+            app.ProfileActive=false;await Wait(()=>app.PinIdle&&app.CheckSounds(expected).Ready==5,"all confirmed on resume");
+            Check(review.Projected==app.ReadyList().Sum(x=>app.ReadyBytes(x.Id))&&!app.State.Armed&&!app.State.Preview&&
+                app.State.Playing==0&&app.SceneForAudition(plan).Cues[2].Id==next,"predicted bytes match engine, preparation is silent");
+            view.ConfirmedSounds(expected);
+            app.SetReady(review.Additions,false);
+            await Wait(()=>app.PinIdle&&app.ReadyList().SequenceEqual(prior),"remove only additions");
             string archive=Path.Combine(root,"rescue.relaypack");
             app.WritePack(archive,first.Board,new List<Pad>{first});
             File.Move(first.File,Path.Combine(root,"hidden-test-copy.f32"));
-            var plan=await app.InspectRecovery(archive,CancellationToken.None);
+            var rescue=await app.InspectRecovery(archive,CancellationToken.None);
             await Wait(()=>app.PinIdle&&first.Missing&&app.ReadyBytes(first.Id)==0,"missing media loses its ready status");
-            Check(await app.RestoreMissing(plan,CancellationToken.None)==1,"one exact source restored");
+            Check(await app.RestoreMissing(rescue,CancellationToken.None)==1,"one exact source restored");
             await Wait(()=>app.PinIdle&&!first.Missing&&app.ReadyBytes(first.Id)>0,"recovery prepares audio automatically");
             app.SetBoard("Recent");
             await Wait(()=>app.PinIdle,"board change settled");
@@ -174,6 +211,17 @@ namespace Relay
             Check(!app.WantsReady(added.Id),"deleted pad ID cannot pin a future import");
             var tooMany=Enumerable.Range(5000,65).Select(i=>new Pad{Id=i}).ToList();
             app.Pads.AddRange(tooMany);
+            var large=new Scene{Name="Maximum"};
+            for(int j=0;j<64;j++)large.Cues.Add(new SceneCue{Kind="Pick",Choices=Enumerable.Range(5000+j*12,12).ToArray()});
+            var big=new SoundPlan(large);
+            Check(big.Ids.Length==768&&app.CheckSounds(big).Missing==703&&!app.AddSounds(big),"all 768 references audited");
+            var many=new Setlist{Name="Many",Tracks=tooMany.Take(64).Select(p=>new SetTrack{Pad=p.Id}).ToList()};
+            var full=new SoundPlan(many);
+            Check(app.CheckSounds(full).Slots>64&&!app.AddSounds(full),"saved choices count toward total slots");
+            foreach(var p in tooMany)p.Duration=8;
+            many.Tracks.RemoveRange(22,many.Tracks.Count-22);full=new SoundPlan(many);
+            Check(app.CheckSounds(full).Projected>64*1024*1024&&!app.AddSounds(full)&&app.Settings.ReadyPads.SequenceEqual(wanted),
+                "over-budget plan leaves prior requests intact");
             Check(!app.SetReady(tooMany,true)&&app.Settings.ReadyPads.SequenceEqual(wanted),"oversized batch rejected atomically");
         }
     }
@@ -209,6 +257,29 @@ namespace Relay
                     button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));ReadyFrame();
                 }
             }
+        }
+        internal void CheckSoundLayout(Scene plan,Setlist list){
+            S.Scenes.Add(plan);S.Setlists.Add(list);
+            foreach(string lang in new[]{"de","fr","es","en"}){
+                Width=lang=="en"?1140:700;Height=830;
+                Loc.Select(this,lang);Layout();RefreshBoard(true);OpenScenes();ReadyFrame();
+                ReadyButton("Check sounds").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));ReadyFrame();
+                KeepReadyTests.Check(ReadyButton("Keep ready").IsEnabled&&ReadyButton("Keep ready").ActualWidth>100&&
+                    (lang=="en"||Loc.Text("Check sounds")!="Check sounds"),"sound check layout "+lang);
+                ClosePanel();OpenSetlists();ReadyFrame();
+                ReadyButton("Check sounds").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));ReadyFrame();
+                KeepReadyTests.Check(ReadyButton("Keep ready").IsEnabled,"setlist sound check "+lang);
+                ClosePanel();
+            }
+            S.Scenes.Remove(plan);S.Setlists.Remove(list);
+        }
+        internal void ConfirmedSounds(SoundPlan plan){
+            OpenSoundCheck(plan,OpenScenes);ReadyFrame();
+            KeepReadyTests.Check(!ReadyButton("Prepare again").IsEnabled,"complete plans do not need retry");
+            var bmp=new RenderTargetBitmap((int)Width,(int)Height,96,96,PixelFormats.Pbgra32);
+            bmp.Render(chrome);var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(bmp));
+            using(var f=File.Create(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"check-sounds.png")))png.Save(f);
+            ClosePanel();
         }
         internal void ReadyScreenshot(){
             OpenReady();ReadyFrame();

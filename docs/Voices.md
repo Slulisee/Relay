@@ -2,6 +2,12 @@
 
 Relay has Clean, 20 fixed DSP effects, three learned colors, one active personal timbre and a [customizable voice rack](Rack.md). The live path runs on the CPU. The optional CUDA provider is available for offline comparisons in Voice lab. Voice processing affects your selected microphone. The soundboard mixes afterwards, so a radio effect leaves clips intact.
 
+## Hold a voice button
+
+Open **Voice studio → Hold voice buttons**. Turn it on to make the non-Clean favorites and voice bank momentary. Choose your mic channel and enable output separately. Hold **Dispatch** with the left mouse button, or focus it and hold Space or Enter. Release to restore the previous voice. An active newer hold still has priority.
+
+Closing the studio releases a studio hold. Leaving the window, losing capture or keyboard focus, disarming or losing the route also ends the relevant hold. **Clean** removes all voice effects. Releasing an old hold cannot undo Clean. Saved user presets remain explicit selections. Turn the switch off for the default click-to-select behavior. It starts off after an upgrade.
+
 ## Try your voice before going live
 
 **Leave calls first.** Disarming Relay stops its live additions. Potato can still send the original B1 mix to applications. Keep other sources off B1, use headphones at low volume and confirm that A1 or the Windows monitor is private. Direct monitoring can cause a second copy of your own voice.

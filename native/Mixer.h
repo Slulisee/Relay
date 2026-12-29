@@ -29,19 +29,36 @@ static_assert(sizeof(Block) == 2064 && offsetof(Block,write)==1040);
 template<class T, unsigned N>
 struct Queue {
     static_assert((N & (N-1)) == 0);
+    static_assert(std::atomic<bool>::is_always_lock_free);
     std::array<T, N> data{};
+    std::array<std::atomic<bool>,N> canceled{};
     alignas(64) std::atomic<unsigned> head{0}, tail{0};
     bool push(T const& v) noexcept {
         const auto h=head.load(std::memory_order_relaxed);
         if(h-tail.load(std::memory_order_acquire)>=N) return false;
         data[h&(N-1)]=v;
+        canceled[h&(N-1)].store(false,std::memory_order_relaxed);
         head.store(h+1, std::memory_order_release);
         return true;
     }
-    bool pop(T& v) noexcept {
+    // Producer only. Published payloads are immutable until this same producer
+    // reuses the cell. Never dereference a payload's audio pointers here.
+    template<class Predicate>
+    void cancelIf(Predicate match)noexcept {
+        const auto h=head.load(std::memory_order_relaxed);
+        for(auto t=tail.load(std::memory_order_acquire);t!=h;++t){
+            const auto idx=t&(N-1);
+            if(match(data[idx]))canceled[idx].store(true,std::memory_order_release);
+        }
+    }
+    unsigned pending()const noexcept {
+        return head.load(std::memory_order_acquire)-tail.load(std::memory_order_acquire);
+    }
+    bool pop(T& v,bool* wasCanceled=nullptr) noexcept {
         const auto t=tail.load(std::memory_order_relaxed);
         if(t==head.load(std::memory_order_acquire)) return false;
         v=data[t&(N-1)];
+        if(wasCanceled)*wasCanceled=canceled[t&(N-1)].load(std::memory_order_acquire);
         tail.store(t+1, std::memory_order_release);
         return true;
     }
@@ -278,6 +295,18 @@ class Mixer {
     Options settings;
     VoiceSettings effect;
     Queue<Command,1024> queue;
+    struct ReleaseKey {
+        uint64_t generation;
+        Op op;
+        int id;
+        bool matches(const Play& p)const noexcept {
+            if(op==Op::Release)return p.token==id;
+            if(p.preview)return false;
+            return op==Op::StopId?p.id==id:(id>0&&p.group==id);
+        }
+    };
+    static constexpr unsigned releaseBudget=64;
+    Queue<ReleaseKey,releaseBudget> releases;
     static constexpr unsigned commandBudget=64;
     std::atomic<uint64_t> stopRequest{0};
     std::atomic<uint64_t> cleanRequest{0};

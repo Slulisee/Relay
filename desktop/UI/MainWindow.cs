@@ -68,11 +68,13 @@ namespace Relay
             refresh.Tick+=(s,e)=>{refresh.Stop();if(dirtyBoard){dirtyBoard=false;RefreshBoard(false);}};
             Loaded+=(s,e)=>{Layout();UpdateStatus(true);RefreshBoard(true);};
             SizeChanged+=(s,e)=>Layout();
-            StateChanged+=(s,e)=>{if(WindowState!=WindowState.Minimized){Layout();UpdateStatus(true);}};
-            IsVisibleChanged+=(s,e)=>{if(IsVisible)UpdateStatus(true);};
-            Deactivated+=(s,e)=>ReleaseHeld();
+            StateChanged+=(s,e)=>{if(WindowState==WindowState.Minimized)EndVoiceButton();else{Layout();UpdateStatus(true);}};
+            IsVisibleChanged+=(s,e)=>{if(IsVisible)UpdateStatus(true);else EndVoiceButton();};
+            Deactivated+=(s,e)=>{EndVoiceButton();ReleaseHeld();};
+            PreviewKeyDown+=(s,e)=>{if(e.Key==Key.Escape&&heldVoiceButton!=null){e.Handled=true;EndVoiceButton();}};
             Closed+=(s,e)=>{
                 app.ReviewPack=null;
+                EndVoiceButton();
                 app.Notify-=Message;app.Changed-=Changed;app.Meters-=Tick;
                 ReleaseHeld();dismiss.Stop();filtering.Stop();refresh.Stop();CleanupPanel();
             };
@@ -116,6 +118,7 @@ namespace Relay
                 int slot=favorites.Count;
                 var b=Btn(Controller.Voices[i],()=>ActivateVoice((int)favorites[slot].Tag),null,Tile,Ink);
                 b.Tag=i;favorites.Add(b);f.Children.Add(Space(b,6));
+                if(slot!=0)WireVoiceButton(b,()=>(int)b.Tag);
             }
             more=Btn("",OpenStudio,"more",Tile,Muted,"All voices and custom presets");f.Children.Add(Space(more,6));
             Put(g,f,1);
@@ -173,6 +176,7 @@ namespace Relay
         }
         void ActivateVoice(int id)
         {
+            if(id!=0&&S.HoldVoiceButtons){Message(HoldVoiceTip);return;}
             if(id!=0&&S.Channel==0){OpenRoutes();Message("Choose the microphone channel before using a voice.");return;}
             if(id!=0&&!Live.Armed){Message("Enable "+Send+" before switching voices. Nothing is queued.");return;}
             app.Voice(id);UpdateStatus(true);
@@ -223,6 +227,7 @@ namespace Relay
         static string VoiceName(int i){return i>=0&&i<Controller.Voices.Length?Controller.Voices[i]:"Clean";}
         void UpdateStatus(bool force)
         {
+            CheckVoiceButton();
             var s=Live;
             arm.IsEnabled=!s.Muted&&!app.InPhrase;
             bool reportRoute=wasArmed!=s.Armed||wasMuted!=s.Muted||wasAttached!=s.Attached||
@@ -250,6 +255,7 @@ namespace Relay
                     int idx=(int)b.Tag;
                     b.ToolTip=Loc.Text(VoiceName(idx))+(idx<S.VoiceKeys.Length&&!String.IsNullOrEmpty(S.VoiceKeys[idx])?"   "+S.VoiceKeys[idx]:"")+
                         (idx<DefaultOnsets.Length?"  ·  "+PresetTime(idx)+"\n"+Loc.Text(TimingHint):"");
+                    if(idx!=0)VoiceButtonHint(b,(string)b.ToolTip);
                 }
                 levelName.Text=S.Standalone?"OUT":"B1";
                 ((TextBlock)((StackPanel)levelName.Parent).Children[1]).Text=S.Standalone?"MON":"A1";
@@ -310,6 +316,9 @@ namespace Relay
             else if(app.CheckingMix)current="●  "+Loc.Text("Mix check")+"    "+Time(app.CheckSeconds)+"   ·   "+current;
             if(s.Recording)current=(s.Loopback?"●  Recording app   ":"●  Recording mic   ")+Time(app.CaptureSeconds)+"   ·   "+current;
             if(!String.IsNullOrEmpty(s.Activity)&&(s.Busy||s.Playing>0))current=s.Activity+"   ·   "+current;
+            int remaining=app.TalkRemaining;
+            if(remaining>0&&s.Armed&&!s.Muted&&!s.Recording&&!app.CheckingMix)
+                current=Loc.Text("Hold talk")+" · "+((remaining+24)/25*25)+" ms   ·   "+current;
             if(app.Offline.Paused)current+="   ·   "+Loc.Text("Background work paused");
             bool stalled=s.Neural==2&&s.Voice>=21&&s.Voice<=24&&s.Armed&&!s.Muted;
             if(stalled)current=(S.VoiceLock?"Voice paused":"Radio fallback")+" · reselect to retry    "+current;

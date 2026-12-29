@@ -4,13 +4,13 @@
 
 A free Windows soundboard and live voice changer. Preview a clip in your headphones, perform it through your chat mic, and get back to a clean voice with one key. No account, subscription or cloud processing.
 
-**[Download the Windows x64 preview](https://github.com/Slulisee/Relay/releases/tag/v0.8.1)** · [Installation and handbook](docs/Handbook.md) · [What's been tested](docs/Testing.md) · [MIT license](LICENSE)
+**[Download the Windows x64 preview](https://github.com/Slulisee/Relay/releases/tag/v0.8.2)** · [Installation and handbook](docs/Handbook.md) · [What's been tested](docs/Testing.md) · [MIT license](LICENSE)
 
 ![Relay's eight starter pads in the Paper theme, rendered in the offline test harness](docs/images/board.png)
 
 ## First sound in headphones
 
-1. Get **RelaySetup.exe** from [Releases](https://github.com/Slulisee/Relay/releases/tag/v0.8.1) and choose **Install Relay**. The installer follows Windows and has a four-language selector. The preview is unsigned. Checksums and a portable ZIP are included with the release.
+1. Get **RelaySetup.exe** from [Releases](https://github.com/Slulisee/Relay/releases/tag/v0.8.2) and choose **Install Relay**. The installer follows Windows and has a four-language selector. The preview is unsigned. Checksums and a portable ZIP are included with the release.
 2. Open **Audio setup → Windows audio**. Choose headphones for the monitor and leave the broadcast output empty. Click **Connect** in the panel.
 3. Click the **headphones** on Glass ping. You should hear a short cue locally. Use **Enable Local** to play the board without a broadcast device.
 
@@ -26,7 +26,14 @@ A free Windows soundboard and live voice changer. Preview a clip in your headpho
 
 Run **Check microphone**, select the correct voice channel and apply the route. Enable the output only when ready. An ordinary pad press now sends audio. The headphones button remains local. **Stop sounds** stops clips, **Clean** removes voice processing. Use a hardware or mixer master mute for privacy because the original Potato mic can return on disconnect.
 
-## New in 0.8.1
+## New in 0.8.2
+
+- **[Hold a voice](docs/Voices.md#hold-a-voice-button)** with your mouse, Space or Enter. Let go to return to your previous voice.
+- **[Give push-to-talk a head start](docs/Handbook.md#give-push-to-talk-a-head-start)** on individual pads. Practice the timing silently, then choose your delay.
+- **[Check sounds](docs/Scenes.md#check-sounds-before-a-performance)** for a whole scene or setlist. Include every alternate take and release sound in one pass. See the expected memory cost before adding anything.
+- **Cancel before sound starts.** A release can now get past a full queue of ordinary controls. [See the simulated tests](docs/Testing.md).
+
+## Earlier in 0.8.1
 
 - **Keep a sound ready.** Choose **… → Keep ready** on a pad. The dot fills when the engine confirms its audio is in memory. [Manage your ready list](docs/Library.md#keep-a-sound-ready) across boards, with a meter showing the memory it uses.
 - **Safer preview and mute.** Relay stops processing if headphone and broadcast outputs share conflicting memory. It also keeps identifiable B1 channels muted when another buffer fails on the expected 64-channel layout. [Test coverage](docs/Testing.md)

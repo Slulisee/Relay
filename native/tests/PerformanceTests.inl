@@ -1,38 +1,3 @@
-// Test-only heap instrumentation. The audio thread may neither create nor
-// destroy C++ objects with ordinary or aligned operator new/delete.
-#include <cstdlib>
-#include <new>
-#ifdef _WIN32
-#include <windows.h>
-#include <psapi.h>
-#include <malloc.h>
-#undef near
-#pragma comment(lib,"psapi.lib")
-#endif
-static thread_local bool trackHeap=false;
-static thread_local unsigned heapCalls=0;
-void* operator new(std::size_t n){
-    if(trackHeap)++heapCalls;
-    if(auto p=std::malloc(n?n:1))return p;
-    throw std::bad_alloc{};
-}
-void* operator new[](std::size_t n){return ::operator new(n);}
-void operator delete(void* p)noexcept{if(trackHeap&&p)++heapCalls;std::free(p);}
-void operator delete(void* p,std::size_t)noexcept{::operator delete(p);}
-void operator delete[](void* p)noexcept{::operator delete(p);}
-void operator delete[](void* p,std::size_t)noexcept{::operator delete(p);}
-#ifdef _WIN32
-void* operator new(std::size_t n,std::align_val_t align){
-    if(trackHeap)++heapCalls;
-    if(auto p=_aligned_malloc(n?n:1,std::size_t(align)))return p;
-    throw std::bad_alloc{};
-}
-void* operator new[](std::size_t n,std::align_val_t align){return ::operator new(n,align);}
-void operator delete(void* p,std::align_val_t)noexcept{if(trackHeap&&p)++heapCalls;_aligned_free(p);}
-void operator delete(void* p,std::size_t,std::align_val_t a)noexcept{::operator delete(p,a);}
-void operator delete[](void* p,std::align_val_t a)noexcept{::operator delete(p,a);}
-void operator delete[](void* p,std::size_t,std::align_val_t a)noexcept{::operator delete(p,a);}
-#endif
 static uint64_t privateBytes(){
 #ifdef _WIN32
     PROCESS_MEMORY_COUNTERS_EX data{};

@@ -29,6 +29,7 @@ namespace Relay
             Add(panel,Note("Layer up to four held scenes. Ordinary scenes replace the current performance. Stop restores the underlying voice."),0);
             Add(panel,Pair(Btn("New scene",()=>OpenSequence(new Scene{Name="New scene"}),"plus",Mint,MintInk),
                 Btn("Controllers",()=>OpenControls(),"tune")));
+            if(S.Scenes.Count>0)Add(panel,CheckSceneSounds());
             var selected=hits.Where(x=>marked.Contains(x.Id)).ToList();
             if(selected.Count>0&&selected.Count<=64)
                 Add(panel,Btn("Sequence "+selected.Count+" selected pads",()=>OpenSequence(ChainSounds(selected)),"board",LilacDim,Lilac));

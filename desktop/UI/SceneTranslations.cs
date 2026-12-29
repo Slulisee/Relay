@@ -5,6 +5,19 @@ namespace Relay
     internal static partial class Loc
     {
         static IEnumerable<string> SceneTables(){
+            yield return @"Push-to-talk|Sprechtaste|Appuyer pour parler|Pulsar para hablar
+Pad delay|Pad-Verzögerung|Délai des sons|Retardo de sonidos
+Already waiting for 16 sounds.|Es warten bereits 16 Sounds.|16 sons sont déjà en attente.|Ya hay 16 sonidos en espera.
+Hold Space or press here|Leertaste oder hier halten|Maintenir Espace ou appuyer ici|Mantén Espacio o pulsa aquí
+Test with output off. This exercise is silent.|Übe bei ausgeschalteter Ausgabe. Der Test bleibt stumm.|Testez avec la sortie coupée. Cet exercice est silencieux.|Prueba con la salida apagada. El ejercicio es silencioso.
+Turn off live output to practice.|Zum Üben die Live-Ausgabe ausschalten.|Coupez la sortie en direct pour vous entraîner.|Desactiva la salida en directo para practicar.
+Released before the start. Try holding longer.|Vor dem Start losgelassen. Halte die Taste länger.|Relâché trop tôt. Maintenez plus longtemps.|Has soltado antes del inicio. Mantén más tiempo.
+You held through the start. Keep holding until the sound ends.|Start erreicht. Halte die Taste bis zum Ende des Sounds.|Départ atteint. Maintenez jusqu’à la fin du son.|Has llegado al inicio. Mantén hasta el final del sonido.
+If chat cuts off the start, hold your talk key as you trigger a pad. Try 150 ms, then adjust with a listener.|Wenn der Anfang im Chat fehlt, halte beim Start die Sprechtaste. Probiere 150 ms und passe die Zeit mit einem Zuhörer an.|Si le début est coupé dans le chat, maintenez la touche de parole en lançant le son. Essayez 150 ms puis ajustez avec un auditeur.|Si el chat corta el inicio, mantén tu tecla de voz al lanzar el sonido. Prueba 150 ms y ajústalo con alguien que te escuche.
+Only direct sends wait. Previews, local-only playback, scenes and setlists keep their own timing.|Nur direkte Live-Sounds warten. Vorschau, rein lokale Ausgabe, Szenen und Setlisten behalten ihr eigenes Timing.|Seuls les envois directs attendent. Les écoutes privées, la lecture locale, les scènes et les listes gardent leur rythme.|Solo esperan los envíos directos. Las vistas previas, la escucha local, las escenas y las listas conservan sus propios tiempos.
+Try the timing|Timing testen|Tester le délai|Probar el retardo
+Space stands in for your talk key here. Relay cannot open or verify a game’s voice gate.|Die Leertaste ersetzt hier deine Sprechtaste. Relay kann die Sprachübertragung im Spiel weder öffnen noch prüfen.|Ici, Espace remplace votre touche de parole. Relay ne peut ni ouvrir ni vérifier la transmission vocale du jeu.|Aquí Espacio sustituye a tu tecla de voz. Relay no puede abrir ni verificar la transmisión del juego.
+Save delay|Verzögerung speichern|Enregistrer le délai|Guardar retardo";
             yield return @"Pick one|Zufallsauswahl|Choix aléatoire|Elegir al azar
 Show prompt|Hinweis|Rappel|Mostrar aviso
 Mint · sound   /   Violet · voice   /   Amber · stop or prompt|Mint · Sound   /   Lila · Stimme   /   Gold · Stopp oder Hinweis|Menthe · son   /   Violet · voix   /   Ambre · arrêt ou rappel|Menta · sonido   /   Violeta · voz   /   Ámbar · fin o aviso

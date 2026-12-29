@@ -5,6 +5,14 @@ namespace Relay
     internal static partial class Loc
     {
         static IEnumerable<string> LibraryTables(){
+            yield return @"Check sounds|Sounds prüfen|Vérifier les sons|Revisar sonidos
+Not on list|Nicht auf der Liste|Hors liste|Fuera de la lista
+Includes alternate takes and endings. Memory estimates include your existing ready list. This checks sounds only.|Varianten und Endtöne sind enthalten. Die Schätzung umfasst deine vorgemerkten Sounds. Nur die Sounds werden geprüft.|Inclut les variantes et les sons de fin. La mémoire estimée comprend la liste existante. Seuls les sons sont vérifiés.|Incluye tomas alternativas y finales. La estimación de memoria incluye tu lista actual. Solo se comprueban los sonidos.
+No sounds to prepare.|Keine Sounds vorzubereiten.|Aucun son à préparer.|No hay sonidos que preparar.
+All sounds are ready.|Alle Sounds sind bereit.|Tous les sons sont prêts.|Todos los sonidos están listos.
+This would exceed 64 sounds. Free slots in the ready list.|Mehr als 64 Sounds. Gib Plätze auf der Liste frei.|Plus de 64 sons. Libérez des places dans la liste.|Más de 64 sonidos. Libera espacios en la lista.
+This would exceed 64 MiB. Free space in the ready list.|Mehr als 64 MiB. Gib Speicher in der Liste frei.|Plus de 64 Mio. Libérez de la mémoire dans la liste.|Más de 64 MiB. Libera memoria en la lista.
+New sounds to add · {0}. Existing choices stay on the list.|Neue Sounds · {0}. Deine bisherige Auswahl bleibt erhalten.|Sons à ajouter · {0}. Vos choix actuels sont conservés.|Sonidos para añadir · {0}. Se conserva tu selección actual.";
             yield return @"Ready list|Startbereite Sounds|Sons prêts|Sonidos listos
 Keep ready|Bereithalten|Garder prêt|Mantener listo
 On ready list|Vorgemerkt|En attente|Pendiente

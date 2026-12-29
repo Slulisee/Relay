@@ -221,6 +221,10 @@ namespace Relay
             Add(panel,Tune("Local headphones · "+Monitor,-60,6,S.LocalDb,.5,Db,x=>{S.LocalDb=x;change();},Lilac));
             Add(panel,Tune("Duck sounds under speech",0,24,S.DuckDb,.5,Db,x=>{S.DuckDb=x;change();}));
             Add(panel,Note("Ducking lowers live pads while you speak. Set it to 0 dB to keep pad levels constant."));
+            var talk=Btn("Push-to-talk",OpenTalkTiming,"mic");
+            talk.Content=Split(T("Push-to-talk",14,Ink,true),T(app.TalkDelay>0?app.TalkDelay+" ms":"Off",13,app.TalkDelay>0?Mint:Muted));
+            Ui.Name(talk,Loc.Text("Push-to-talk")+" · "+(app.TalkDelay>0?app.TalkDelay+" ms":Loc.Text("Off")));
+            Add(panel,talk);
             Section(panel,"Window");
             Add(panel,Switch("Always on top",S.Topmost,v=>{S.Topmost=v;Topmost=v;app.ApplySettings();UpdateStatus(true);}));
             Add(panel,Switch("Minimize to tray",S.MinimizeToTray,v=>{S.MinimizeToTray=v;app.ApplySettings();}));
@@ -248,6 +252,11 @@ namespace Relay
             Add(panel,current,0);
             Add(panel,Btn("Try my voice",OpenPhrase,"phones",MintDim,Mint));
             var bank=new UniformGrid{Columns=3};var neural=new UniformGrid{Columns=3};
+            Add(panel,Switch("Hold voice buttons",S.HoldVoiceButtons,hold=>{
+                SetVoiceButtonMode(hold);
+                for(int i=1;i<all.Count;i++)VoiceButtonHint(all[i],i<DefaultOnsets.Length?Loc.Text(TimingHint):"");
+            }));
+            Add(panel,Note("Hold a favorite or studio voice with the mouse, Space or Enter. Release to return. Clean always resets the voice.",Muted,12),4);
             for(int i=0;i<Controller.Voices.Length;i++)
             {
                 int id=i;
@@ -261,12 +270,19 @@ namespace Relay
                     Ui.Name(b,VoiceName(i)+" · "+ms);
                     Loc.Tip(b,TimingHint);
                 }
+                if(i!=0){
+                    WireVoiceButton(b,()=>id);
+                    VoiceButtonHint(b,i<DefaultOnsets.Length?Loc.Text(TimingHint):"");
+                }
                 all.Add(b);(i<21||i==25?bank:neural).Children.Add(b);
             }
             var update=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromMilliseconds(55)};
             Action change=()=>{update.Stop();update.Start();};
             update.Tick+=(s,e)=>{update.Stop();app.ApplySettings();};
-            panelCleanup=()=>{if(update.IsEnabled){update.Stop();app.ApplySettings();}};
+            panelCleanup=()=>{
+                if(heldVoiceButton!=null&&all.Contains(heldVoiceButton))EndVoiceButton();
+                if(update.IsEnabled){update.Stop();app.ApplySettings();}
+            };
             var macros=Col();
             Add(macros,Pair(Tune("Amount",0,1,S.Amount,.01,Pct,x=>{S.Amount=x;change();}),Tune("Pitch",-12,12,S.Pitch,.5,Semitones,x=>{S.Pitch=x;change();})),14);
             Add(macros,Pair(Tune("Tone",0,1,S.Tone,.01,Pct,x=>{S.Tone=x;change();}),Tune("Room",0,1,S.Room,.01,Pct,x=>{S.Room=x;change();})));

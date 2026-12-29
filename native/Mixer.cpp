@@ -230,6 +230,8 @@ void Mixer::resetVoices()noexcept {
 }
 void Mixer::cleanup()noexcept {
     resetVoices();
+    ReleaseKey release;
+    while(releases.pop(release)){}
     Command c;
     while(queue.pop(c))if(c.op==Op::Trigger||c.op==Op::Seek||c.op==Op::Solo)c.play.releaseClip();
     history.release();mix.release();phrase.release();sr=0;voice=nullptr;
@@ -259,7 +261,7 @@ bool Mixer::arm(const Options& current)noexcept {
     // Disarm and mute discard queued commands, including a channel selection
     // accepted since the last block. Re-publish the latest settings in this
     // generation before opening Live. They must fit in one consume() pass.
-    if(queue.head.load()-queue.tail.load()>=commandBudget)return false;
+    if(queue.pending()>=commandBudget)return false;
     Command options;options.op=Op::SetOptions;options.options=current;
     if(!send(options,expected))return false;
     return status.compare_exchange_strong(expected,expected|Live);
@@ -269,6 +271,18 @@ bool Mixer::send(Command c,uint64_t expectedState)noexcept {
     const auto flags=status.load();
     if(epoch(flags)!=epoch(expectedState)||!(flags&Online))return false;
     c.generation=epoch(flags);
+    if(c.op==Op::Release||c.op==Op::StopId||c.op==Op::StopGroup){
+        const ReleaseKey release{c.generation,c.op,c.id};
+        // Cancel only earlier triggers. This bounded scan runs on the control
+        // owner. The audio consumer retains sole responsibility for the refs.
+        queue.cancelIf([&](const Command& queued){
+            if(queued.generation!=c.generation)return false;
+            if(queued.op==Op::Trigger)return release.matches(queued.play);
+            return queued.op==Op::Solo&&c.op==Op::Release&&queued.play.token==c.id;
+        });
+        if(releases.push(release))return true;
+        stopSounds();++metrics.overflows;return false;
+    }
     if(c.op==Op::SetVoice&&!c.voice.id){
         // Clean must fit even when several blocks of ordinary work are queued.
         // Production reserves its serial during VOICE dispatch. A direct mixer
@@ -288,13 +302,12 @@ bool Mixer::send(Command c,uint64_t expectedState)noexcept {
     if(c.op==Op::SetVoice&&c.voice.id&&(!has(flags,Route|Live)||(flags&Mute)))return false;
     if(queue.push(c))return true;
     if(c.op==Op::Trigger)c.play.clip->refs.fetch_sub(1);
-    if(c.op==Op::Release || c.op==Op::StopId || c.op==Op::StopGroup)stopSounds();
     ++metrics.overflows;
     return false;
 }
 void Mixer::fade(Slot& s)noexcept {
     if(!s.clip)return;
-    if(s.paused){s.clear();return;}
+    if(s.paused||!s.started){s.clear();return;}
     if(!s.release)s.release=releaseFrames;
 }
 void Mixer::trigger(const Play& p)noexcept {
@@ -466,6 +479,9 @@ void Mixer::transport(Command& c,uint64_t state)noexcept {
 void Mixer::consume(uint64_t state)noexcept {
     auto& rack=session->rack;
     if(epoch(state)!=lastEpoch){resetVoices();lastEpoch=epoch(state);}
+    // Freeze the ordinary batch before sampling emergency state. A fresh
+    // press published during this pass cannot overtake the preceding release.
+    const unsigned ordinary=std::min(commandBudget,queue.pending());
     const auto clean=cleanRequest.load();
     if(clean>appliedVoiceSerial){
         // A newer selection may have reached the previous consume pass after
@@ -480,9 +496,15 @@ void Mixer::consume(uint64_t state)noexcept {
         for(auto& s:slots)fade(s);
         lastStop=stop;
     }
+    ReleaseKey release;
+    for(unsigned i=0;i<releaseBudget&&releases.pop(release);++i){
+        if(release.generation!=lastEpoch)continue;
+        for(auto& s:slots)if(s.clip&&release.matches(s))fade(s);
+    }
     Command c;
-    for(unsigned i=0;i<commandBudget&&queue.pop(c);i++){
-        if(c.generation!=lastEpoch){
+    bool canceled;
+    for(unsigned i=0;i<ordinary&&queue.pop(c,&canceled);i++){
+        if(canceled||c.generation!=lastEpoch){
             if(c.op==Op::Trigger||c.op==Op::Seek||c.op==Op::Solo)c.play.releaseClip();
             continue;
         }
@@ -531,17 +553,10 @@ void Mixer::consume(uint64_t state)noexcept {
             if(c.stop!=lastStop){if(c.play.stream)c.play.stream->release();}
             else transport(c,state);
             break;
-        case Op::Release:
-        case Op::StopId:
-        case Op::StopGroup:
         case Op::Pause:
-            for(auto& s:slots)if(s.clip){
-                if(c.op==Op::Release){if(s.token==c.id)fade(s);}
-                else if(c.op==Op::StopId){if(s.id==c.id&&!s.preview)fade(s);}
-                else if(c.op==Op::StopGroup){if(s.group==c.id&&c.id>0&&!s.preview)fade(s);}
-                else if(s.id==c.id && !s.release && !s.preview&&!s.fadeLeft)s.paused=!s.paused;
-            }
+            for(auto& s:slots)if(s.clip&&s.id==c.id&&!s.release&&!s.preview&&!s.fadeLeft)s.paused=!s.paused;
             break;
+        case Op::Release:case Op::StopId:case Op::StopGroup:break; // dedicated queue
         }
     }
 }
@@ -940,7 +955,7 @@ void Mixer::render(Block& b,uint64_t state)noexcept {
                 }
                 float vl=leftSample*gain,vr=rightSample*gain;
                 s.recentPeak=std::max({s.recentPeak,std::abs(vl),std::abs(vr)});
-                if(s.preview){ql+=vl*s.gainLeft;qr+=vr*s.gainRight;}
+                if(s.preview){s.started=true;ql+=vl*s.gainLeft;qr+=vr*s.gainRight;}
                 else if(live){
                     pl+=vl*s.gain;pr+=vr*s.gain;
                     hl+=vl*s.gainLeft;hr+=vr*s.gainRight;

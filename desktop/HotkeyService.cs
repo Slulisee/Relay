@@ -121,7 +121,7 @@ namespace Relay
                 Add(scene.Key,button.Press,button.Up,lost:button.Lost);
             }
             foreach(var g in opts.Gestures){
-                var latch=new GestureLatch(g.Mode,opts.DoubleTapMs,()=>app.RunGesture(g));
+                var latch=app.BindGesture(g);
                 Add(g.Key,()=>{if(g.Permitted(app.State))latch.Press(clock.ElapsedMilliseconds);else latch.Cancel();},latch.Up,latch,g.Target=="Switch voice");
             }
             if(opts.GlobalKeys){

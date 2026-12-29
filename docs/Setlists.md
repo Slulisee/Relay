@@ -10,6 +10,8 @@ Use **Setlists** in the sidebar for a sequence in which each sound leads to the 
 4. Connect an audio route and choose **Rehearse** to hear the main sequence on your monitor. The separate background bed and live voices are skipped. Loop passes are previewed as individual starts.
 5. Enable output separately when ready. **Live** starts the selected list. Closing the panel keeps it running. Reopen **Setlists** for controls, or press **Stop sounds** to cancel all playback.
 
+Use **Check sounds** on a saved setlist to [review all its sounds](Scenes.md#check-sounds-before-a-performance) before committing memory. This includes the bed, intro, outro and alternate takes. Individual pad delay under Preferences only applies to direct sends. Setlists use the talk delay saved with the list.
+
 ## Structure
 
 | Role | Behavior |

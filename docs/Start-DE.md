@@ -2,7 +2,7 @@
 
 Mit Relay kannst du Sounds über dein Mikrofon abspielen und deine Stimme verändern. Zum Ausprobieren reichen Kopfhörer. Für den Sprachchat brauchst du Voicemeeter Potato oder ein virtuelles Audiokabel.
 
-[Download für Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.8.1) · [Handbuch auf Englisch](Handbook.md) · [Zurück zur Übersicht](../README.md)
+[Download für Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.8.2) · [Handbuch auf Englisch](Handbook.md) · [Zurück zur Übersicht](../README.md)
 
 ## Installation
 
@@ -62,6 +62,12 @@ Wähle mehrere Sounds aus und öffne **Bearbeiten → Pegel angleichen**. Lass d
 - Beende zuerst alle Anrufe. Verbinde die Kopfhörer, wähle den Mikrofonkanal und lass die Ausgabe aus. Unter **Stimmstudio → Stimme ausprobieren** kannst du **3 Sekunden aufnehmen** und denselben Satz mit verschiedenen Stimmen hören. Beim Schließen wird er verworfen. Potato kann das unveränderte Mikrofon weiterhin an B1 senden.
 - Aktiviere unter **Aufnahme & Rückschau** die Option **Vor dem Speichern prüfen**. Wähle den gewünschten Bereich und drücke **Auswahl speichern**.
 - Fehlen Sounds, öffne **Bibliothek → Audio wiederherstellen**. Wähle eine Sicherung oder ein Board-Paket. Relay ergänzt nur passende fehlende Dateien und behält deine aktuellen Einstellungen.
+
+## Kurz sprechen und Sounds vorbereiten
+
+- Aktiviere im **Stimmstudio** die Option **Stimmtasten halten**. Halte eine Stimme mit der Maus, der Leertaste oder der Eingabetaste. Beim Loslassen kehrst du zur vorherigen Stimme zurück.
+- Wenn im Chat der Anfang fehlt, öffne **Einstellungen → Sprechtaste**. Probiere 150 ms **Pad-Verzögerung**. Übe bei deaktivierter Ausgabe mit der Leertaste. Drücke im Spiel deine eigene Sprechtaste.
+- Wähle **Sounds prüfen** bei einer gespeicherten Szene oder Setliste. Mit **Bereithalten** fügst du alle Varianten und den Abschlusston zur Liste hinzu.
 
 ## Sounds bereithalten
 

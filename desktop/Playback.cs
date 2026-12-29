@@ -53,7 +53,7 @@ namespace Relay
         }
         void CancelLaunching(Func<Pad,bool> matches){
             foreach(var pair in launching.Where(x=>matches(x.Value)).ToArray()){
-                launching.Remove(pair.Key);
+                CancelTalk(pair.Key);launching.Remove(pair.Key);
                 int held;
                 if(heldPads.TryGetValue(pair.Value.Id,out held)&&held==pair.Key)heldPads.Remove(pair.Value.Id);
             }
@@ -72,7 +72,7 @@ namespace Relay
         void Purge(){
             if(preloading!=null&&(pinRequests.Count!=0||Settings.ReadyPads.Count!=0))retryReady=true;
             preloading?.Cancel();
-            ResetGestures();
+            ClearTalk();ResetGestures();
             foreach(var pending in admissions.Values)pending.TrySetResult(false);
             admissions.Clear();
             CancelLoopback();
@@ -187,7 +187,7 @@ namespace Relay
         internal void StopDraft(int token){
             if(token>0&&token==previewToken)StopPreview();
         }
-        async void PlayCore(Pad p,bool preview,bool draft,SceneRun run=null,bool repeatPreview=false){
+        async void PlayCore(Pad p,bool preview,bool draft,SceneRun run=null,bool repeatPreview=false,Pad source=null){
             bool ending=run!=null&&run.Ending;
             if(preview&&run==null&&PrivateSetlist)CancelSetlist();
             if(preview&&run==null&&PrivateScene)CancelScene();
@@ -200,6 +200,7 @@ namespace Relay
             if(!preview&&p.LiveSend<=0&&(p.MonitorSend<=0||!Settings.Monitor)){
                 Message("Both pad sends are silent. Check pad levels and monitoring.");return;
             }
+            int delay=run==null&&!preview?DirectDelay(p):0;
             int generation=revision,voiceGeneration=cleanRevision,me=++nextToken;
             if(me>=1000000000){nextToken=1;me=1;}
             long start=time.ElapsedMilliseconds;
@@ -218,7 +219,9 @@ namespace Relay
                         return;
                     }
                 }
-                if(lastPress.TryGetValue(p.Id,out old)&&start-old<p.CooldownMs)return;
+                bool cooling=lastPress.TryGetValue(p.Id,out old)&&start-old<p.CooldownMs;
+                if(delay>0&&!CanWait(p,cooling))return;
+                if(cooling)return;
                 lastPress[p.Id]=start;
                 if(!ending){
                     if(Hold(p))heldPads[p.Id]=me;
@@ -233,9 +236,14 @@ namespace Relay
                 ending?launching.ContainsKey(me)&&EndingAllowed(run)&&!p.Missing&&Pads.Contains(p):
                 State.Armed&&!State.Muted&&launching.ContainsKey(me)&&pendingPads.ContainsKey(p.Id)&&(p.Mode=="Overlap"||pendingPads[p.Id]==me)
                 &&(!Hold(p)||(heldPads.ContainsKey(p.Id)&&heldPads[p.Id]==me)));
+            WaitingPad wait=null;
             bool heldVoice=false;
             TaskCompletionSource<bool> admitted=null;
             try{
+                if(delay>0){
+                    wait=new WaitingPad{Id=p.Id,Due=start+delay};
+                    talkWaits.Add(me,wait);
+                }
                 int group=0;
                 string groupName=ending?"":(p.Group??"").Trim();
                 if(!preview&&groupName.Length>0&&!groupIds.TryGetValue(groupName,out group)){
@@ -245,9 +253,13 @@ namespace Relay
                 bool voiceOnPlay=!preview&&VoiceOnPlay(p)&&(run==null||!run.SuppressVoice);
                 int a=Media.Baked(p)?0:(int)Math.Round(p.Start*Media.Hz),b=Media.Baked(p)?0:(int)Math.Round(p.End*Media.Hz);
                 for(int attempt=0;attempt<2;attempt++){
-                    await Load(p,id,attempt!=0);
+                    await Load(p,id,attempt!=0,wait?.Cancel.Token??CancellationToken.None);
                     if(!valid())return;
-                    if(!preview&&time.ElapsedMilliseconds-start>250){Message("Clip loaded too late. Press again to play.");return;}
+                    if(wait!=null){
+                        await WaitForTalk(wait);
+                        if(!valid()||RouteKey()!=connectedRoute||!Pads.Contains(source??p)||(source??p).Missing)return;
+                    }
+                    if(!preview&&time.ElapsedMilliseconds-start-delay>250){Message("Clip loaded too late. Press again to play.");return;}
                     try{
                         // A queued PLAY at capacity may still be rejected by the
                         // callback. Wait for its own token before changing the
@@ -264,6 +276,7 @@ namespace Relay
                             Array.Resize(ref play,20);
                             play[18]=p.Priority;play[19]=p.ProtectPlayback?1:0;
                         }
+                        if(wait!=null)talkWaits.Remove(me);
                         await engine.Send(play);
                         break;
                     }catch(InvalidOperationException e)when(attempt==0&&(e.Message.ToLowerInvariant().Contains("load")||e.Message.ToLowerInvariant().Contains("cache"))){
@@ -284,13 +297,17 @@ namespace Relay
                 entries[me]=new Instance{Pad=p,Token=me,Time=queued,Preview=preview,Loop=loop,Started=admitted!=null};
                 if(!preview){
                     if(!ending&&p.LiveSend>0&&p.OtherPads==2)CancelLaunching(x=>x.Id!=p.Id);
-                    p.Uses++;p.LastUsed=DateTime.UtcNow.Ticks;recentChanges.Add(p.Id);saveTimer.Stop();saveTimer.Start();
+                    var counted=source??p;
+                    counted.Uses++;counted.LastUsed=DateTime.UtcNow.Ticks;recentChanges.Add(counted.Id);saveTimer.Stop();saveTimer.Start();
                 }
                 Meters?.Invoke();
+            }catch(OperationCanceledException)when(wait!=null&&wait.Cancel.IsCancellationRequested){
+                return;
             }catch(Exception e){
                 if(heldVoice)HoldVoice("scene/"+me,p.SceneVoice,false);
                 Message(e.Message);
             }finally{
+                if(wait!=null){talkWaits.Remove(me);wait.Cancel.Dispose();}
                 if(ending)pendingEndings.Remove(run);
                 admissions.Remove(me);launching.Remove(me);
                 if(preview&&previewToken==me&&!entries.ContainsKey(me))previewToken=0;
@@ -302,6 +319,7 @@ namespace Relay
             int id;
             if(heldPads.TryGetValue(p.Id,out id)){
                 heldPads.Remove(p.Id);
+                if(talkWaits.ContainsKey(id)){CancelTalk(id);return;}
                 if(VoiceOnPlay(p))HoldVoice("scene/"+id,p.SceneVoice,false);
                 await Send("RELEASE",id);
             }

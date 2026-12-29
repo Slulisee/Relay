@@ -2,12 +2,12 @@
 
 Start with headphones and a low monitor level. Pick **one** route below. If other people are listening, wait until you can test privately before enabling a send. Even with Relay disarmed, your existing mixer may still carry your microphone.
 
-[Download the Windows build](https://github.com/Slulisee/Relay/releases/tag/v0.8.1) · [Installation](#installation) · [Headphones only](#headphones-only) · [Voicemeeter Potato](#voicemeeter-potato) · [Windows with a virtual cable](#windows-with-a-virtual-cable) · [Troubleshooting](#troubleshooting)
+[Download the Windows build](https://github.com/Slulisee/Relay/releases/tag/v0.8.2) · [Installation](#installation) · [Headphones only](#headphones-only) · [Voicemeeter Potato](#voicemeeter-potato) · [Windows with a virtual cable](#windows-with-a-virtual-cable) · [Troubleshooting](#troubleshooting)
 
 ## Installation
 
 1. Use a Windows 11 x64 PC with desktop audio and .NET Framework 4.8 or later. Windows 10, Windows on ARM, macOS and Linux have no validated release. Windows N users may need the [Media Feature Pack](https://support.microsoft.com/en-us/windows/media-feature-pack-for-windows-n-8622b390-4ce6-43c9-9b42-549e5328e407).
-2. On the [release page](https://github.com/Slulisee/Relay/releases/tag/v0.8.1), expand **Assets** and get **RelaySetup.exe**. The GitHub source archives are for developers. The preview installer is unsigned. If Windows reports an unknown publisher, check the source and verify the download against **SHA256SUMS.txt**. Keep security controls in place.
+2. On the [release page](https://github.com/Slulisee/Relay/releases/tag/v0.8.2), expand **Assets** and get **RelaySetup.exe**. The GitHub source archives are for developers. The preview installer is unsigned. If Windows reports an unknown publisher, check the source and verify the download against **SHA256SUMS.txt**. Keep security controls in place.
 3. Double-click **RelaySetup.exe**. Choose whether to add a desktop shortcut, then **Install Relay**. It installs in `%LOCALAPPDATA%\Programs\Relay` for the current account and adds a Start menu entry. No mixer or driver is installed or reconfigured.
 4. For a portable copy, extract **Relay-Windows-x64.zip** to a writable folder and run **Relay.exe**. Keep the helper programs next to it. Both editions normally use the same local library.
 5. The first launch builds eight starter sounds locally. Press **F1** for the guide. The program opens disarmed. The upper **Connect** button opens **Audio setup**. The panel has a second **Connect** button to apply your route.
@@ -114,7 +114,20 @@ Open **Capture & replay** to record up to 30 seconds from the mic or one selecte
 
 Mute, a lost connection, reconnecting, locking Windows or quitting Relay clears an unsaved review. The review uses memory and temporary files for transfer. Relay removes those files after use and retries interrupted cleanup at startup. The full recording only enters your library if you save the entire range.
 
+## Give push-to-talk a head start
+
+If the first syllable disappears when you trigger a sound and press your game’s talk key together, try a short delay.
+
+1. Open **Preferences → Push-to-talk** under Sound levels. Set **Pad delay** to 150 ms to start. Zero is the default. Choose up to 1,500 ms in 25 ms steps.
+2. With output off, focus **Hold Space or press here** and hold Space, or hold the button with your mouse. The silent countdown shows when playback would start. Release to check how long you held it. Space is a practice key only.
+3. Choose **Save delay**. Enable your output separately. Hold your own talk key as you trigger a pad and keep holding through the end. Adjust with someone listening at the other end. Relay never presses the key or tests the other application's gate.
+4. For a held pad, releasing early cancels its pending launch. One-shot pads still start after the delay even if you release your game’s talk key. Use **Stop sounds** to cancel. Changing the saved delay, muting, disarming and disconnecting also clear pending starts.
+
+The live status shows the approximate time remaining before the next direct send. Very short waits may finish between updates. The setting applies to direct live triggers including shortcuts, gestures and controllers. Previews, local-only playback, monitor-only pads, [scenes](Scenes.md) and [setlists](Setlists.md) keep their own timing. Up to 16 direct launches can wait together. A late load can add time. Relay skips the launch when the original 250 ms late-start allowance beyond the intended time is exceeded.
+
 ## Voice and performance
+
+To change voices temporarily, turn on [Hold voice buttons](Voices.md#hold-a-voice-button) in Voice studio. To prepare all the sounds in a saved scene or setlist, use [Check sounds](Scenes.md#check-sounds-before-a-performance). Both actions leave arming under your control.
 
 1. Open **Voice studio → Voice lab**. Choose a recorded pad and a local voice. Compare clean, pitch-only and processed audio before enabling live output. The live worker uses the CPU. CUDA rendering is optional for offline comparison.
 2. Press **F2** on a pad. Begin with [Live send and Headphone send](https://github.com/Slulisee/Relay/blob/main/docs/PadMix.md) at 100%. Set Live send to 0% for a headphone-only part. Use Volume lock to protect the mix during bulk changes.

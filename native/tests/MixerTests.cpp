@@ -1,37 +1,5 @@
-#include "Mixer.h"
-#include <iostream>
-#include <random>
-#include <chrono>
-#include <stdexcept>
-using namespace relay;
-#define CHECK(test) do {if(!(test))throw std::runtime_error(std::string("line ")+std::to_string(__LINE__)+" " #test);}while(false)
+#include "MixerFixture.h"
 
-struct Fixture {
-    std::vector<float> in, out;
-    Block b;
-    explicit Fixture(int rate=48000,int frames=512):
-        in(64*frames),out(64*frames),b{rate,frames,64,64}{
-        for(int p=0;p<64;++p){
-            b.read[p]=in.data()+p*frames;b.write[p]=out.data()+p*frames;
-            for(int i=0;i<frames;++i)b.read[p][i]=0.002f*(p+1)+0.01f*std::sin(.1f*i);
-        }
-    }
-    void preserved(bool micChange=false,bool local=false,bool mute=false){
-        for(int p=0;p<64;p++){
-            if(micChange&&p>=40&&p<=41)continue;
-            if(local&&p<2)continue;
-            if(mute&&p>=40&&p<48){for(int i=0;i<b.frames;i++)CHECK(b.write[p][i]==0);continue;}
-            CHECK(std::memcmp(b.read[p],b.write[p],b.frames*sizeof(float))==0);
-        }
-    }
-};
-Command pad(Clip& clip,int token=1,bool preview=false){
-    Command c;c.play.clip=&clip;c.play.preview=preview;c.play.id=1;c.play.token=token;
-    c.play.loop=true;c.play.end=clip.frames();c.play.copies=32;return c;
-}
-void arm(Mixer& m){
-    m.fault=0;m.enabled=true;m.changeFlags(Online|Route|Live|Headphones,Mute,true);
-}
 void padMixTests(){
     auto near=[](float a,float b){return std::abs(a-b)<.00001f;};
     Clip clip;clip.rate=48000;clip.pcm.resize(4096);

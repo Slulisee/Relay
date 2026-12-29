@@ -2,6 +2,17 @@
 
 Scenes are reusable sequences of sounds and temporary voice changes. Each one can have a keyboard shortcut and a MIDI or gamepad assignment. A scene never connects devices, enables live output or clears mute.
 
+## Check sounds before a performance
+
+1. Save a scene. Open **Scenes → Check sounds** and pick the scene if several exist. For a saved setlist, choose it under **Setlists** and use **Check sounds** before playing.
+2. Check missing library items, the ready count and estimated memory. Each pad counts once across repeated cues. The list includes every candidate for **Pick one**, held endings, setlist beds and alternate takes. A missing stop target also needs fixing. The list excludes temporary queue additions. Checking does not draw a take, play audio, start a voice, write a preference or open a route.
+3. Choose **Keep ready** to add the entire group to your local [Ready list](Library.md#keep-a-sound-ready). The existing list stays in place. A missing reference, more than 64 combined reservations or a forecast over 64 MiB blocks the addition. Resolve the cause and retry.
+4. Connect with output off and wait for confirmation. A paused game profile can defer preparation. **Prepare again** retries the list. A green light on your chat app still depends on the selected mic, talk key and mixer settings.
+
+![The Check sounds panel after five confirmations on a simulated route](../docs/images/check-sounds.png)
+
+The check uses library records and the current sample rate, with 48 kHz assumed offline. The memory estimate covers the resulting list. An edit or change of rate can alter it. The engine verifies actual bytes during preparation. For long sounds only the beginning at the trim point stays in memory. A successful check doesn't verify an external file that disappeared since the last scan or prepare a voice model.
+
 ## Build a sequence
 
 1. Open **Scenes** from the board menu or preferences. The first visit offers a radio dispatch draft and a chain of board sounds. **New scene** starts empty.
