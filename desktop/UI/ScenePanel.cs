@@ -37,7 +37,7 @@ namespace Relay
                 Section(panel,"Try a starting point");
                 Add(panel,Note("Create a draft from board sounds. Edit the timing and try a private rehearsal before you save."));
                 Add(panel,Btn("Radio dispatch",()=>{
-                    var draft=new Scene{Name="Radio dispatch",Duration=4800};
+                    var draft=new Scene{Name="Radio dispatch",Duration=4800,Hold=true};
                     var pad=hits.FirstOrDefault(x=>!x.Missing);
                     if(pad!=null)draft.Cues.Add(new SceneCue{Kind="Play",Id=pad.Id,At=0});
                     draft.Cues.Add(new SceneCue{Kind="Voice",Id=1,At=250});
@@ -85,8 +85,45 @@ namespace Relay
             var name=Entry(draft.Name,"Scene name");name.MaxLength=64;
             var duration=Entry(draft.Duration.ToString(),"Length in milliseconds");duration.MaxLength=6;
             Add(panel,Pair(Labeled("Scene name",Field(name)),Labeled("Length · ms",Field(duration))),0);
+            var ending=Col();
+            var findEnding=Entry("","Find a pad by name or tag");
+            var pickEnding=Btn("",null,"down",Bg,Ink,"Release sound");
+            pickEnding.Padding=new Thickness(10,0,10,0);
+            pickEnding.HorizontalContentAlignment=HorizontalAlignment.Stretch;
+            int endingPreview=0;
+            var hearEnding=Btn("",null,"phones",LilacDim,Lilac,"Preview release sound");
+            var clearEnding=Btn("",null,"close",Tile,Muted,"Clear release sound");
+            Action updateEnding=()=>{
+                app.StopDraft(endingPreview);endingPreview=0;
+                Ui.Show(ending,draft.Hold);
+                var match=app.Pads.FirstOrDefault(p=>p.Id==draft.ReleasePadId);
+                string text=match!=null?match.Name+"  ·  "+match.Board:
+                    draft.ReleasePadId==0?Loc.Text("No release sound"):Loc.Text("Missing pad #"+draft.ReleasePadId);
+                pickEnding.Content=Split(Loc.Raw(text,13,Ink),Icon("down",Muted,15));
+                Ui.Name(pickEnding,Loc.Text("Release sound")+" · "+text);
+                hearEnding.IsEnabled=match!=null&&!match.Missing;
+                clearEnding.IsEnabled=draft.ReleasePadId!=0;
+            };
+            pickEnding.Click+=(s,e)=>{
+                var options=app.Search(findEnding.Text.Trim()).Where(p=>!p.Missing).Take(80)
+                    .Select(p=>Item(p.Name+"  ·  "+p.Board+"  #"+p.Id,()=>{draft.ReleasePadId=p.Id;updateEnding();})).ToList();
+                if(options.Count==0){Message("No matching pads. Search by name or tag.");return;}
+                Pop(pickEnding,options);
+            };
+            clearEnding.Click+=(s,e)=>{draft.ReleasePadId=0;updateEnding();};
+            hearEnding.Click+=(s,e)=>{
+                if(app.StudioPlaying(endingPreview)){app.StopDraft(endingPreview);return;}
+                var pad=app.Pads.FirstOrDefault(p=>p.Id==draft.ReleasePadId&&!p.Missing);
+                if(pad!=null)endingPreview=app.PreviewDraft(pad,false);
+            };
             Add(panel,Pair(Labeled("Shortcut",BindingButton(draft.Key,"Scene shortcut",x=>draft.Key=x)),
-                Labeled("Key behavior",Switch("Hold to run",draft.Hold,x=>draft.Hold=x))));
+                Labeled("Key behavior",Switch("Hold to run",draft.Hold,x=>{
+                    draft.Hold=x;if(!x)draft.ReleasePadId=0;updateEnding();
+                }))));
+            Add(ending,Labeled("Find sound · blank uses board",Field(findEnding)),0);
+            Add(ending,Labeled("Release sound",Split(pickEnding,Row(Space(hearEnding,4),Space(clearEnding,4)))),5);
+            Add(ending,Note("Let go of a shortcut or controller button to play this sound once. Stop and timeouts stay silent.",Muted,12),5);
+            Add(panel,ending);updateEnding();
             var strip=new Canvas{Height=35,ClipToBounds=true};
             var cursor=new Border{Background=B(Ink),Width=2,Height=35};
             var timeline=Box(strip,Bg,5,8,Line);Add(panel,timeline,15);
@@ -196,6 +233,9 @@ namespace Relay
                 if(!Int32.TryParse(duration.Text,out total)||total<100||total>180000){Message("Length must be 100 to 180,000 ms.");return;}
                 if(!Int32.TryParse(at.Text,out ms)||ms<0||ms>=total){Message("Choose a start inside this scene.");return;}
                 if(editing==null&&draft.Cues.Count>=64){Message("Each scene holds up to 64 cues.");return;}
+                if(editing==null&&draft.ReleasePadId!=0&&draft.Cues.Count==63){
+                    Message("Keep one of the 64 cues free for the release sound.");return;
+                }
                 if((kind=="Play"||kind=="Stop")&&target<=0){Message("Choose a sound first.");return;}
                 var cue=editing??new SceneCue();
                 cue.At=ms;cue.Kind=kind;cue.Id=target;
@@ -227,8 +267,15 @@ namespace Relay
                 if(app.SaveScene(draft))OpenScenes();
             },"check",Mint,MintInk);
             Footer(Pair(rehearse,save));
-            bool active=false;
+            bool active=false,hearing=false;
             panelTick=()=>{
+                bool audible=app.StudioPlaying(endingPreview);
+                if(hearing!=audible){
+                    hearing=audible;
+                    Look(hearEnding,"",audible?"stop":"phones",LilacDim,Lilac);
+                    Ui.Name(hearEnding,audible?"Stop preview":"Preview release sound");
+                    Loc.Tip(hearEnding,audible?"Stop preview":"Preview release sound");
+                }
                 bool playing=app.PrivateScene&&app.RunningScene?.Id==draft.Id;
                 if(active!=playing)
                 {
@@ -243,7 +290,10 @@ namespace Relay
                     position.Text="Rehearsal on "+Monitor+"  ·  "+Ms(app.ScenePosition);
                 }
             };
-            panelCleanup=()=>{if(app.PrivateScene&&app.RunningScene?.Id==draft.Id)app.CancelScene();};
+            panelCleanup=()=>{
+                app.StopDraft(endingPreview);
+                if(app.PrivateScene&&app.RunningScene?.Id==draft.Id)app.CancelScene();
+            };
             panelTick();
         }
     }

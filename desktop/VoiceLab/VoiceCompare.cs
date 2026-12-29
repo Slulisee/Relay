@@ -104,13 +104,14 @@ namespace Relay
             cancel.ThrowIfCancellationRequested();
             return mono;
         }
-        internal static CallerResult[] Render(Media media,Pad pad,LabControls controls,bool cuda,CancellationToken cancel){
-            cancel.ThrowIfCancellationRequested();
+        internal static CallerResult[] Render(Media media,Pad pad,LabControls controls,bool cuda,CancellationToken cancel,OfflineWork work){
+            work.Checkpoint(cancel);
             var options=controls.Options();
             var source=Source(media,pad,cancel);
             var results=new CallerResult[3];
             double target=-23;
             for(int k=0;k<3;k++){
+                work.Checkpoint(cancel);
                 var mono=k==0?source:(float[])source.Clone();
                 if(k>0)CallerRenderer.Voice(mono,k==1?0:controls.Id,options,cancel,k==2&&cuda);
                 string suffix=" · "+(k==0?"Clean":k==1?"Pitch":Controller.Voices[controls.Id]);
@@ -125,7 +126,7 @@ namespace Relay
                 results[k]=new CallerResult{Variant=p,Samples=stereo};
             }
             foreach(var r in results){
-                cancel.ThrowIfCancellationRequested();
+                work.Checkpoint(cancel);
                 float scale=(float)Media.Ratio(target-r.Variant.Loudness);
                 for(int i=0;i<r.Samples.Length;i++)r.Samples[i]*=scale;
                 Media.Analyse(r.Variant,r.Samples);
@@ -138,7 +139,7 @@ namespace Relay
     {
         internal Task<CallerResult[]> CompareVoices(Pad source,LabControls lab,bool cuda,CancellationToken cancel){
             var copy=source.Clone();var options=lab.Clone();
-            return Task.Run(()=>VoiceCompare.Render(media,copy,options,cuda,cancel),cancel);
+            return Task.Run(()=>VoiceCompare.Render(media,copy,options,cuda,cancel,Offline),cancel);
         }
         static string LabKey(int id,string sha){
             if(id<21||id>24||id==24&&!VoicePackage.ValidDigest(sha))

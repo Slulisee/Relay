@@ -23,7 +23,7 @@ namespace Relay
                 .OrderBy(x=>x.Culture.Name).ThenBy(x=>x.Description).ToArray();
         }
         // Band-limit before reducing 48 kHz to the recognizer's 16 kHz PCM.
-        static MemoryStream SpeechStream(float[] samples,CancellationToken cancel){
+        static byte[] SpeechStream(float[] samples,CancellationToken cancel,OfflineWork work){
             var n=samples.Length/2;
             if(n<2400)throw new InvalidDataException("Select at least 50 ms of speech.");
             double left=0,right=0,mid=0;
@@ -43,7 +43,7 @@ namespace Relay
             }
             var output=new float[(n+2)/3];double peak=.002;
             for(int j=0;j<output.Length;j++){
-                if((j&2047)==0)cancel.ThrowIfCancellationRequested();
+                if((j&2047)==0)work.Checkpoint(cancel);
                 double v=0;
                 for(int k=-21;k<=21;k++){
                     int i=j*3+k;
@@ -58,17 +58,21 @@ namespace Relay
                 int pos=(j+3200)*2;
                 bytes[pos]=(byte)x;bytes[pos+1]=(byte)(x>>8);
             }
-            return new MemoryStream(bytes,false);
+            return bytes;
         }
-        internal static SpeechDraft Transcribe(Media media,Pad pad,string languageId,CancellationToken cancel){
-            cancel.ThrowIfCancellationRequested();
+        internal static SpeechDraft Transcribe(Media media,Pad pad,string languageId,CancellationToken cancel,OfflineWork work){
+            work.Checkpoint(cancel);
             double duration=Media.Seconds(pad);
             if(duration<=0||duration>90||duration*pad.Speed>90)
                 throw new InvalidDataException("Trim the original and playback duration to 90 seconds or less.");
             if(pad.Missing)throw new InvalidDataException("Relink this clip first.");
             var info=Installed().FirstOrDefault(x=>x.Id==languageId);
             if(info==null)throw new InvalidOperationException("Choose an installed Windows desktop recognizer.");
-            using(var audio=SpeechStream(media.Render(pad),cancel))
+            var audio=SpeechStream(media.Render(pad),cancel,work);
+            return work.Speech(cancel,()=>Recognize(info,audio,cancel,work));
+        }
+        static SpeechDraft Recognize(RecognizerInfo info,byte[] pcm,CancellationToken cancel,OfflineWork work){
+            using(var audio=new MemoryStream(pcm,false))
             using(var engine=new SpeechRecognitionEngine(info)){
                 var result=new List<string>();
                 double sum=0;
@@ -81,18 +85,15 @@ namespace Relay
                     }
                 };
                 engine.RecognizeCompleted+=(s,e)=>complete.TrySetResult(e.Error);
-                cancel.ThrowIfCancellationRequested();
+                work.Checkpoint(cancel);
                 engine.RecognizeAsync(RecognizeMode.Multiple);
-                var timer=System.Diagnostics.Stopwatch.StartNew();
-                while(!complete.Task.Wait(75)){
-                    if(cancel.IsCancellationRequested||timer.Elapsed.TotalSeconds>120){
+                try{work.AwaitSpeech(complete.Task,120000,cancel,"Dictation timed out. Try a shorter recording.");}
+                finally{
+                    if(!complete.Task.IsCompleted){
                         engine.RecognizeAsyncCancel();
                         complete.Task.Wait(1200);
-                        cancel.ThrowIfCancellationRequested();
-                        throw new TimeoutException("Dictation timed out. Try a shorter recording.");
                     }
                 }
-                cancel.ThrowIfCancellationRequested();
                 if(complete.Task.Result!=null)throw new InvalidOperationException("Windows could not recognize this audio.",complete.Task.Result);
                 if(result.Count==0)throw new InvalidDataException("No words recognized. Try clear speech in the selected language.");
                 return new SpeechDraft{Text=String.Join(" ",result),Segments=result.Count,Confidence=sum/result.Count};
@@ -105,7 +106,7 @@ namespace Relay
         readonly Lazy<AcousticIndex> acousticIndex=new Lazy<AcousticIndex>(()=>new AcousticIndex());
         internal Task<SpeechDraft> Transcribe(Pad source,string languageId,CancellationToken cancel){
             var draft=source.Clone();
-            return Task.Run(()=>OfflineSpeech.Transcribe(media,draft,languageId,cancel),cancel);
+            return Task.Run(()=>OfflineSpeech.Transcribe(media,draft,languageId,cancel,Offline),cancel);
         }
         internal bool SaveTranscript(Pad source,string text){
             var current=Pads.FirstOrDefault(x=>x.Id==source.Id);
@@ -120,7 +121,7 @@ namespace Relay
         internal Task<AcousticResults> FindSimilar(Pad source,IProgress<int> progress,CancellationToken cancel){
             var all=Pads.Select(x=>x.Clone()).ToArray();
             var seed=source.Clone();
-            return Task.Run(()=>acousticIndex.Value.Find(media,seed,all,progress,cancel),cancel);
+            return Task.Run(()=>acousticIndex.Value.Find(media,seed,all,progress,cancel,Offline),cancel);
         }
     }
 }

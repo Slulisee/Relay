@@ -32,7 +32,7 @@ class Controller {
     Args stagedVoice;
     uint64_t stamp=0,lastCallback=0,lastTick=0,interruptions=0;
     uint64_t initialMisses=0,initialDrops=0,initialOverflows=0;
-    std::string health(bool perBlock)const;
+    std::string health(int version)const;
     std::unordered_map<int,CacheItem> cache;
     std::vector<std::unique_ptr<Clip>> retired;
     struct Phrase {

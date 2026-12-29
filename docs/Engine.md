@@ -134,6 +134,8 @@ The [signal tests](../native/tests/MixTakeTests.inl) compare captured samples di
 | STATUS | Read the status record below. |
 | INPUTID | Read-only. On a verified attachment returns OK and a 64-character hexadecimal SHA-256 token for the backend and active capture endpoint. Simulation and pads-only routes use fixed inputs to this calculation. No endpoint identifier is added to STATUS. |
 | HEALTH | Version 1 record. After OK and version come the recent attachment's observed callback count, histogram median, p99 and p99.9 upper bounds in microseconds, period misses, dropped plays, queue overflows, live guard gain, B1 master gain in dB, bus EQ flag, mic correlation, rate and frames. Standalone reports −1 for the unavailable EQ flag. |
+| HEALTH PERIOD | Version 2 has 18 fields. It adds a period sample count and two delay bounds in thousandths of the corresponding callback periods. |
+| HEALTH SIGNAL | Version 3 has 29 fields. It adds four simultaneous linear peaks, validity, a capture gap count, missing mic and send frames, discarded mic and send frames, then a Windows mode flag. See [Signal check](Signal.md) for units and receiver limits. |
 | BACKEND VM or BACKEND WASAPI | Select a backend while disconnected. |
 | WASAPI DEVICES | Returns triples of direction, endpoint ID, display name. |
 | WASAPI CONFIG mic monitor output | A dash selects a default mic or headphones and disables the live destination. The input ID `none` means pads only. |

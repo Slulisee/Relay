@@ -412,18 +412,28 @@ std::string Controller::status()const{
     if(ownerGone)result<<"\t1";
     return result.str();
 }
-std::string Controller::health(bool perBlock)const{
+std::string Controller::health(int version)const{
     const auto& m=mixer.metrics;
     const auto times=m.timing.summarize();
-    const bool current=currentTelemetry(mixer,mixer.status.load());
+    const auto flags=mixer.status.load();
+    const bool current=currentTelemetry(mixer,flags);
     std::ostringstream out;
-    out<<"OK\t"<<(perBlock?2:1)<<'\t'<<times.total<<'\t'<<times.median<<'\t'<<times.p99<<'\t'<<times.p999
+    out<<"OK\t"<<version<<'\t'<<times.total<<'\t'<<times.median<<'\t'<<times.p99<<'\t'<<times.p999
        <<'\t'<<m.misses.load()-initialMisses<<'\t'<<m.drops.load()-initialDrops<<'\t'<<m.overflows.load()-initialOverflows
        <<'\t'<<std::setprecision(7)<<(current?m.guardGain.load():1)<<'\t'<<route.masterDb<<'\t'<<(windowsMode?-1:route.equalizer)
        <<'\t'<<(current?m.correlation.load():0)<<'\t'<<m.rate.load()<<'\t'<<m.frames.load();
-    if(perBlock){
+    if(version>=2){
         const auto usage=m.timing.summarizePeriods();
         out<<'\t'<<usage.total<<'\t'<<usage.p99<<'\t'<<usage.p999;
+    }
+    if(version>=3){
+        SignalPeaks peaks;
+        const bool valid=current&&m.signal.read(flags,peaks)&&flags==mixer.status.load()&&currentTelemetry(mixer,flags);
+        if(!valid)peaks={};
+        const auto& c=m.packets;
+        out<<'\t'<<peaks.speech<<'\t'<<peaks.pads<<'\t'<<peaks.mix<<'\t'<<peaks.monitor<<'\t'<<valid
+           <<'\t'<<c.discontinuities.load()<<'\t'<<c.micMissing.load()<<'\t'<<c.sendMissing.load()
+           <<'\t'<<c.micDiscarded.load()<<'\t'<<c.sendDiscarded.load()<<'\t'<<windowsMode;
     }
     return out.str();
 }
@@ -446,6 +456,7 @@ std::string Controller::open(){
     require(!vm.isOpen(),"Disconnect the previous audio callback before attaching");
     mixer.prepare();
     mixer.metrics.timing.clear();
+    mixer.metrics.packets.clear();
     initialMisses=mixer.metrics.misses.load();initialDrops=mixer.metrics.drops.load();initialOverflows=mixer.metrics.overflows.load();
     mixer.fault=NoFault;
     mixer.enabled=false;
@@ -545,8 +556,9 @@ std::string Controller::dispatch(const Args& a,std::unique_ptr<Clip>& incoming,u
     const auto arity=[&](size_t n){require(a.size()==n,"Incorrect number of parameters");};
     if(op=="STATUS"){arity(1);return status();}
     if(op=="HEALTH"){
-        if(a.size()==2&&a[1]=="PERIOD")return health(true);
-        arity(1);return health(false);
+        if(a.size()==2&&a[1]=="SIGNAL")return health(3);
+        if(a.size()==2&&a[1]=="PERIOD")return health(2);
+        arity(1);return health(1);
     }
     if(op=="QUIT"){arity(1);auto r=close();if(r=="OK")quitting=true;return r;}
     require(!ownerGone,"The previous Relay session is muted. Reconnect to continue.");

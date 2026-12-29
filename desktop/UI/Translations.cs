@@ -453,6 +453,14 @@ Shortcut|Kürzel|Raccourci|Atajo
 Scene shortcut|Szenenkürzel|Raccourci de scène|Atajo de escena
 Key behavior|Tastenverhalten|Action de touche|Acción de tecla
 Hold to run|Gedrückt halten|Maintenir|Mantener
+Release sound|Ton beim Loslassen|Son au relâchement|Sonido al soltar
+No release sound|Kein Ton beim Loslassen|Aucun son au relâchement|Sin sonido al soltar
+Preview release sound|Ton beim Loslassen vorhören|Écouter le son au relâchement|Escuchar el sonido al soltar
+Clear release sound|Ton beim Loslassen entfernen|Retirer le son au relâchement|Quitar el sonido al soltar
+Let go of a shortcut or controller button to play this sound once. Stop and timeouts stay silent.|Beim Loslassen der Taste oder Controller-Taste wird der Ton einmal abgespielt. Bei Stopp oder Zeitablauf bleibt er aus.|Relâchez le raccourci ou le bouton du contrôleur pour jouer ce son une fois. Aucun son à l’arrêt ou à la fin du délai.|Suelta el atajo o el botón del mando para reproducir el sonido una vez. No suena al detener la escena ni al agotarse el tiempo.
+A release sound needs Hold to run.|Aktiviere Gedrückt halten für einen Ton beim Loslassen.|Activez Maintenir pour utiliser un son au relâchement.|Activa Mantener para usar un sonido al soltar.
+Keep one of the 64 cues free for the release sound.|Halte für den Ton beim Loslassen einen der 64 Einsätze frei.|Réservez un des 64 repères pour le son au relâchement.|Reserva una de las 64 señales para el sonido al soltar.
+Choose another release sound or clear it.|Wähle einen anderen Ton beim Loslassen oder entferne ihn.|Choisissez un autre son au relâchement ou retirez-le.|Elige otro sonido al soltar o quítalo.
 Cue start in milliseconds|Startzeit in Millisekunden|Début en millisecondes|Inicio en milisegundos
 Play sound|Sound abspielen|Lire un son|Reproducir
 Stop sound|Sound stoppen|Arrêter un son|Parar sonido

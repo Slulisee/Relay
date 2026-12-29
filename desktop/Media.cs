@@ -266,7 +266,7 @@ namespace Relay
             }
             return dst;
         }
-        public void Export(Pad p,string path){
+        public void Export(Pad p,string path,OfflineWork work=null){
             double gain=Gain(p);
             string tmp=Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path)),".relay-"+Guid.NewGuid().ToString("N")+".tmp");
             try{
@@ -284,6 +284,7 @@ namespace Relay
                     byte[] raw=new byte[65536],outBytes=new byte[32768];
                     float[] samples=new float[16384];short[] pcm=new short[16384];
                     for(long done=0;done<frames;){
+                        work?.Checkpoint();
                         int n=(int)Math.Min(8192,frames-done);
                         for(int offset=0;offset<n*8;){
                             int count=input.Read(raw,offset,n*8-offset);

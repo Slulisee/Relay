@@ -53,6 +53,8 @@ namespace Relay
         void OpenTraining()
         {
             var panel=PanelView("Train my timbre");
+            var lifetime=new System.Threading.CancellationTokenSource();
+            panelCleanup=()=>{lifetime.Cancel();lifetime.Dispose();};
             Add(panel,Btn("Voice lab",OpenVoiceLab,"wave",LilacDim,Lilac),0);
             Add(panel,Note("Compare local voices, adjust formants or import a voice package.",Muted,12),5);
             Add(panel,Note("Learn a local voice color from two 3–120 second recordings. Use your own voice as the source, plus a reference you have permission to use. Read the same phrase in both clips with no music or background effects."),0);
@@ -86,10 +88,12 @@ namespace Relay
                     load.IsEnabled=train.IsEnabled=save.IsEnabled=false;
                     note.Text="Preparing your profile locally…";note.Foreground=B(Lilac);
                     Directory.CreateDirectory(Path.GetDirectoryName(ActiveProfile));
+                    await app.Offline.Ready(lifetime.Token);
                     var result=await RunTrainer(args);
                     note.Text="Profile ready. Select My timbre in Voice studio.";note.Foreground=B(Mint);
                     note.ToolTip=result;Message(note.Text);
                 }
+                catch(OperationCanceledException){}
                 catch(Exception ex){note.Text=ex.Message;note.Foreground=B(Red);Message(ex.Message);}
                 finally{learning=false;load.IsEnabled=train.IsEnabled=true;save.IsEnabled=File.Exists(ActiveProfile);}
             };

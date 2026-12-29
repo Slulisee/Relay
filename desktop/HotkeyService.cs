@@ -29,9 +29,19 @@ namespace Relay
             public int Vk;
             public uint Mods;
             public string Name;
-            public Action Down,Up;
+            public Action Down,Up,Lost;
             public GestureLatch Latch;
             public bool VoiceGesture;
+        }
+        internal sealed class SceneKey {
+            readonly Controller app;
+            readonly int id;
+            Action<bool> release;
+            internal SceneKey(Controller controller,int scene){app=controller;id=scene;}
+            internal void Press(){if(release==null)release=app.PressScene(id);}
+            void Finish(bool deliberate){var owned=release;release=null;owned?.Invoke(deliberate);}
+            internal void Up(){Finish(true);}
+            internal void Lost(){Finish(false);}
         }
         readonly Dictionary<int,Binding> registered=new Dictionary<int,Binding>();
         readonly List<Binding> bindings=new List<Binding>();
@@ -41,7 +51,11 @@ namespace Relay
         readonly HwndSource source;
         readonly IntPtr handle;
         readonly DispatcherTimer timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(200)};
+        static int OwnId(){using(var p=Process.GetCurrentProcess())return p.Id;}
+        static readonly int ProcessId=OwnId();
         IntPtr previous;
+        int previousCount;
+        Dictionary<string,string> previousMap;
         bool raw,mouse;
         readonly Stopwatch clock=Stopwatch.StartNew();
         string config="";
@@ -70,6 +84,7 @@ namespace Relay
         void Cancel(){
             foreach(var b in bindings)b.Latch?.Cancel();
             foreach(var key in held.Keys.ToArray())Release(key,true);
+            app.DropSceneInput("Keyboard");
         }
         void Clear(){
             Cancel();
@@ -101,7 +116,9 @@ namespace Relay
             }
             foreach(var scene in opts.Scenes.Where(x=>!String.IsNullOrWhiteSpace(x.Key))){
                 int id=scene.Id;
-                Add(scene.Key,()=>app.LaunchScene(id),scene.Hold?new Action(()=>app.ReleaseSceneKey(id)):null);
+                if(!scene.Hold){Add(scene.Key,()=>app.LaunchScene(id));continue;}
+                var button=new SceneKey(app,id);
+                Add(scene.Key,button.Press,button.Up,lost:button.Lost);
             }
             foreach(var g in opts.Gestures){
                 var latch=new GestureLatch(g.Mode,opts.DoubleTapMs,()=>app.RunGesture(g));
@@ -125,7 +142,7 @@ namespace Relay
                 }
             }
         }
-        void Add(string name,Action down,Action up=null,GestureLatch latch=null,bool voiceGesture=false){
+        void Add(string name,Action down,Action up=null,GestureLatch latch=null,bool voiceGesture=false,Action lost=null){
             if(String.IsNullOrWhiteSpace(name))return;
             uint mods=0;Key key=Key.None;
             int side=name=="Mouse 4"?5:name=="Mouse 5"?6:0;
@@ -138,7 +155,7 @@ namespace Relay
             }
             int vk=side==0?KeyInterop.VirtualKeyFromKey(key):side;
             if(vk<=0||bindings.Exists(x=>x.Vk==vk&&x.Mods==mods)){app.Message("Duplicate or unknown shortcut · "+name);return;}
-            bindings.Add(new Binding{Vk=vk,Mods=mods,Down=down,Up=up,Name=name,Latch=latch,VoiceGesture=voiceGesture});
+            bindings.Add(new Binding{Vk=vk,Mods=mods,Down=down,Up=up,Lost=lost,Name=name,Latch=latch,VoiceGesture=voiceGesture});
         }
         bool Editing(){return window.StudioHasFocus||!window.IsEnabled||window.IsActive&&(window.IsCapturingKey||Keyboard.FocusedElement is TextBoxBase||Keyboard.FocusedElement is System.Windows.Controls.PasswordBox);}
         void Press(Binding b){
@@ -147,7 +164,12 @@ namespace Relay
             b.Down();
         }
         void Release(int vk,bool lost=false){
-            Binding b;if(held.TryGetValue(vk,out b)){held.Remove(vk);if(b.Latch!=null&&(lost||Editing()))b.Latch.Cancel();else b.Up();}
+            Binding b;
+            if(!held.TryGetValue(vk,out b))return;
+            held.Remove(vk);
+            if((b.Lost!=null||b.Latch!=null)&&(lost||Editing())){
+                if(b.Lost!=null)b.Lost();else b.Latch.Cancel();
+            }else b.Up();
         }
         void Down(object sender,KeyEventArgs e){
             if(app.Settings.GlobalKeys||Editing()||e.IsRepeat||e.Handled)return;
@@ -177,7 +199,10 @@ namespace Relay
             if((flags&0x100)!=0)send(6,true);
             if((flags&0x200)!=0)send(6,false);
         }
-        void Blur(object sender,EventArgs e){if(!app.Settings.GlobalKeys)Cancel();}
+        void Blur(object sender,EventArgs e){
+            app.DropSceneInput();
+            if(!app.Settings.GlobalKeys)Cancel();
+        }
         IntPtr Hook(IntPtr hwnd,int message,IntPtr wp,IntPtr lp,ref bool handled){
             if(message==0x312){
                 Binding b;if(registered.TryGetValue(wp.ToInt32(),out b)){Press(b);handled=true;}
@@ -194,20 +219,24 @@ namespace Relay
         }
         void Tick(object sender,EventArgs e){
             if(held.Count>0)foreach(var vk in held.Keys.ToArray())if((GetAsyncKeyState(vk)&0x8000)==0)Release(vk,true);
-            if(app.Settings.AppBoards.Count==0){app.ProfileActive=false;previous=IntPtr.Zero;return;}
-            var hwnd=GetForegroundWindow();if(hwnd==previous||hwnd==IntPtr.Zero)return;previous=hwnd;
+            var map=app.Settings.AppBoards;
+            if(map.Count==0){
+                if(app.ProfileActive)app.ProfileActive=false;
+                previous=IntPtr.Zero;previousMap=null;return;
+            }
+            var hwnd=GetForegroundWindow();
+            if(hwnd==IntPtr.Zero)return; // Windows briefly reports no owner when switching apps.
+            if(hwnd==previous&&previousMap==map&&previousCount==map.Count)return;
             uint pid;GetWindowThreadProcessId(hwnd,out pid);
-            app.ProfileActive=false;
+            previous=hwnd;previousMap=map;previousCount=map.Count;
+            string exe=null;
             try{
-                using(var p=Process.GetProcessById((int)pid)){
-                    var pair=app.Settings.AppBoards.FirstOrDefault(k=>k.Key.Equals(p.ProcessName+".exe",StringComparison.OrdinalIgnoreCase));
-                    app.ProfileActive=pair.Value!=null;
-                    if(pair.Value!=null&&pair.Value!=app.Board){
-                        Cancel();
-                        app.SetBoard(pair.Value);
-                    }
-                }
+                using(var p=Process.GetProcessById((int)pid))
+                    if(p.Id!=ProcessId)exe=p.ProcessName+".exe";
             }catch(ArgumentException){}catch(InvalidOperationException){}catch(System.ComponentModel.Win32Exception){}
+            // Make one transition. Moving directly between mapped games must
+            // never briefly release the background workers.
+            app.FollowProfile(exe,Cancel);
         }
         public void Dispose(){
             timer.Stop();Clear();

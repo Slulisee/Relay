@@ -6,6 +6,9 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Automation.Peers;
 using System.Windows.Threading;
 using System.IO.Compression;
 
@@ -43,6 +46,50 @@ namespace Relay
             while(!ready()&&timer.ElapsedMilliseconds<ms)await Task.Delay(20);
             Assert(ready(),label);
         }
+        static System.Collections.Generic.IEnumerable<T> Descendants<T>(DependencyObject root) where T:DependencyObject{
+            for(int i=0;i<VisualTreeHelper.GetChildrenCount(root);i++){
+                var item=VisualTreeHelper.GetChild(root,i);
+                if(item is T child)yield return child;
+                foreach(var next in Descendants<T>(item))yield return next;
+            }
+        }
+        static void TestLevels(){
+            var raw="OK 3 1000 10 100 200 0 0 0 1 0 -1 0 48000 512 1000 200 350 .5 .25 .125 .0625 1 1 7 11 13 17 1".Split(' ');
+            var s=SignalHealth.Parse(raw);
+            Assert(s.HasSignal&&s.Valid&&s.Windows&&s.PacketIssue&&s.Gaps==1&&s.MicMissing==7&&s.SendMissing==11&&s.MicDiscarded==13&&s.SendDiscarded==17,
+                "version 3 timing, peaks and Windows packet counters are independent");
+            Assert(!s.Late&&!s.NearBudget&&s.Summary().Contains("pads 0.25"),"queue events do not fabricate timing misses");
+            foreach(int i in new[]{18,19,20,21,22,23,24,25,26,27,28}){
+                var broken=(string[])raw.Clone();broken[i]=i==22?"0":i==28?"2":i==19?"NaN":"-1";
+                try{SignalHealth.Parse(broken);throw new Exception("accepted invalid field "+i);}catch(InvalidDataException){}
+            }
+            Assert(true,"reject invalid peaks, stale samples, flags and counters");
+            foreach(string language in new[]{"en","de","fr","es"}){
+                Loc.Init(null,language);
+                foreach(bool windows in new[]{false,true}){
+                    var panel=new SignalLevels(windows);panel.Update(s);
+                    var width=320d;
+                    panel.View.Measure(new Size(width,double.PositiveInfinity));
+                    panel.View.Arrange(new Rect(0,0,width,panel.View.DesiredSize.Height));
+                    panel.View.UpdateLayout();
+                    var labels=Descendants<TextBlock>(panel.View).ToArray();
+                    var meters=Descendants<LevelMeter>(panel.View).ToArray();
+                    Assert(meters.Length==4&&meters.All(x=>x.ActualWidth>50)&&
+                        new[]{"-6.0","-12.0","-18.1","-24.1"}.All(x=>labels.Any(t=>t.Text==x))&&
+                        labels.Any(x=>x.Text==Loc.Text(windows?"Monitor":"Monitor · A1")),
+                        language+" four distinct meter values at 320 px on "+(windows?"Windows":"Potato"));
+                    Assert(meters.All(x=>UIElementAutomationPeer.CreatePeerForElement(x).GetItemStatus().Contains("dBFS")),
+                        language+" accessible numeric readings");
+                    panel.Clear();
+                    Assert(labels.Count(x=>x.Text=="—")==4&&meters.All(x=>UIElementAutomationPeer.CreatePeerForElement(x).GetItemStatus()==Loc.Text("No signal")),
+                        language+" route loss clears every value and bar");
+                    panel.Update(new SignalHealth());
+                    Assert(panel.View.Visibility==Visibility.Collapsed,"older protocol hides unavailable meters");
+                }
+                if(language!="en")Assert(Loc.Text("Mixer levels")!="Mixer levels"&&!s.PacketLine.Contains("Missing frames"),language+" localized signal headings and counters");
+            }
+            Loc.Init(null,"en");
+        }
         [STAThread] public static int Main(string[] args){
             var dispatcher=Dispatcher.CurrentDispatcher;
             SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(dispatcher));
@@ -70,6 +117,7 @@ namespace Relay
                 try{SignalHealth.Parse(item);throw new Exception("accepted bad field "+i);}catch(InvalidDataException){}
             }
             Assert(true,"reject malformed signal reports");
+            TestLevels();
             h=SignalHealth.Parse("OK 2 1000 400 400 400 0 0 0 1 0 0 0 48000 512 1000 300 300".Split(' '));
             Assert(h.NearBudget&&h.BudgetLine.Contains("30.0%"),"last long block cannot hide an expensive short-block history");
             h=SignalHealth.Parse("OK 2 1000 400 400 400 0 0 0 1 0 0 0 48000 64 1000 38 38".Split(' '));
@@ -87,6 +135,15 @@ namespace Relay
             h=await c.ReadHealth();
             Assert(h.Blocks>1&&h.Frames==512&&h.Rate==48000&&h.P99>=h.Median,"live simulator timing samples");
             Assert(h.PeriodSamples>1&&h.Period999>=h.Period99,"simulator returns independent period bounds");
+            Assert(h.Valid&&!h.Windows&&h.Speech>0&&h.Pads==0&&h.Speech==h.Mix&&!h.PacketIssue,"clean pre-master speech and no live pads");
+            Assert((await c.Probe("HEALTH")).Length==15&&(await c.Probe("HEALTH","PERIOD")).Length==18,"unchanged old health responses");
+            var tone=c.Pads.First();
+            await c.Probe("LOAD",5001,tone.File);
+            await c.Probe("PLAY",5001,60001,1,1,.6,0,0,0,3,6,0,2);
+            await Wait(()=>c.State.Preview&&c.State.A1>0,"private simulation reaches monitor");
+            h=await c.ReadHealth();
+            Assert(h.Valid&&h.Pads==0&&h.Speech==h.Mix&&h.Monitor>0,"private preview is absent from both live meters");
+            await c.Probe("STOP");await Wait(()=>!c.State.Preview,"preview released");
             var save=new Gesture{Target="Save recent audio",Mode="Press",Key="Ctrl+F7"};
             int pads=c.Pads.Count;
             c.RunGesture(save);await Task.Delay(120);
@@ -102,9 +159,21 @@ namespace Relay
             c.Settings.Replay=5;c.ApplySettings();await Task.Delay(300);
             Assert(await c.ConnectAsync()&&c.Settings.Replay==0&&(await c.Probe("STATUS"))[23]=="0","reconnect keeps replay off");
             Assert(await c.ArmAsync(true),"arm simulation");await Wait(()=>c.State.Armed,"live simulator");
+            await c.Probe("LOAD",5001,tone.File);
+            await c.Probe("PLAY",5001,60002,0,1,.7,0,0,0,3,6,0,2);
+            await Wait(()=>c.State.Playing==1,"simulation pad admitted");
+            bool mixed=false;
+            for(int i=0;i<20&&!mixed;i++){
+                h=await c.ReadHealth();
+                mixed=h.Valid&&h.Speech>0&&h.Pads>0&&h.Mix>0&&h.Speech!=h.Mix;
+                if(!mixed)await Task.Delay(20);
+            }
+            Assert(mixed,"simultaneous mic and pad reach individual and summed peaks");
             c.Settings.Replay=5;c.ApplySettings();await Task.Delay(300);
             Assert(await c.MuteWithStalledControl(),"mute clears replay and disarms while ordinary controls are blocked");
             await Wait(()=>c.State.Muted&&!c.State.Armed,"muted state synchronizes");
+            h=await c.ReadHealth();
+            Assert(h.Valid&&h.Speech==0&&h.Pads==0&&h.Mix==0,"muted return has no stale speech, pad or mix peak");
             c.Mute(false);await Wait(()=>!c.State.Muted,"explicit unmute");
             Assert(!c.State.Armed&&c.Settings.Replay==0,"unmute does not rearm or restart history");
             Assert(await c.ArmAsync(true),"manual rearm");

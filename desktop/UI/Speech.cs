@@ -56,7 +56,7 @@ namespace Relay
             if(spoken.Length>3000)throw new ArgumentException("Use 1 to 3,000 characters for speech.");
             return spoken;
         }
-        internal static CallerResult Synthesize(string text,string voice,int rate,IDictionary<string,string> words,string board,CancellationToken cancel)
+        internal static CallerResult Synthesize(string text,string voice,int rate,IDictionary<string,string> words,string board,CancellationToken cancel,OfflineWork work)
         {
             var spoken=Pronounce(text,words);
             if(spoken.Length>3000||spoken.Length==0)throw new ArgumentException("Use 1 to 3,000 characters for speech.");
@@ -79,13 +79,13 @@ namespace Relay
                     pos=pause.Index+pause.Length;
                 }
                 if(pos<spoken.Length)prompt.AppendText(spoken.Substring(pos));
-                cancel.ThrowIfCancellationRequested();
+                work.Checkpoint(cancel);
                 var completion=new TaskCompletionSource<SpeakCompletedEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
                 speaker.SpeakCompleted+=(s,e)=>completion.TrySetResult(e);
                 speaker.SpeakAsync(prompt);
                 try
                 {
-                    if(!completion.Task.Wait(90000,cancel))throw new TimeoutException("Choose a shorter phrase or a faster speaking rate.");
+                    work.AwaitSpeech(completion.Task,90000,cancel,"Choose a shorter phrase or a faster speaking rate.");
                     var result=completion.Task.Result;
                     if(result.Cancelled)throw new OperationCanceledException();
                     if(result.Error!=null)throw result.Error;
@@ -113,7 +113,7 @@ namespace Relay
         {
             var words=new Dictionary<string,string>(Settings.Pronunciations);
             string board=Destination();
-            return Task.Run(()=>SpeechText.Synthesize(text,voice,rate,words,board,cancel),cancel);
+            return Task.Run(()=>Offline.Speech(cancel,()=>SpeechText.Synthesize(text,voice,rate,words,board,cancel,Offline)),cancel);
         }
         internal void SaveSpeechOptions(){SaveSettings();}
     }

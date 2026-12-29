@@ -105,6 +105,9 @@ namespace Relay
                 profiles[exe]=board;appName.Clear();refresh();
             },"plus");
             Add(panel,Split(selector,Space(addProfile,8)));
+            bool pause=S.PauseDuringGames;
+            Add(panel,Switch("Pause for app profiles",pause,v=>pause=v));
+            Add(panel,Note("Pause library scans, WAV exports and speech generation while a linked app is in front."),4);
             Section(panel,"Voice shortcuts");
             for(int i=1;i<voices.Length;i++){int j=i;Add(panel,binding("Hold · "+VoiceName(i),voices[i],text=>voices[j]=text),5);}
             var save=Btn("Save shortcuts",()=>{
@@ -118,7 +121,7 @@ namespace Relay
                     keys[item.Value]=item.Key;
                 }
                 S.StopKey=controls[0];S.MuteKey=controls[1];S.CleanKey=controls[2];S.RandomKey=controls[3];
-                S.Gestures=gestures;S.DoubleTapMs=gap;S.VoiceKeys=voices;S.GlobalKeys=global;S.AppBoards=profiles;
+                S.Gestures=gestures;S.DoubleTapMs=gap;S.VoiceKeys=voices;S.GlobalKeys=global;S.AppBoards=profiles;S.PauseDuringGames=pause;
                 app.ApplySettings();ClosePanel();UpdateStatus(true);
             },"check",Mint,MintInk);
             Footer(save);

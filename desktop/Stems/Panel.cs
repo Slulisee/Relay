@@ -106,7 +106,7 @@ namespace Relay
             void Update()
             {
                 if(runner==null||closed)return;
-                runner.Game=app.Settings.PauseDuringGames&&app.ProfileActive;
+                runner.Game=app.Offline.Paused;
                 percent.Text=runner.Progress+"%";
                 Report(runner.Game?"Paused for an app profile.":runner.Manual?"Paused at the next block.":"Separating offline…",Lilac);
             }
@@ -275,7 +275,7 @@ namespace Relay
                 string file=dialog.FileName;
                 var result=Result;
                 _=Run("Exporting stem…",async ct=>{
-                    await Task.Run(()=>StemResult.Export(result.Mix(kind,levelA,levelB,ct),file,ct),ct);
+                    await Task.Run(()=>{app.Offline.Checkpoint(ct);StemResult.Export(result.Mix(kind,levelA,levelB,ct),file,ct);},ct);
                     Report("WAV exported.",Mint);
                 });
             }

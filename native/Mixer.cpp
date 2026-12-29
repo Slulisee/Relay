@@ -235,6 +235,7 @@ void Mixer::cleanup()noexcept {
     history.release();mix.release();phrase.release();sr=0;voice=nullptr;
     if(deferred)session.reset();
     settings={};duckTarget=db(-settings.duckDb);
+    metrics.signal.publish(0,{});
     metrics.left=0;metrics.right=0;metrics.a1=0;metrics.b1=0;metrics.correlation=0;metrics.rate=0;metrics.frames=0;
 }
 void Mixer::changeFlags(uint64_t set,uint64_t clear,bool invalidate)noexcept {
@@ -741,7 +742,7 @@ void Mixer::render(Block& b,uint64_t state)noexcept {
     const bool hear=live&&phones&&settings.listen&&settings.channel;
     const float step=1.f/releaseFrames;
     if((state&Route)&&!(state&Mute))history.push(l,r,b.frames,sr,settings.channel);
-    float left=0,right=0,peak=0,local=0,ll=0,rr=0,lr=0;
+    float left=0,right=0,peak=0,local=0,ll=0,rr=0,lr=0,speech=0,pads=0;
     bool touched=false;
 
     // Compact the active set once per block. A playhead remains single-owner
@@ -806,7 +807,7 @@ void Mixer::render(Block& b,uint64_t state)noexcept {
                 ramp(voiceMonitor,0,step);
             }
         }
-        peak=std::max(left,right);
+        speech=peak=std::max(left,right);
     }else for(int i=0;i<b.frames;i++){
         float x=clean(l[i]),y=clean(r[i]);
         const float m=batch?scratch.voice[i]:prepareSample(x,y);
@@ -877,10 +878,13 @@ void Mixer::render(Block& b,uint64_t state)noexcept {
         ramp(monitorLevel,settings.monitor&&phones&&!soloCue?settings.local:0,step);
         ramp(voiceMonitor,hear?settings.local:0,step);
         modified[i]=live&&(pad||center||fx||locked);
+        speech=std::max({speech,std::abs(x),std::abs(y)});
         if(modified[i]){
             touched=true;
-            l[i]=limitMix(clean(x+pl*liveLevel));
-            r[i]=limitMix(clean(y+pr*liveLevel));
+            const float sendL=pl*liveLevel,sendR=pr*liveLevel;
+            pads=std::max({pads,std::abs(sendL),std::abs(sendR)});
+            l[i]=limitMix(clean(x+sendL));
+            r[i]=limitMix(clean(y+sendR));
         }
         if(phones){
             const auto sidetone=hear?m*voiceMonitor:0;
@@ -894,6 +898,7 @@ void Mixer::render(Block& b,uint64_t state)noexcept {
     protect(l,r,b.frames,peak,touched);
     metrics.left=left;metrics.right=right;
     metrics.b1=(state&Mute)?0:peak;metrics.a1=local;
+    metrics.signal.publish(state,{state&Mute?0.f:speech,state&Mute?0.f:pads,state&Mute?0.f:peak,local});
     metrics.correlation=ll>0&&rr>0?clean(lr/std::sqrt(ll*rr)):0;
     metrics.voice=fx?effect.id:0;
     int count=0;

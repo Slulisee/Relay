@@ -77,7 +77,7 @@ namespace Relay
             return .61*Dot(a.Spectrum,b.Spectrum)+.22*Dot(a.Sections,b.Sections)+
                 .12*Dot(a.Time,b.Time)+.05*duration;
         }
-        Signature Scan(Media media,Pad pad,AcousticResults result,CancellationToken cancel){
+        Signature Scan(Media media,Pad pad,AcousticResults result,CancellationToken cancel,OfflineWork work){
             if(pad.Missing)return null;
             long start=(long)Math.Round(pad.Start*48000);
             long stop=(long)Math.Round((pad.End>0?pad.End:pad.Duration)*48000);
@@ -93,7 +93,7 @@ namespace Relay
             using(var f=new FileStream(media.Content(pad.Hash),FileMode.Open,FileAccess.Read,FileShare.Read,4096,FileOptions.RandomAccess)){
                 if(f.Length<stop*8||f.Length%8!=0)return null;
                 for(int w=0;w<Frames;w++){
-                    cancel.ThrowIfCancellationRequested();
+                    work.Checkpoint(cancel);
                     long offset=start+(frames-size)*w/(Frames-1);
                     if(offset!=previous){
                         previous=offset;
@@ -140,20 +140,21 @@ namespace Relay
             cache.Add(key,signature);
             return signature;
         }
-        internal AcousticResults Find(Media media,Pad seed,Pad[] pads,IProgress<int> progress,CancellationToken cancel){
+        internal AcousticResults Find(Media media,Pad seed,Pad[] pads,IProgress<int> progress,CancellationToken cancel,OfflineWork work){
+            work.Checkpoint(cancel);
             sync.Wait(cancel);
             try{
                 var result=new AcousticResults();
-                var reference=Scan(media,seed,result,cancel);
+                var reference=Scan(media,seed,result,cancel,work);
                 if(reference==null)throw new InvalidDataException("Choose a clip with audible samples to find similar sounds.");
                 var matches=new List<AcousticMatch>();
                 foreach(var p in pads){
-                    cancel.ThrowIfCancellationRequested();
+                    work.Checkpoint(cancel);
                     if(p.Id==seed.Id)continue;
                     result.Scanned++;
                     if(result.Scanned%16==0)progress?.Report(result.Scanned);
                     Signature candidate=null;
-                    try{candidate=Scan(media,p,result,cancel);}
+                    try{candidate=Scan(media,p,result,cancel,work);}
                     catch(IOException){}catch(UnauthorizedAccessException){}catch(InvalidDataException){}
                     if(candidate==null){result.Skipped++;continue;}
                     matches.Add(new AcousticMatch{Pad=p,Similarity=Score(reference,candidate)});

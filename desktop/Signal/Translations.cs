@@ -10,6 +10,16 @@ Strip 1 → Relay → B1|Kanal 1 → Relay → B1|Tranche 1 → Relay → B1|Can
 This panel reads levels and timing. It never plays a test sound.|Die Anzeige misst Pegel und Timing ohne Testton.|Ce panneau indique les niveaux et les temps sans émettre de son.|Este panel muestra niveles y tiempos sin reproducir sonidos.
 Callback time in µs since connection. Upper bounds exclude the driver, device and chat delay.|Audiozeit in µs seit Verbindung. Obergrenzen ohne Treiber, Hardware und Chat.|Durée des blocs en µs depuis la connexion. Bornes hors pilote, matériel et chat.|Tiempo por bloque en µs desde la conexión. Límites sin controlador, dispositivo ni chat.
 Signal path|Signalweg|Trajet du signal|Ruta de la señal
+Mixer levels|Mixerpegel|Niveaux du mixeur|Niveles del mezclador
+Pads|Pads|Sons|Pads
+Mic|Mikro|Micro|Micro
+Mix · B1|Mix · B1|Mixage · B1|Mezcla · B1
+Speech and pads are measured before summing. The B1 mix includes limiting.|Sprache und Pads werden vor dem Mischen gemessen. Der B1-Mix enthält die Pegelbegrenzung.|La parole et les sons sont mesurés séparément avant le mixage. Le mixage B1 est mesuré après le limiteur.|La voz y los pads se miden por separado antes de mezclarse. La mezcla de B1 se mide después del limitador.
+These levels are before Windows output. Sending requires a destination and live output.|Pegel vor der Windows-Ausgabe. Zum Senden ein Ziel wählen und die Live-Ausgabe einschalten.|Niveaux avant la sortie Windows. Pour diffuser, choisissez une destination et activez la sortie en direct.|Niveles antes de la salida de Windows. Para emitir, elige un destino y activa la salida en directo.
+Mic gap flags|Gemeldete Mikrolücken|Ruptures signalées par le micro|Interrupciones indicadas por el micro
+Missing frames|Fehlende Frames|Trames manquantes|Tramas que faltan
+Discarded frames|Verworfene Frames|Trames écartées|Tramas descartadas
+Check Windows audio queues|Windows-Audiopuffer prüfen|Vérifiez les tampons audio Windows|Comprueba los búferes de audio de Windows
 Share of each block’s period|Anteil an der Zeit jedes Audioblocks|Part de la durée de chaque bloc|Porcentaje de la duración de cada bloque
 EQ and gain on the B1 master act after Relay. Confirm the final level with the Windows meter.|EQ und Gain von B1 wirken nach Relay. Prüfe den Endpegel mit der Windows-Anzeige.|Le gain et l’égaliseur B1 agissent après Relay. Vérifiez le niveau final sous Windows.|La ganancia y el ecualizador de B1 actúan tras Relay. Comprueba el nivel final en Windows.
 Near full scale. Check B1 gain and EQ for clipping.|Fast Vollpegel. Prüfe Gain und EQ von B1 auf Übersteuerung.|Niveau presque maximal. Vérifiez le gain et l’égaliseur B1.|Nivel casi máximo. Revisa la ganancia y el ecualizador de B1.

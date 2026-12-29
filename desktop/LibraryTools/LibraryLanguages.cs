@@ -24,6 +24,9 @@ Watch folders|Ordner überwachen|Surveiller des dossiers|Vigilar carpetas
 New files go to the board selected above. Scans pause during recording and live sends.|Neue Dateien kommen auf das gewählte Board. Beim Aufnehmen und Senden pausiert der Import.|Les nouveaux fichiers vont au tableau choisi. Pause pendant l’enregistrement et la diffusion.|Los archivos nuevos se añaden al tablero elegido. Se pausa al grabar o emitir.
 Include subfolders|Unterordner einbeziehen|Inclure les sous-dossiers|Incluir subcarpetas
 Choose folder to watch|Ordner auswählen|Choisir un dossier|Elegir carpeta
+Background work|Hintergrundaufgaben|Tâches de fond|Tareas en segundo plano
+Pause library scans, WAV exports and speech generation while a linked app is in front.|Pausiert Bibliotheksscans, WAV-Exporte und Sprachausgabe, wenn eine verknüpfte App im Vordergrund ist.|Suspend l’analyse de la bibliothèque, les exports WAV et la synthèse vocale quand une appli liée est au premier plan.|Pausa el análisis de la biblioteca, la exportación WAV y la síntesis de voz cuando una aplicación vinculada está en primer plano.
+Background work paused|Hintergrundaufgaben pausiert|Tâches de fond en pause|Tareas en pausa
 Pause for app profiles|Bei App-Profilen pausieren|Pause pour les profils d’appli|Pausar con perfiles de aplicación
 Paused|Pausiert|En pause|En pausa
 Unwatch|Überwachung beenden|Arrêter le suivi|Dejar de vigilar

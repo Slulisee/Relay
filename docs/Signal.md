@@ -6,8 +6,18 @@ Open **Audio setup → Signal check** or **Activity → Signal check**. Connect 
 
 If Relay loses its route, the live meters and playing indicators clear. Check the connection status before interpreting zero as silence. Your original microphone may still reach Potato. The timing counters keep the history of the interruption. On a working route, muting the live output still allows input and headphone meters to move.
 
+**Mixer levels** shows four peaks from one completed audio block. Each number is the louder channel in dBFS. A dash means no current reading. Minus infinity means silence. The bars decay between readings and short transients can fall between screen updates.
+
+| Meter | What it measures |
+|---|---|
+| Speech | The mic contribution after any channel correction and voice processing. Clean retains the original stereo pair unless you enable centering. The meter includes any background noise in that signal. |
+| Pads | The sum of the sounds sent live after fades, ducking, individual sends and the live level. Private previews and headphone-only pads stay out. |
+| Mix · B1 | Speech and pads together after Relay’s limiter, before the Potato B1 master. The two sources can reinforce or cancel each other. Adding their separate peak values cannot predict this reading. |
+| Monitor · A1 | The headphone mix including private previews, monitored pads, optional voice monitoring and any existing A1 sound. |
+
+With Windows audio, **Mix** and **Monitor** are measured before the device queues and output gate. Mix can move when disarmed or playing locally. Sending requires a destination and live output. A moving meter cannot establish that the receiver chose the correct input.
+
 - **L / R** show the peaks reaching Relay. If one side stays silent when you speak, use **Check microphone** to select the speaking channel.
-- **B1 / A1** show levels at the engine. With Windows audio these positions become **OUT / MON**. A moving meter cannot establish that the receiver chose the correct input.
 - **Limiter** shows gain applied to Relay's modified mix. Zero dB means unity. A large reduction suggests lowering your sound or voice level.
 - **Correlation** close to −1 with both channels active suggests that downmixing could cancel the voice. Listen in mono before selecting both channels.
 - The Potato panel reads the **B1 master gain and EQ switch** when available. They can change the final level. Relay leaves them alone. Under [Check B1](RouteCheck.md), choose **Peak · 1 s** to check the Windows endpoint separately. A value within 0.1 dB of full scale is a reason to check for clipping. Silence can also mean that no stream is open.
@@ -22,6 +32,16 @@ The **Share of each block’s period** line shows the fraction of time used by e
 
 If counts climb, stop unnecessary simultaneous sounds, try Clean and reconnect to begin a new measurement. Compare under the same game load. **Copy anonymous report** copies diagnostic text to your clipboard locally. Review it before sharing.
 
+## Windows audio queues
+
+These counters cover Relay’s mic and optional send queues. They reset on connection. The monitor supplies the clock. A frame here holds one stereo sample pair at 48 kHz, so 480 frames last 10 ms.
+
+- **Mic gap flags** counts capture packets marked discontinuous by Windows, including any flagged startup packet. A flag gives no duration.
+- **Missing frames** counts silence inserted when a queue ran short. The first read after startup or a deliberate queue reset is excluded. A valid silent mic packet counts as received audio. Pads-only sessions have no mic queue reads. A disabled send has no send queue reads.
+- **Discarded frames** counts queued samples dropped at a mic gap, on buffer overflow or when trimming excess latency above 1,920 frames. Deliberate route resets are excluded.
+
+Watch whether the counts keep increasing. They can reveal mismatched delivery rates even when processing finishes on time. They do not measure hardware underruns, final receiver quality or time spent in a driver.
+
 ## Session controls
 
 Mute uses its own control connection. Wait for the confirmed muted state. For privacy, use the hardware or mixer master mute. If Relay disconnects, an ordinary microphone can return. Mute, disarm, reconnect, Windows session lock and suspend discard the in-memory mic history. Unlocking does not arm live output. Turn on replay explicitly for each new session.
@@ -32,6 +52,10 @@ For a quick clip, choose **Capture → Instant replay → 5 s**. In **Hotkeys �
 
 [Signal tests](../tests/SignalTests.cs) check the timing thresholds, interrupt a private simulated session, leave its ordinary command pipe waiting and check mute on a separate connection. [Potato tests](../tests/PotatoTests.cpp) cover changing block sizes and sub-microsecond deadline crossings. They inject route, mute, endpoint, ownership and clock failures through a test-only device adapter. The test binary never registers with a live mixer. These exercises do not lock Windows, unplug a device or alter mixer assignments.
 
+[Mixer and queue tests](../native/tests/SignalTests.inl) combine generated signals that cancel exactly, verify independent peaks through processing, preview and mute, check concurrent reads, and feed generated packets through the same queues as Windows audio.
+
 For integrations, `HEALTH` keeps its original 15 fields. `HEALTH PERIOD` returns version 2 with three more fields in order. These give the number of period samples and the nearest-rank p99 and p99.9 in thousandths of each period. A value of 1001 means over 100%. The time and period histograms are read separately, so a busy engine can show slightly different sample counts. With an older engine, Relay falls back to comparing elapsed times against the latest period.
+
+`HEALTH SIGNAL` returns version 3 with 29 fields. It preserves the timing fields and appends speech, pads, mix and monitor linear peaks, a valid-block flag, capture discontinuities, missing mic and send frames, discarded mic and send frames, and a Windows audio flag. When the valid-block flag is zero all four peaks are cleared. Queue counts accumulate independently of the block snapshot. `STATUS` is unchanged.
 
 The implementation follows the [Voicemeeter Remote API](https://download.vb-audio.com/Download_CABLE/VoicemeeterRemoteAPI.pdf) and [callback header](https://github.com/vburel2018/Voicemeeter-SDK/blob/main/VoicemeeterRemote.h). Microsoft describes additional parts of the [Windows audio latency path](https://learn.microsoft.com/en-us/windows-hardware/drivers/audio/low-latency-audio).

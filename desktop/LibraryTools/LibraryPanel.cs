@@ -18,7 +18,7 @@ namespace Relay
         }
         public string SupportReport(){
             return String.Join("\n",new[]{
-                "Relay 0.6.5 · Windows "+Environment.OSVersion.Version,
+                "Relay 0.7.0 · Windows "+Environment.OSVersion.Version,
                 simulated?"Simulation":Settings.Standalone?"Standalone":"Voicemeeter",
                 State.Attached?"Attached":"Disconnected",
                 State.Rate+" Hz · "+State.Frames+" frames · "+Wire.F(State.CallbackUs)+" µs",
@@ -27,7 +27,10 @@ namespace Relay
                 "Pads "+Pads.Count+" · Missing "+Pads.Count(x=>x.Missing)
             });
         }
-        internal async Task BackupLibrary(string file){
+        internal Task BackupLibrary(string file){
+            return Offline.Track(WriteBackup(file));
+        }
+        async Task WriteBackup(string file){
             string dbCopy=media.Temp(".db"),temp=Storage.BackupTemp(file);
             try{
                 if(Below(Path.GetDirectoryName(Path.GetFullPath(file)),Root))throw new IOException("Choose a folder outside the Relay data folder.");
@@ -39,7 +42,7 @@ namespace Relay
                     using(var zip=new ZipArchive(output,ZipArchiveMode.Create)){
                         zip.CreateEntryFromFile(dbCopy,"Relay.db",CompressionLevel.Fastest);
                         foreach(var hash in hashes){
-                            if(closing)throw new OperationCanceledException();
+                            Offline.Checkpoint();
                             var path=media.Content(hash);
                             using(var input=File.OpenRead(path)){
                                 if(Media.Digest(path)!=hash)throw new InvalidDataException("Asset failed verification.");
@@ -47,8 +50,9 @@ namespace Relay
                             }
                         }
                     }
+                    Offline.Checkpoint();
                     if(File.Exists(file))File.Replace(temp,file,null);else File.Move(temp,file);
-                });
+                }).ConfigureAwait(false);
             }finally{
                 if(File.Exists(temp))File.Delete(temp);
                 if(File.Exists(dbCopy))File.Delete(dbCopy);
@@ -101,6 +105,9 @@ namespace Relay
             Add(panel,Labeled("Folder name",Field(folder)));
             Add(panel,Pair(Btn("Clear folder",()=>{app.PlaceBoard(board,"");folder.Clear();}),
                 Btn("Apply folder",()=>app.PlaceBoard(board,folder.Text),null,Ink,Bg)));
+            Section(panel,"Background work");
+            Add(panel,Switch("Pause for app profiles",S.PauseDuringGames,app.SetProfilePause));
+            Add(panel,Note("Pause library scans, WAV exports and speech generation while a linked app is in front."),4);
             Section(panel,"Watch folders");
             Add(panel,Note("New files go to the board selected above. Scans pause during recording and live sends."));
             bool nested=false;
@@ -111,7 +118,6 @@ namespace Relay
                 }
             },"plus"));
             if(S.WatchedFolders.Count>0){
-                Add(panel,Switch("Pause for app profiles",S.PauseDuringGames,v=>{S.PauseDuringGames=v;app.SaveWatchers();}));
                 foreach(var binding in S.WatchedFolders.ToArray()){
                     Add(panel,Loc.Raw(binding.Board,14,Ink,true),17);
                     Add(panel,Note(binding.Folder+(binding.Subfolders?@"\*":"")),4);

@@ -163,7 +163,7 @@ namespace Relay
     {
         internal Task<ClipAnalysis> AnalyseEdits(Pad source,CancellationToken cancel){
             var draft=source.Clone();
-            return Task.Run(()=>new ClipAnalysis(media,draft,cancel),cancel);
+            return Task.Run(()=>{Offline.Checkpoint(cancel);return new ClipAnalysis(media,draft,cancel);},cancel);
         }
         internal bool AcceptSuggestedTags(Pad source,string tags){
             var current=Pads.FirstOrDefault(x=>x.Id==source.Id);
@@ -177,7 +177,7 @@ namespace Relay
             var saved=await Task.Run(()=>{
                 var list=new List<Pad>();
                 foreach(var region in cuts){
-                    cancel.ThrowIfCancellationRequested();
+                    Offline.Checkpoint(cancel);
                     var item=audio.Render(region,mode,width,level,cancel);
                     var p=media.Store(item.Samples,item.Variant.Name,item.Variant.Board,"");
                     p.Color=item.Variant.Color;p.FadeInMs=p.FadeOutMs=0;

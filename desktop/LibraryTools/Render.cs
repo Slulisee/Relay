@@ -27,10 +27,11 @@ namespace Relay
             Directory.CreateDirectory(staging);
             try{
                 foreach(var p in pads){
-                    if(closing)throw new OperationCanceledException();
+                    Offline.Checkpoint();
                     var path=Path.Combine(staging,ExportName(paths.Count+1,p));
-                    media.Export(p,path);paths.Add(path);
+                    media.Export(p,path,Offline);paths.Add(path);
                 }
+                Offline.Checkpoint();
                 Directory.Move(staging,ready);
                 return paths.Select(x=>Path.Combine(ready,Path.GetFileName(x))).ToArray();
             }finally{
@@ -43,7 +44,7 @@ namespace Relay
         public void ExportBatch(List<Pad> pads,string target){
             var copies=pads.Select(x=>x.Clone()).ToList();
             Job("Export WAV files",async ()=>{
-                var clips=await Task.Run(()=>RenderBatch(copies,target));
+                var clips=await Offline.Track(Task.Run(()=>RenderBatch(copies,target)));
                 Message(clips.Length+" WAV · "+Path.GetDirectoryName(clips[0]));
             });
         }

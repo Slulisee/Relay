@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Windows.Threading;
 
 namespace Relay
@@ -15,7 +16,7 @@ namespace Relay
     }
     public sealed class Scene
     {
-        public int Id,Duration=5000;
+        public int Id,Duration=5000,ReleasePadId;
         public string Name="",Key="";
         public bool Hold;
         public List<SceneCue> Cues=new List<SceneCue>();
@@ -32,13 +33,19 @@ namespace Relay
         sealed class SceneRun
         {
             internal Scene Plan;
-            internal bool Private,SuppressVoice;
+            internal bool Private,SuppressVoice,Ending;
+            internal IntPtr Focus;
+            internal string Input;
             internal string Source {get{return "sequence/"+Plan.Id;}}
             internal long Start;
             internal int Index;
             internal readonly Dictionary<int,Pad> Tokens=new Dictionary<int,Pad>();
         }
         readonly List<SceneRun> activeScenes=new List<SceneRun>();
+        readonly HashSet<SceneRun> pendingEndings=new HashSet<SceneRun>();
+        [DllImport("user32.dll",EntryPoint="GetForegroundWindow")]
+        static extern IntPtr SceneWindow();
+        IntPtr SceneFocus(){return Fake?new IntPtr(1):SceneWindow();}
         SceneRun sequence {get{return activeScenes.LastOrDefault();}}
         internal bool HasScene(int id){return activeScenes.Any(s=>s.Plan.Id==id);}
         DispatcherTimer sceneTimer;
@@ -51,6 +58,11 @@ namespace Relay
             if(plan==null||String.IsNullOrWhiteSpace(plan.Name)||plan.Name.Trim().Length>64)return "Choose a scene name up to 64 characters.";
             if(plan.Duration<100||plan.Duration>180000)return "Set the scene length between 100 and 180,000 ms.";
             if(plan.Cues==null||plan.Cues.Count<1||plan.Cues.Count>64)return "Add between 1 and 64 cues.";
+            if(plan.ReleasePadId!=0){
+                if(!plan.Hold)return "A release sound needs Hold to run.";
+                if(plan.Cues.Count==64)return "Keep one of the 64 cues free for the release sound.";
+                if(!Pads.Any(p=>p.Id==plan.ReleasePadId&&!p.Missing))return "Choose another release sound or clear it.";
+            }
             foreach(var cue in plan.Cues)
             {
                 if(cue==null||cue.At<0||cue.At>=plan.Duration)return "Each cue must start before the scene ends.";
@@ -100,6 +112,65 @@ namespace Relay
             var plan=Settings.Scenes.FirstOrDefault(x=>x.Id==id);
             if(plan!=null)StartScene(plan,preview);
         }
+        // The up action belongs to this exact instance. A stale release must
+        // neither cancel a replacement nor play its closing sound.
+        internal Action<bool> PressScene(int id,string input="Keyboard"){
+            var plan=Settings.Scenes.FirstOrDefault(x=>x.Id==id);
+            if(plan==null)return null;
+            if(!plan.Hold){LaunchScene(id);return null;}
+            if(HasScene(id)&&!PrivateScene)return null;
+            IntPtr focus=plan.ReleasePadId==0?IntPtr.Zero:SceneFocus();
+            if(plan.ReleasePadId!=0&&focus==IntPtr.Zero)return null;
+            StartScene(plan,false);
+            var run=activeScenes.FirstOrDefault(x=>x.Plan.Id==id&&!x.Private&&x.Plan.Hold);
+            if(run==null)return null;
+            run.Focus=focus;run.Input=input;
+            if(run.Focus!=IntPtr.Zero){
+                ScheduleScenes();
+                var ending=Pads.FirstOrDefault(p=>p.Id==run.Plan.ReleasePadId&&!p.Missing);
+                if(ending!=null&&loading.CurrentCount>0)WarmEnding(ending);
+            }
+            return deliberate=>{
+                if(!activeScenes.Contains(run))return;
+                bool play=deliberate&&run.Plan.ReleasePadId>0&&time.ElapsedMilliseconds-run.Start<run.Plan.Duration&&
+                    (run.Index==run.Plan.Cues.Count||time.ElapsedMilliseconds-run.Start<=run.Plan.Cues[run.Index].At+250)&&
+                    EndingAllowed(run);
+                CancelScene(id);
+                if(!play||HasScene(id)||!EndingAllowed(run))return;
+                var sound=Pads.FirstOrDefault(p=>p.Id==run.Plan.ReleasePadId&&!p.Missing);
+                if(sound==null){Message("Choose another release sound or clear it.");return;}
+                // This is a new bounded one-shot. It cannot change a voice,
+                // restart a loop or stop the other participants in the scene.
+                var tail=new SceneRun{Plan=run.Plan,Ending=true,SuppressVoice=true,Focus=run.Focus,Input=run.Input};
+                PlayCore(sound,false,false,tail);
+            };
+        }
+        async void WarmEnding(Pad p){
+            try{await Load(p,p.Id);}catch(Exception){/* Actual playback reports any load error. */}
+        }
+        bool EndingAllowed(SceneRun run){
+            return !closing&&!connecting&&State.Attached&&State.Armed&&!State.Muted&&RouteKey()==connectedRoute&&
+                   run.Focus!=IntPtr.Zero&&run.Focus==SceneFocus();
+        }
+        // A genuine up can have started a cold load just before unplug, blur
+        // or a device rebind. Keep the owner identity through that await.
+        internal void DropSceneInput(string prefix=""){
+            if(pendingEndings.Count>0){
+                foreach(var run in pendingEndings.Where(r=>r.Input.StartsWith(prefix,StringComparison.Ordinal)).ToArray()){
+                    run.Tokens.Clear();pendingEndings.Remove(run);
+                }
+            }
+            if(activeScenes.Count>0){
+                foreach(var run in activeScenes.Where(r=>r.Focus!=IntPtr.Zero&&r.Input.StartsWith(prefix,StringComparison.Ordinal)).ToArray())
+                    CancelScene(run.Plan.Id);
+            }
+        }
+        void CancelEndings(int id){
+            if(pendingEndings.Count==0)return;
+            foreach(var run in pendingEndings.Where(r=>id==0||r.Plan.Id==id).ToArray()){
+                run.Tokens.Clear();pendingEndings.Remove(run);
+            }
+        }
         internal void StartScene(Scene plan,bool preview)
         {
             if(closing||connecting||!State.Attached||RouteKey()!=connectedRoute){Message("Connect an audio route first.");return;}
@@ -113,6 +184,7 @@ namespace Relay
             if(preview||!plan.Hold||PrivateScene||sequence!=null&&!sequence.Plan.Hold)CancelScene();
             else if(HasScene(plan.Id))CancelScene(plan.Id);
             if(activeScenes.Count>=4){Message("Up to four held scenes can run together.");return;}
+            CancelEndings(plan.Id);
             activeScenes.Add(new SceneRun{Plan=plan.Copy(),Private=preview,Start=time.ElapsedMilliseconds});
             if(sceneTimer==null)
             {
@@ -135,10 +207,12 @@ namespace Relay
             sceneTimer?.Stop();
             if(activeScenes.Count==0)return;
             long next=activeScenes.Min(run=>run.Start+(run.Index>=run.Plan.Cues.Count?run.Plan.Duration:run.Plan.Cues[run.Index].At));
+            if(activeScenes.Any(r=>r.Focus!=IntPtr.Zero))next=Math.Min(next,time.ElapsedMilliseconds+120);
             sceneTimer.Interval=TimeSpan.FromMilliseconds(Math.Max(1,next-time.ElapsedMilliseconds));
             sceneTimer.Start();
         }
         void AdvanceScene(SceneRun run){
+            if(run.Focus!=IntPtr.Zero&&run.Focus!=SceneFocus()){CancelScene(run.Plan.Id);return;}
             long position=time.ElapsedMilliseconds-run.Start;
             if(position>=run.Plan.Duration){CancelScene(run.Plan.Id);return;}
             while(run.Index<run.Plan.Cues.Count&&run.Plan.Cues[run.Index].At<=position)
@@ -181,6 +255,7 @@ namespace Relay
         async void ReleaseSceneToken(int token){await Send("RELEASE",token);}
         internal void CancelScene(int id=0,bool bulkStop=false)
         {
+            CancelEndings(id);
             if(activeScenes.Count==0)return;
             foreach(var run in activeScenes.Where(x=>id==0||x.Plan.Id==id).ToArray()){
                 activeScenes.Remove(run);

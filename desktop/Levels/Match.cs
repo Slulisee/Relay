@@ -25,7 +25,7 @@ namespace Relay
                 s.VolumeLocked==p.VolumeLocked&&s.GainDb==p.GainDb&&s.Normalize==p.Normalize&&Media.AutoGain(s)==Media.AutoGain(p)&&
                 s.LiveSend==p.LiveSend&&s.MonitorSend==p.MonitorSend&&s.Mode==p.Mode&&s.LoopCrossfadeMs==p.LoopCrossfadeMs;
         }
-        internal static LevelReading Read(Media library,Pad p,CancellationToken cancel){
+        internal static LevelReading Read(Media library,Pad p,CancellationToken cancel,bool headphonePan=false,OfflineWork work=null){
             cancel.ThrowIfCancellationRequested();
             string path=library.Prepared(p,cancel);
             var meter=new Loudness.Meter();
@@ -58,12 +58,18 @@ namespace Relay
                 };
                 for(int pos=0;pos<memory;){
                     cancel.ThrowIfCancellationRequested();
+                    work?.Checkpoint(cancel);
                     int n=(int)Math.Min(8192,memory-pos);
                     block(pos,n);Array.Copy(samples,0,head,2*pos,2*n);pos+=n;
                 }
                 float fadeStep=1f/Math.Max(1,cross-1);
+                // Ordinary level scans describe the live stereo pair. The
+                // editor compares what the headphone preview actually plays.
+                float pan=headphonePan?(float)p.Pan:0;
+                float left=1-Math.Max(0,pan),right=1+Math.Min(0,pan);
                 for(long i=0;i<total;){
                     cancel.ThrowIfCancellationRequested();
+                    work?.Checkpoint(cancel);
                     long start=i<frames?i:cross+(i-frames)%period;
                     int n=(int)Math.Min(8192,total-i);
                     if(memory!=frames){
@@ -86,7 +92,7 @@ namespace Relay
                         float ramp=1;
                         if((cross==0||i+j<frames)&&t<attack)ramp*=t/(float)attack;
                         if(frames-t<=release)ramp*=(frames-t-1)/(float)release;
-                        samples[k]*=ramp;samples[k+1]*=ramp;
+                        samples[k]*=ramp*left;samples[k+1]*=ramp*right;
                         t++;
                     }
                     meter.Append(samples,0,n*2,cancel);i+=n;
@@ -171,10 +177,10 @@ namespace Relay
                     thread.Priority=ThreadPriority.BelowNormal;
                     int i=0;
                     foreach(var row in rows){
-                        token.ThrowIfCancellationRequested();
+                        Offline.Checkpoint(token);
                         if(row.Source.Missing)row.Error="Missing audio";
                         else try{
-                            row.Audio=MatchRow.Read(media,row.Source,token);
+                            row.Audio=MatchRow.Read(media,row.Source,token,work:Offline);
                             if(!(row.Energy>=-70&&row.Energy<80&&row.Audio.TruePeak>=-70&&row.Audio.TruePeak<80))row.Error="Too quiet to match";
                         }catch(Exception e)when(e is IOException||e is UnauthorizedAccessException||e is InvalidDataException||e is ArgumentException){
                             row.Error="Cannot read audio";

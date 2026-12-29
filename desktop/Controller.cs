@@ -52,7 +52,7 @@ namespace Relay
             // ready. Never collect during a query, on restore or in the mixer.
             await Task.Delay(1000);
             if(ticket!=hideTicket||closing||!hidden||connecting||State.Attached||State.Armed||
-                State.Busy||State.Playing!=0||db==null||db.Warming||rank==null)return;
+                Offline.Paused||State.Busy||State.Playing!=0||db==null||db.Warming||rank==null)return;
             trimmedStartup=true;
             db.ReleaseCache();
             GC.Collect(2,GCCollectionMode.Forced,true,true);
@@ -116,7 +116,7 @@ namespace Relay
                     WriteOrder();db.Set("seed","1");
                 });
             }
-            if(db.Read("release")!="0.6.5")db.Set("release","0.6.5");
+            if(db.Read("release")!="0.7.0")db.Set("release","0.7.0");
             PrimeSearch();
         }
         internal void Start(){
@@ -482,6 +482,7 @@ namespace Relay
         }
         bool optionsDirty,updating;
         public async void ApplySettings(){
+            ApplyWorkPolicy();
             if(saveTimer!=null){saveTimer.Stop();saveTimer.Start();}
             if(State.Attached&&connectedRoute!=RouteKey()){
                 if(!connecting){Disconnect();Message("Devices changed. Reconnect to verify the new route.");}
@@ -522,7 +523,7 @@ namespace Relay
             if(closing)return;
             CancelCheck(true);
             InvalidateCaptureReview();
-            closing=true;clock?.Stop();saveTimer?.Stop();CloseWatchers();
+            closing=true;Offline.Close();preloading?.Cancel();clock?.Stop();saveTimer?.Stop();CloseWatchers();
             CancelSetlist(bulkStop:true);
             CancelScene(bulkStop:true);
             CancelLoopback();
@@ -537,6 +538,7 @@ namespace Relay
             db?.Dispose();db=null;
             audio?.Dispose();audio=null;
             engineLease?.Dispose();engineLease=null;
+            Offline.Drain();
         }
     }
 }

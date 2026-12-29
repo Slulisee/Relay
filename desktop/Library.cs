@@ -260,7 +260,11 @@ namespace Relay
             Task.Run(()=>{
                     var rows=new SearchRow[snapshot.Length];
                     var labels=new Dictionary<string,string>(StringComparer.Ordinal);
-                    for(int i=0;i<snapshot.Length;i++)rows[i]=new SearchRow(snapshot[i],i,labels);
+                    for(int i=0;i<snapshot.Length;i++){
+                        if((i&255)==0)Offline.Checkpoint();
+                        rows[i]=new SearchRow(snapshot[i],i,labels);
+                    }
+                    Offline.Checkpoint();
                     var sorted=(SearchRow[])rows.Clone();
                     Array.Sort(sorted,CompareSearch);
                     // The initial window may not yet have a synchronization context.
@@ -326,15 +330,18 @@ namespace Relay
             await jobs.WaitAsync();
             if(closing){jobs.Release();return;}
             State.Busy=true;State.Activity=title;Refresh();
-            try{await run();}
+            try{await Offline.Ready();await run();}
+            catch(OperationCanceledException)when(closing){}
             catch(Exception e){Message(e.GetBaseException().Message);}
             finally{State.Busy=false;State.Activity="";jobs.Release();Refresh();}
         }
-        static IEnumerable<string> Expand(string root){
+        IEnumerable<string> Expand(string root){
+            Offline.Checkpoint();
             if(File.Exists(root)){yield return root;yield break;}
             if(!Directory.Exists(root))yield break;
             var dirs=new Stack<string>();dirs.Push(root);
             while(dirs.Count>0){
+                Offline.Checkpoint();
                 var current=dirs.Pop();
                 string[] files;
                 try{
@@ -353,7 +360,7 @@ namespace Relay
                 var batch=new List<Pad>();var errors=new List<string>();
                 int at=0;var seen=new HashSet<string>(Pads.Where(x=>x.Board==board).Select(x=>x.Hash+"\n"+x.Name));
                 foreach(string file in files){
-                    if(closing)return;
+                    await Offline.Ready();
                     State.Activity="Importing "+(++at)+" / "+files.Length;Meters?.Invoke();
                     try{
                         var p=await Task.Run(()=>media.Import(file,board));
@@ -410,7 +417,7 @@ namespace Relay
             });
         }
         public void ExportClip(Pad p,string path){
-            Job("Exporting WAV",async ()=>{await Task.Run(()=>media.Export(p,path));Message("Saved "+Path.GetFileName(path));});
+            Job("Exporting WAV",async ()=>{await Offline.Track(Task.Run(()=>media.Export(p,path,Offline)));Message("Saved "+Path.GetFileName(path));});
         }
         sealed class Pack
         {
@@ -424,7 +431,7 @@ namespace Relay
             if(selected.Count==0){Message("This board is empty.");return;}
             string board=Board;
             Job("Packing board",async ()=>{
-                await Task.Run(()=>WritePack(path,board,selected));
+                await Offline.Track(Task.Run(()=>WritePack(path,board,selected)));
                 Message("Board exported with embedded media.");
             });
         }
@@ -444,6 +451,7 @@ namespace Relay
                     var manifest=zip.CreateEntry("manifest.json");
                     using(var w=manifest.Open())w.Write(json,0,json.Length);
                     foreach(string hash in clean.Select(p=>p.Hash).Distinct()){
+                        Offline.Checkpoint();
                         using(var dest=zip.CreateEntry("Media/"+hash+".f32",CompressionLevel.Fastest).Open())
                         using(var src=File.OpenRead(media.Content(hash))){
                             if(src.Length<=0||src.Length>Media.MaxAsset||Media.Digest(media.Content(hash))!=hash)
@@ -452,6 +460,7 @@ namespace Relay
                         }
                     }
                 }
+                Offline.Checkpoint();
                 if(File.Exists(path))File.Replace(temp,path,null);else File.Move(temp,path);
             }finally{if(File.Exists(temp))File.Delete(temp);}
         }
@@ -475,6 +484,7 @@ namespace Relay
         }
         void CommitMedia(Dictionary<string,string> files){
             foreach(var pair in files){
+                Offline.Checkpoint();
                 string dest=media.Content(pair.Value);
                 if(Media.Digest(pair.Key)!=pair.Value)throw new IOException("Asset changed during review.");
                 if(!File.Exists(dest))File.Move(pair.Key,dest);
@@ -504,6 +514,7 @@ namespace Relay
                 var staged=new Dictionary<string,string>();
                 try{
                     foreach(var g in pack.Pads.GroupBy(p=>p.Hash)){
+                        Offline.Checkpoint();
                         var raw=zip.GetEntry("Media/"+g.Key+".f32");
                         string tmp=media.Temp(".f32");staged.Add(tmp,g.Key);
                         using(var input=raw.Open())using(var output=File.Open(tmp,FileMode.CreateNew)){

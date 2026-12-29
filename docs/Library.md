@@ -21,6 +21,18 @@ Use **Preferences → Library tools** or the **…** beside the board name. A bo
 
 To group ordinary boards, choose one under **Board folders**, type a folder name and press **Apply folder**. Give other boards the same folder name. **Clear folder** takes the board out of the group.
 
+## Pause background work during a game
+
+1. Open **Hotkeys** and scroll to **App profiles**. Enter the executable name, such as `Game.exe`. Select a board, choose **Assign** and **Save shortcuts**. This works even with global hotkeys off.
+2. Leave **Pause for app profiles** enabled. You can also change it in **Library tools → Background work** without adding a watched folder.
+3. Switch to the linked app. Relay selects the board and shows **Background work paused**. Returning to Relay or another unlinked app resumes work. Moving directly between linked games keeps work paused.
+
+The pause applies to automatic folder scans, the search and waveform caches, similarity and loudness scans, speech generation, dictation and stem separation. It also delays library imports, exports and backups. An in-progress file, render or external tool can finish its current step. Interrupted Windows speech starts the unfinished phrase or transcription again. You can cancel a pending speech request in its panel. A manual pause in stem separation remains in effect.
+
+Live audio, ordinary pad triggers, foreground search and emergency controls stay available. Changing to a different board releases held keyboard actions so they cannot get stuck in the previous app. A scene with a release sound also ends silently when it loses focus. Changing focus never arms, unmutes or fires a sound. Relay keeps already loaded clips but defers speculative loading. The first play of an uncached sound may take longer.
+
+Only explicitly linked apps trigger the pause. Relay checks the foreground window locally about every 200 ms. Windows scheduling can delay detection. You can switch the pause off and keep automatic board selection.
+
 ## Import new drops from a folder
 
 1. Select the destination under **Board folders**. Choose whether to include subfolders. Click **Choose folder to watch** and pick a local folder containing only sounds you want in Relay. Existing audio files are included in the first scan.
@@ -57,6 +69,6 @@ Relay verifies the decoded audio's size and SHA-256 before copying. It skips exi
 
 ## If a write fails
 
-If an older version reports “unable to open database file” while backing up a deeply nested profile, update to 0.6.5. Temporary files now use short independent names beside their destinations. If trouble persists, choose a short, writable local folder outside the library and watched folders and check free space.
+If an older version reports “unable to open database file” while backing up a deeply nested profile, update to 0.6.5 or later. Temporary files now use short independent names beside their destinations. If trouble persists, choose a short, writable local folder outside the library and watched folders and check free space.
 
 If the database or disk is full, an edit can be rolled back automatically. Free space, retry the edit and check the result after reopening. If a pre-upgrade backup fails, Relay closes without replacing settings. Preserve the whole data folder before investigating. If a library file is unreadable, restore a verified backup into a fresh data directory with Relay closed. Never place an old database next to a different copy's log files.

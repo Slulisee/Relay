@@ -58,6 +58,7 @@ namespace Relay
                 if(Board==name)Board=Boards[0];});
         }
         void NormalizeCollections(){
+            if(Settings.AppBoards==null)Settings.AppBoards=new Dictionary<string,string>();
             if(Settings.SmartBoards==null)Settings.SmartBoards=new Dictionary<string,string>();
             if(Settings.BoardFolders==null)Settings.BoardFolders=new Dictionary<string,string>();
             if(Settings.WatchedFolders==null)Settings.WatchedFolders=new List<FolderImport>();
@@ -65,7 +66,6 @@ namespace Relay
                 if(new[]{"All sounds","Starred","Recent"}.Contains(k,StringComparer.OrdinalIgnoreCase)||Boards.Contains(k)||string.IsNullOrWhiteSpace(Settings.SmartBoards[k]))Settings.SmartBoards.Remove(k);
             Settings.WatchedFolders.RemoveAll(x=>x==null||string.IsNullOrEmpty(x.Folder)||!Boards.Contains(x.Board));
         }
-        internal bool ProfileActive;
         internal readonly List<string> ImportFailures=new List<string>();
         internal string LastWatchResult="";
         readonly List<FileSystemWatcher> watchers=new List<FileSystemWatcher>();
@@ -137,7 +137,7 @@ namespace Relay
             long next=Interlocked.Read(ref wakeAt);
             return !scanning&&!Deferred()&&((next!=0&&time.ElapsedMilliseconds>=next)||time.ElapsedMilliseconds>=rescan);
         }
-        bool Deferred(){return closing||State.Armed||State.Recording||State.Loopback||State.Busy||(Settings.PauseDuringGames&&ProfileActive);}
+        bool Deferred(){return closing||State.Armed||State.Recording||State.Loopback||State.Busy||Offline.Paused;}
         async void StartScan(){try{await ScanFolders();}catch(Exception e){if(!closing)Message(e.Message);}}
         static string Stamp(FileInfo file){
             file.Refresh();
@@ -147,12 +147,14 @@ namespace Relay
         static string WatchKey(string file,string board){
             return board+"\n"+file.ToUpperInvariant();
         }
-        static IEnumerable<string> WatchedFiles(string folder,bool nested){
+        IEnumerable<string> WatchedFiles(string folder,bool nested){
             var pending=new Stack<string>();pending.Push(folder);
             while(pending.Count>0){
+                if(Offline.Paused||closing)yield break;
                 string dir=pending.Pop();
                 if((File.GetAttributes(dir)&FileAttributes.ReparsePoint)!=0)continue;
                 foreach(var name in Directory.EnumerateFiles(dir)){
+                    if(Offline.Paused||closing)yield break;
                     if(!Media.Extensions.Contains(Path.GetExtension(name).ToLowerInvariant()))continue;
                     if((File.GetAttributes(name)&(FileAttributes.ReparsePoint|FileAttributes.Temporary|FileAttributes.Hidden))==0)yield return name;
                 }
@@ -181,7 +183,7 @@ namespace Relay
                             string parent=CanonicalFolder(rule.Folder);
                             if(Below(parent,Root)||Below(Root,parent))continue;
                             foreach(string path in WatchedFiles(parent,rule.Subfolders)){
-                                if(closing||epoch!=watchEpoch)return list;
+                                if(closing||Offline.Paused||epoch!=watchEpoch)return list;
                                 string key=WatchKey(path,rule.Board),stamp=Stamp(new FileInfo(path)),previous;
                                 if(known.TryGetValue(key,out previous)&&previous==stamp)continue;
                                 var candidate=new PendingFile{File=path,Stamp=stamp,Key=key,Target=rule};

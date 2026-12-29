@@ -2,7 +2,7 @@
 
 Relay permite reproducir sonidos y cambiar tu voz. Para probarlo a solas basta con unos auriculares. Para enviar la mezcla al chat necesitas Voicemeeter Potato o un cable de audio virtual.
 
-[Descarga para Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.6.5) · [Manual en inglés](Handbook.md) · [Inicio](../README.md)
+[Descarga para Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.7.0) · [Manual en inglés](Handbook.md) · [Inicio](../README.md)
 
 ## Instalación
 
@@ -62,3 +62,10 @@ Selecciona varios sonidos y abre **Editar lote → Igualar niveles**. Desactiva 
 - Sal de las llamadas, conecta los auriculares, selecciona el canal del micrófono y deja la salida desactivada. En **Estudio de voz → Probar mi voz**, pulsa **Grabar 3 segundos**. Escucha la misma frase con distintas voces. Al cerrar el panel se descarta la toma. Potato puede seguir enviando el micrófono original a B1.
 - En **Captura y repetición**, activa **Revisar antes de guardar**. Ajusta el inicio y el final y pulsa **Guardar selección**.
 - Si faltan sonidos, abre **Biblioteca → Recuperar audio**. Elige una copia de seguridad o un paquete. Relay solo copia los archivos que faltan y coinciden exactamente. Conserva tus ajustes actuales.
+
+## Novedades de Relay 0.7
+
+- Pulsa F2 sobre un sonido. Compara el original con **B · Editado** al mismo volumen en los auriculares.
+- En **Diagnóstico de audio → Niveles del mezclador** puedes ver por separado el micrófono, los sonidos, la mezcla y los auriculares.
+- Activa **Mantener** en una escena y elige **Sonido al soltar**. Detener o silenciar cancela el sonido final.
+- En **Atajos**, asigna un tablero al juego. **Pausar con perfiles de aplicación** suspende las tareas en segundo plano mientras el juego está en primer plano.

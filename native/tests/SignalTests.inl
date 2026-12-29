@@ -1,0 +1,85 @@
+#include "standalone/PacketQueue.h"
+// Generated samples only. These paths share the production mixer and the
+// standalone packet queues, without creating any endpoint or audio session.
+void signalTests(){
+    auto near=[](float a,float b){return std::abs(a-b)<.00001f;};
+    for(bool fast:{false,true}){
+        Clip clip;clip.rate=48000;clip.pcm.resize(8192);
+        for(int i=0;i<clip.frames();++i){clip.pcm[i*2]=-.25f;clip.pcm[i*2+1]=.125f;}
+        auto holder=std::make_unique<Mixer>(16,fast);auto& m=*holder;
+        Fixture f;std::fill(f.in.begin(),f.in.end(),0.f);
+        std::fill_n(f.b.read[40],512,.125f);std::fill_n(f.b.read[41],512,-.0625f);
+        SignalPeaks p;
+        auto block=[&]{
+            m.process(f.b);CHECK(m.metrics.signal.read(m.status.load(),p));
+            float left=0,local=0;
+            for(int i=0;i<f.b.frames;++i){
+                left=std::max({left,std::abs(f.b.write[40][i]),std::abs(f.b.write[41][i])});
+                local=std::max({local,std::abs(f.b.write[0][i]),std::abs(f.b.write[1][i])});
+            }
+            CHECK(near(left,p.mix)&&near(local,p.monitor));
+        };
+        arm(m);CHECK(!m.metrics.signal.read(m.status.load(),p));
+        Command options;options.op=Op::SetOptions;options.options.channel=1;
+        options.options.live=.5f;options.options.local=1;options.options.duckDb=0;
+        CHECK(m.send(options));block();CHECK(near(p.speech,.125f)&&p.pads==0&&near(p.mix,.125f));
+        CHECK(m.send(pad(clip)));block();block();
+        CHECK(near(p.speech,.125f)&&near(p.pads,.125f)&&p.mix==0&&near(p.monitor,.25f));
+        CHECK(m.send(pad(clip,2,true)));block();
+        CHECK(near(p.speech,.125f)&&near(p.pads,.125f)&&p.mix==0&&near(p.monitor,.5f));
+        options.options.center=true;options.options.channel=2;CHECK(m.send(options));block();
+        CHECK(near(p.speech,.0625f)&&near(p.pads,.125f)&&near(p.mix,.1875f));
+        options.options.duckDb=12;CHECK(m.send(options));for(int i=0;i<24;i++)block();
+        CHECK(p.pads<.032f&&p.pads>.030f&&near(p.mix,p.speech+p.pads));
+        m.changeFlags(Mute,Live,true);
+        CHECK(!m.metrics.signal.read(m.status.load(),p)&&p.mix==0&&p.monitor==0);
+        CHECK(m.send(pad(clip,3,true)));block();
+        CHECK(!p.speech&&!p.pads&&!p.mix&&near(p.monitor,.25f));
+        m.changeFlags(0,Mute,true);block();CHECK(near(p.speech,.125f)&&!p.pads&&!p.monitor);
+        arm(m);Command voice;voice.op=Op::SetVoice;voice.voice.id=3;CHECK(m.send(voice));
+        for(int i=0;i<512;i++)f.b.read[41][i]=.04f*std::sin(.1f*i);
+        block();CHECK(p.speech>0&&near(p.mix,p.speech)&&!p.pads&&!near(p.speech,.125f));
+        voice.voice.id=0;CHECK(m.send(voice));
+        auto loud=pad(clip);loud.play.gain=12;loud.play.duck=false;CHECK(m.send(loud));block();
+        CHECK(near(p.pads,1.5f)&&p.mix<=.89126f&&p.mix>.1f);
+        m.changeFlags(0,Online|Route|Live|Headphones,true);CHECK(!m.metrics.signal.read(m.status.load(),p));
+        m.cleanup();CHECK(!clip.refs&&p.speech==0&&p.pads==0&&p.monitor==0);
+    }
+    std::cout<<"PASS coherent speech, live pad, guarded mix and monitor peaks under phase cancellation, FX, ducking, private preview, mute and route loss in both mixer paths\n";
+
+    SignalMeter signal;
+    std::atomic<bool> done=false;
+    std::thread writer([&]{
+        for(int i=1;i<=200000;++i){const float n=float(i);signal.publish(1,{n,n+1,n+2,n+3});}
+        done=true;
+    });
+    bool coherent=true;
+    do{
+        SignalPeaks p;
+        if(signal.read(1,p))coherent&=p.speech+1==p.pads&&p.speech+2==p.mix&&p.speech+3==p.monitor;
+    }while(!done);
+    writer.join();CHECK(coherent);
+    std::cout<<"PASS 200,000 four-peak publications with concurrent reads\n";
+
+    PacketCounts c;
+    auto input=std::make_unique<PacketQueue>(),output=std::make_unique<PacketQueue>();
+    std::vector<float> l(10000),r(10000),stereo(20000);
+    for(int i=0;i<10000;++i){l[i]=stereo[i*2]=float(i+1);r[i]=stereo[i*2+1]=-l[i];}
+    input->readMic(l.data(),r.data(),64,c);CHECK(!c.micMissing&&l[0]==0&&r[63]==0);
+    input->microphone(nullptr,128,false,c);input->readMic(l.data(),r.data(),128,c);
+    CHECK(!c.micMissing&&l[0]==0&&r[127]==0);
+    input->microphone(stereo.data(),48,false,c);input->readMic(l.data(),r.data(),64,c);
+    CHECK(c.micMissing==16&&l[47]==48&&r[47]==-48&&r[48]==0);
+    input->microphone(stereo.data(),72,false,c);input->microphone(stereo.data()+200,24,true,c);
+    input->readMic(l.data(),r.data(),24,c);
+    CHECK(c.discontinuities==1&&c.micDiscarded==72&&l[0]==101&&r[23]==-124);
+    input->microphone(stereo.data(),10000,false,c);input->trimMic(c);input->readMic(l.data(),r.data(),1920,c);
+    CHECK(c.micDiscarded==72+8080&&c.micMissing==16&&l[0]==8081&&r[1919]==-10000);
+    input->reset();input->readMic(l.data(),r.data(),64,c);CHECK(c.micMissing==16);
+    output->readOutput(stereo.data(),64,c);CHECK(!c.sendMissing);
+    output->output(l.data(),r.data(),10000,c);output->readOutput(stereo.data(),2048,c);
+    CHECK(c.sendDiscarded==8080&&c.sendMissing==128&&stereo[0]==8081&&stereo[3839]==-10000&&stereo[3840]==0);
+    output->reset();output->readOutput(stereo.data(),32,c);CHECK(c.sendMissing==128);
+    c.clear();CHECK(!c.micMissing&&!c.micDiscarded&&!c.sendMissing&&!c.sendDiscarded&&!c.discontinuities);
+    std::cout<<"PASS standalone capture gap, silent frames, queue shortage, overflow, latency trim, priming, route reset and counter reset on generated stereo packets\n";
+}

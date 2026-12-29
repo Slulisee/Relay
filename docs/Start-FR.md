@@ -2,7 +2,7 @@
 
 Relay permet de déclencher des sons et de transformer votre voix. Pour commencer, un casque suffit. Pour envoyer le résultat à une application de discussion, utilisez Voicemeeter Potato ou un câble audio virtuel.
 
-[Télécharger pour Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.6.5) · [Manuel en anglais](Handbook.md) · [Accueil](../README.md)
+[Télécharger pour Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.7.0) · [Manuel en anglais](Handbook.md) · [Accueil](../README.md)
 
 ## Installation
 
@@ -62,3 +62,10 @@ Sélectionnez plusieurs sons et ouvrez **Modifier → Égaliser les niveaux**. D
 - Quittez les appels, branchez votre casque, sélectionnez le canal du micro et laissez la sortie désactivée. Dans **Studio vocal → Essayer ma voix**, choisissez **Enregistrer 3 secondes**. Écoutez la même phrase avec plusieurs voix. Fermer le panneau efface la prise. Potato peut toujours transmettre le micro d’origine à B1.
 - Dans **Capture et rappel**, activez **Vérifier avant d’enregistrer**. Ajustez les limites et cliquez sur **Garder la sélection**.
 - Des sons manquent ? Dans **Bibliothèque → Récupérer les sons**, choisissez une sauvegarde ou un pack. Relay ne copie que les fichiers manquants qui correspondent exactement. Vos réglages restent intacts.
+
+## Nouveautés de Relay 0.7
+
+- Appuyez sur F2 sur un son. Comparez l’original à **B · Modifié** au casque à volume égal.
+- Ouvrez **Diagnostic audio → Niveaux du mixeur** pour voir les niveaux du micro, des boutons, du mixage et du casque.
+- Dans une scène, activez **Maintenir** puis choisissez **Son au relâchement**. L’arrêt ou la coupure du son annule ce dernier effet.
+- Dans **Raccourcis**, associez un jeu à un tableau. **Pause pour les profils d’appli** suspend les tâches de fond pendant que le jeu est au premier plan.

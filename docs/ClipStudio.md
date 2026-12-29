@@ -2,6 +2,18 @@
 
 Right-click a pad and choose **Clip Studio**. Opening the editor is silent. You can edit and save pads with the audio engine disconnected. Only listening requires a connected monitor.
 
+## Compare a quick edit
+
+For a single cut or effect change, press **F2** on a pad to open **Edit sound**. Connect a private headphone monitor. Opening the panel never plays audio.
+
+1. Change the trim, fades, pitch or another setting. Choose **A · Original** to hear the entire source at normal speed with its original stereo balance. Choose **B · Edited** to hear the current edit, including headphone pan and any loop crossfade.
+2. With focus inside the editor, press **A** or **B** to switch sides. Each starts at its own beginning. The shortcuts leave text fields and hotkey assignment alone. Tab moves between controls and Space activates the focused button.
+3. Press the active letter again or use **Stop comparison** to stop listening or cancel measurement. **Esc** closes the panel. **Preview** plays the edit at its actual gain so you can judge a volume change.
+
+Relay measures both versions on the first request. A long source can take a while. It turns down the louder version and reduces both further if needed to leave 3 dB of estimated true-peak headroom, including any positive monitor gain. It never raises either version above its own playback level. Clips shorter than 400 ms use a momentary measurement padded with silence. Very quiet, silent or invalid clips do not start a comparison.
+
+The comparison only goes to the private monitor. It does not change gain settings, trigger a scene voice, create a pad or save an edit. **Save** still commits your actual edit. Pitch, speed and reverse use the usual render cache. For those effects both the selected source and its rendered duration must fit roughly 349 seconds. Longer unprocessed originals can be measured in chunks.
+
 ## Make a two-part edit
 
 1. Click the waveform where the second part should begin. **Snap** searches for a nearby zero crossing within five milliseconds. **Split here** or S divides the selected region.
@@ -71,3 +83,5 @@ After building the Release engine, run the full suite.
 ~~~
 
 The offline checks exercise synthetic stereo and polarity samples, cuts, timing, level matching, state recovery, invalid edits and offscreen WPF controls. The full suite adds private playback using the isolated simulated engine and temporary named pipes. Neither suite records a microphone or sends audio to physical outputs. Screenshots are saved under the build folder in clipstudio-tests.
+
+Run the quick editor checks separately with `.\tests\QuickCompareTests.ps1 -Offline` for synthetic level and file checks, or `.\tests\QuickCompareTests.ps1` to include keyboard navigation, cancellation and simulated private playback on an isolated Windows desktop. Results and images go to `build\quickcompare-tests`.

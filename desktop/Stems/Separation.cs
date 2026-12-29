@@ -229,11 +229,11 @@ namespace Relay
         internal Task<StemSource> LoadStems(Pad source,CancellationToken cancel)
         {
             var pad=source.Clone();
-            return Task.Run(()=>new StemSource(media,pad,cancel),cancel);
+            return Task.Run(()=>{Offline.Checkpoint(cancel);return new StemSource(media,pad,cancel);},cancel);
         }
         internal Task<StemResult> SplitStems(StemRunner runner,StemSource source,int mode,string model,int from,int to,CancellationToken cancel)
         {
-            return Task.Run(()=>runner.Run(media,source,mode,model,from,to,cancel),cancel);
+            return Task.Run(()=>{Offline.Checkpoint(cancel);return runner.Run(media,source,mode,model,from,to,cancel);},cancel);
         }
         internal long StemEpoch=>((long)revision<<32)|(uint)previewSeq;
         internal bool OwnStem(int token){return token!=0&&token==previewToken;}
@@ -262,6 +262,7 @@ namespace Relay
             var saved=await Task.Run(()=>{
                 var pads=new List<Pad>();
                 foreach(int item in kind==4?new[]{1,2}:new[]{kind}){
+                    Offline.Checkpoint(cancel);
                     var render=result.Mix(item,a,b,cancel);
                     cancel.ThrowIfCancellationRequested();
                     var p=media.Store(render.Samples,render.Variant.Name,source.Board,"");

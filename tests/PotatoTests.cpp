@@ -212,6 +212,11 @@ void tests(){
     auto stats=fields(send("HEALTH"));REQUIRE(stats.size()==15&&stoi(stats[2])>=2&&stats[13]=="48000");
     auto usage=fields(send("HEALTH\tPERIOD"));
     REQUIRE(usage.size()==18&&usage[1]=="2"&&stoi(usage[15])>=2&&stoi(usage[16])<=stoi(usage[17]));
+    auto signal=[&]{return fields(send("HEALTH\tSIGNAL"));};
+    until([&]{return signal().at(22)=="1";});
+    auto dryPeaks=signal();
+    REQUIRE(dryPeaks.size()==29&&dryPeaks[1]=="3"&&stof(dryPeaks[18])>.04f&&dryPeaks[19]=="0"&&dryPeaks[18]==dryPeaks[20]&&stof(dryPeaks[21])>0);
+    for(int i=23;i<29;++i)REQUIRE(dryPeaks[i]=="0");
     send("HEALTH\tUNKNOWN",false);
     for(auto condition:{Boost,EQ}){
         state=condition;until([&]{auto r=fields(send("HEALTH"));return condition==Boost?r[10]=="6":r[11]=="1";});
@@ -227,6 +232,7 @@ void tests(){
         for(int i:{7,8,9,10,11,12,13,18})REQUIRE(r.at(i)=="0");
         REQUIRE(r.at(16).empty()&&r.at(26)=="1"&&r.at(27).empty());
         REQUIRE(health.at(9)=="1"&&health.at(12)=="0");
+        auto off=signal();for(int i=18;i<=22;++i)REQUIRE(off.at(i)=="0");
     };
     for(auto condition:{Extra,StripMute,B1Mute,A1Mute,Mode,SwappedA1,Missing,Identity,Disconnected,Format,End,ClockStopped}){
         state=Normal;send("ATTACH");send("ARM\t1");send("REPLAY\t5");
@@ -250,6 +256,8 @@ void tests(){
     row=status();
     REQUIRE(row[6]=="1"&&row[9]=="0"&&stof(row[7])>.04f&&stof(row[8])>.04f&&stof(row[10])>.001f);
     REQUIRE(stof(row[18])>.99f&&stof(fields(send("HEALTH"))[12])>.99f);
+    auto mutedPeaks=signal();
+    REQUIRE(mutedPeaks[18]=="0"&&mutedPeaks[19]=="0"&&mutedPeaks[20]=="0"&&stof(mutedPeaks[21])>.001f&&mutedPeaks[22]=="1");
     state=Extra;until([&]{return status()[1]=="fault";});Sleep(30);
     inactiveMeters();
     REQUIRE(silenced.load()&&status()[6]=="1");send("ARM\t1",false);

@@ -91,6 +91,7 @@ namespace Relay
             var end=Entry(wave.High.ToString("0.###",Inv),"End in seconds");
             var selection=T("",12,Mint,true);
             Action redraw=()=>{
+                draft.Start=wave.Low;draft.End=wave.High>=draft.Duration-1.0/96000?0:wave.High;
                 start.Text=wave.Low.ToString("0.#####",Inv);end.Text=wave.High.ToString("0.#####",Inv);
                 selection.Text=Time((wave.High-wave.Low)/Math.Max(.25,draft.Speed))+" selected";
             };
@@ -123,7 +124,10 @@ namespace Relay
                 catch(Exception ex){Message("Cannot analyze the file. "+ex.Message);}
                 finally{silence.IsEnabled=true;}
             };
-            var trimControls=new UniformGrid{Columns=3};trimControls.Children.Add(silence);trimControls.Children.Add(Space(snap,5,0,5));trimControls.Children.Add(Btn("Full range",()=>{wave.Set(0,draft.Duration,true);wave.Magnify(1);}));
+            var trimControls=Columns(-1.3,5,-.88,5,-1);
+            var full=Btn("Full range",()=>{wave.Set(0,draft.Duration,true);wave.Magnify(1);});
+            silence.Padding=snap.Padding=full.Padding=new Thickness(5,0,5,0);
+            Put(trimControls,silence);Put(trimControls,snap,2);Put(trimControls,full,4);
             Add(content,trimControls);
             Add(content,selection,7);
             Add(content,Note("Drag either edge to trim. Ctrl-drag moves the whole selection. Loop modes repeat this region.",Muted,12),2);
@@ -212,7 +216,11 @@ namespace Relay
             };
             Add(content,Btn("Listen as caller",()=>{collect();OpenCaller(draft.Clone());},"phones",LilacDim,Lilac,"Hear the edited sound in a simulated voice call on "+Monitor));
             Add(content,Pair(Btn("Export WAV",()=>{collect();ExportClip(draft.Clone());}),Btn("Remove pad",()=>Remove(original),null,RedDim,Red)));
-            var preview=Btn("Preview",()=>{if(app.IsPreview(original))app.StopPreview();else{collect();draftToken=app.PreviewDraft(draft,loops());}},"phones",LilacDim,Lilac);
+            var audition=new EditAudition(this,draft,collect,()=>app.StopDraft(draftToken));
+            var preview=Btn("Preview",()=>{
+                if(!audition.Active&&app.IsPreview(original)){app.StopPreview();return;}
+                audition.Cancel();collect();draftToken=app.PreviewDraft(draft,loops());
+            },"phones",LilacDim,Lilac);
             var save=Btn("Save",()=>{
                 collect();if(String.IsNullOrWhiteSpace(draft.Name)){Message("Choose a name for the pad.");name.Focus();return;}
                 if(draft.Duration<=0||wave.High<=wave.Low){Message("Select a nonempty audio range.");return;}
@@ -223,13 +231,13 @@ namespace Relay
             },"check",Mint,MintInk);
             bool playing=false;
             panelTick=()=>{
-                bool next=app.IsPreview(original);
+                audition.Tick();
+                bool any=app.IsPreview(original),next=any&&!audition.Active;
                 if(next!=playing){playing=next;Look(preview,next?"Stop":"Preview",next?"stop":"phones",LilacDim,Lilac);}
-                wave.Position(next?app.Progress(original):-1);
+                wave.Position(any&&!audition.OriginalActive?app.Progress(original):-1);
             };
-            panelCleanup=()=>app.StopDraft(draftToken);
-            var originalCue=Btn("Original",()=>{if(app.IsPreview(original)){app.StopPreview();return;}var o=original.Clone();o.Start=o.End=0;o.Pitch=0;o.Reverse=false;o.Speed=1;o.Normalize=draft.Normalize;o.GainDb=draft.GainDb;o.Pan=draft.Pan;draftToken=app.PreviewDraft(o,false);},null,Tile,Muted);
-            var footer=Columns(-1,7,-1,7,-1);Put(footer,originalCue);Put(footer,preview,2);Put(footer,save,4);Footer(footer);
+            panelCleanup=()=>{audition.Close();app.StopDraft(draftToken);};
+            Footer(Col(audition.Controls,Space(Pair(preview,save,7),0,7)));
         }
     }
 }

@@ -161,10 +161,19 @@ namespace Relay
             }
             if(!Warming)return;
             if(refill.Count<=100)FillPadView();
-            else System.Windows.Threading.Dispatcher.CurrentDispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle,(Action)FillPadView);
+            else SchedulePadView();
+        }
+        bool viewPaused,viewPending;
+        internal void PausePadView(bool pause){
+            viewPaused=pause;
+            if(!pause&&viewPending){viewPending=false;SchedulePadView();}
+        }
+        void SchedulePadView(){
+            System.Windows.Threading.Dispatcher.CurrentDispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle,(Action)FillPadView);
         }
         void FillPadView(){
             if(db==IntPtr.Zero||!Warming)return;
+            if(viewPaused){viewPending=true;return;}
             try{
                 var timer=System.Diagnostics.Stopwatch.StartNew();
                 Transaction(()=>{
@@ -175,7 +184,7 @@ namespace Relay
                     }
                 });
             }catch(IOException){refill.Clear();}
-            if(Warming)System.Windows.Threading.Dispatcher.CurrentDispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle,(Action)FillPadView);
+            if(Warming)SchedulePadView();
             else{refill=null;changed.Clear();}
         }
         [DllImport(Lib, CallingConvention=CallingConvention.Cdecl)] static extern IntPtr sqlite3_column_blob(IntPtr stmt,int column);

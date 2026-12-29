@@ -2,7 +2,7 @@
 
 Mit Relay kannst du Sounds über dein Mikrofon abspielen und deine Stimme verändern. Zum Ausprobieren reichen Kopfhörer. Für den Sprachchat brauchst du Voicemeeter Potato oder ein virtuelles Audiokabel.
 
-[Download für Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.6.5) · [Handbuch auf Englisch](Handbook.md) · [Zurück zur Übersicht](../README.md)
+[Download für Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.7.0) · [Handbuch auf Englisch](Handbook.md) · [Zurück zur Übersicht](../README.md)
 
 ## Installation
 
@@ -62,3 +62,10 @@ Wähle mehrere Sounds aus und öffne **Bearbeiten → Pegel angleichen**. Lass d
 - Beende zuerst alle Anrufe. Verbinde die Kopfhörer, wähle den Mikrofonkanal und lass die Ausgabe aus. Unter **Stimmstudio → Stimme ausprobieren** kannst du **3 Sekunden aufnehmen** und denselben Satz mit verschiedenen Stimmen hören. Beim Schließen wird er verworfen. Potato kann das unveränderte Mikrofon weiterhin an B1 senden.
 - Aktiviere unter **Aufnahme & Rückschau** die Option **Vor dem Speichern prüfen**. Wähle den gewünschten Bereich und drücke **Auswahl speichern**.
 - Fehlen Sounds, öffne **Bibliothek → Audio wiederherstellen**. Wähle eine Sicherung oder ein Board-Paket. Relay ergänzt nur passende fehlende Dateien und behält deine aktuellen Einstellungen.
+
+## Neu in Relay 0.7
+
+- Öffne mit F2 einen Sound. Vergleiche das Original mit **B · Bearbeitet** bei gleicher Lautheit über Kopfhörer.
+- Unter **Signalprüfung → Mixerpegel** siehst du Mikrofon, Pads, Mix und Kopfhörer getrennt.
+- Aktiviere in einer Szene **Gedrückt halten** und wähle **Ton beim Loslassen**. Stopp und Stummschalten unterdrücken den Abschlusston.
+- Weise unter **Kürzel** einem Spiel ein Board zu. **Bei App-Profilen pausieren** verschiebt Hintergrundaufgaben, solange das Spiel im Vordergrund ist.

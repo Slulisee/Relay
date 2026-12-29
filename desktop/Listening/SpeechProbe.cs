@@ -135,9 +135,9 @@ namespace Relay
             }
             return 0;
         }
-        internal static ListeningRender Build(Media media,Pad pad,LabControls controls,CancellationToken cancel){
+        internal static ListeningRender Build(Media media,Pad pad,LabControls controls,CancellationToken cancel,OfflineWork work){
             if(!SpeechProbe.Eligible(pad))throw new InvalidDataException("Select a speech clip from 0.75 to 20 seconds.");
-            var result=new ListeningRender{Audio=VoiceCompare.Render(media,pad,controls,false,cancel),Analysis=new SpeechProbe[3]};
+            var result=new ListeningRender{Audio=VoiceCompare.Render(media,pad,controls,false,cancel,work),Analysis=new SpeechProbe[3]};
             var audio=result.Audio;
             result.Onsets=audio.Select(x=>Onset(x.Samples)).ToArray();
             int first=result.Onsets.Min();
@@ -188,7 +188,7 @@ namespace Relay
         }
         internal Task<ListeningRender> ListenRender(Pad source,LabControls controls,CancellationToken cancel){
             var copy=source.Clone();var knobs=controls.Clone();
-            return Task.Run(()=>ListeningRender.Build(media,copy,knobs,cancel),cancel);
+            return Task.Run(()=>ListeningRender.Build(media,copy,knobs,cancel,Offline),cancel);
         }
         internal bool ListeningReady {get{return !closing&&!connecting&&State.Attached&&!State.Armed&&!State.Recording&&!State.Loopback&&
             State.Playing==0&&RouteKey()==connectedRoute&&!PrivateScene&&!PrivateSetlist;}}

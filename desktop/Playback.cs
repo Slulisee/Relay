@@ -70,6 +70,7 @@ namespace Relay
             if(State.Attached&&groupIds.TryGetValue(group,out id))await Send("STOPGROUP",id);
         }
         void Purge(){
+            preloading?.Cancel();
             ResetGestures();
             foreach(var pending in admissions.Values)pending.TrySetResult(false);
             admissions.Clear();
@@ -106,30 +107,40 @@ namespace Relay
             double overlap=Math.Min(v.Pad.LoopCrossfadeMs*.001,length*.5);
             return (overlap+(elapsed-length)%(length-overlap))/length;
         }
-        async Task Load(Pad p,int id,bool force=false){
+        async Task Load(Pad p,int id,bool force=false,CancellationToken cancel=default){
             int stamp=session;
             int head=Media.Baked(p)?0:(int)Math.Round(p.Start*Media.Hz);
             string version=Media.Version(p)+"/"+head,prev;
             if(!force&&loaded.TryGetValue(id,out prev)&&prev==version)return;
-            await loading.WaitAsync();
+            await loading.WaitAsync(cancel);
             try{
                 if(stamp!=session||closing)return;
                 if(!force&&loaded.TryGetValue(id,out prev)&&prev==version)return;
-                string path=await Task.Run(()=>media.Prepared(p));
+                string path=await Task.Run(()=>media.Prepared(p,cancel),cancel);
+                cancel.ThrowIfCancellationRequested();
                 if(session!=stamp||closing)return;
                 await loader.Send("LOAD",id,path,head);
                 if(stamp==session)loaded[id]=version;
             }finally{loading.Release();}
         }
+        CancellationTokenSource preloading;
         async void Preload(){
-            if(!State.Attached||closing)return;
+            // Speculative loads have a shorter lifetime than the connection.
+            // Never make a real trigger wait behind a queue of obsolete boards.
+            preloading?.Cancel();
+            if(!State.Attached||closing||Offline.Paused)return;
             int stamp=session;
-            var candidates=Search("").Where(x=>!x.Missing).OrderByDescending(x=>x.Favorite).ThenBy(x=>x.Duration).Take(64).ToArray();
-            double budget=State.Rate==96000?120:235;
-            foreach(var p in candidates){
-                if(stamp!=session||!State.Attached||closing)return;
-                double n=Media.Baked(p)?Media.Seconds(p):p.Duration;if(n>8)n=.25;if(n>budget)continue;
-                try{await Load(p,p.Id);budget-=n;}catch(Exception){}
+            using(var owner=new CancellationTokenSource()){
+                preloading=owner;
+                try{
+                    var candidates=Search("").Where(x=>!x.Missing).OrderByDescending(x=>x.Favorite).ThenBy(x=>x.Duration).Take(64).ToArray();
+                    double budget=State.Rate==96000?120:235;
+                    foreach(var p in candidates){
+                        if(owner.IsCancellationRequested||stamp!=session||!State.Attached||closing)return;
+                        double n=Media.Baked(p)?Media.Seconds(p):p.Duration;if(n>8)n=.25;if(n>budget)continue;
+                        try{await Load(p,p.Id,false,owner.Token);budget-=n;}catch(Exception){}
+                    }
+                }finally{if(preloading==owner)preloading=null;}
             }
         }
         public void Play(Pad p,bool preview=false){PlayCore(p,preview,false);}
@@ -143,6 +154,7 @@ namespace Relay
             if(token>0&&token==previewToken)StopPreview();
         }
         async void PlayCore(Pad p,bool preview,bool draft,SceneRun run=null,bool repeatPreview=false){
+            bool ending=run!=null&&run.Ending;
             if(preview&&run==null&&PrivateSetlist)CancelSetlist();
             if(preview&&run==null&&PrivateScene)CancelScene();
             if(!State.Attached){Message("Connect an audio route first.");return;}
@@ -174,24 +186,28 @@ namespace Relay
                 }
                 if(lastPress.TryGetValue(p.Id,out old)&&start-old<p.CooldownMs)return;
                 lastPress[p.Id]=start;
-                if(Hold(p))heldPads[p.Id]=me;
-                pendingPads[p.Id]=me;
+                if(!ending){
+                    if(Hold(p))heldPads[p.Id]=me;
+                    pendingPads[p.Id]=me;
+                }
                 launching[me]=p;
             }
             if(run!=null)run.Tokens[me]=p;
+            if(ending)pendingEndings.Add(run);
             int seq=previewSeq;
             Func<bool> valid=()=>!closing&&State.Attached&&revision==generation&&(run==null||run.Tokens.ContainsKey(me))&&(preview?seq==previewSeq:
+                ending?launching.ContainsKey(me)&&EndingAllowed(run)&&!p.Missing&&Pads.Contains(p):
                 State.Armed&&!State.Muted&&launching.ContainsKey(me)&&pendingPads.ContainsKey(p.Id)&&(p.Mode=="Overlap"||pendingPads[p.Id]==me)
                 &&(!Hold(p)||(heldPads.ContainsKey(p.Id)&&heldPads[p.Id]==me)));
             bool heldVoice=false;
             TaskCompletionSource<bool> admitted=null;
             try{
                 int group=0;
-                string groupName=(p.Group??"").Trim();
+                string groupName=ending?"":(p.Group??"").Trim();
                 if(!preview&&groupName.Length>0&&!groupIds.TryGetValue(groupName,out group)){
                     group=groupIds.Count+1;groupIds[groupName]=group;
                 }
-                bool loop=preview?repeatPreview:p.Mode=="Loop"||p.Mode=="Hold loop";
+                bool loop=preview?repeatPreview:!ending&&(p.Mode=="Loop"||p.Mode=="Hold loop");
                 bool voiceOnPlay=!preview&&VoiceOnPlay(p)&&(run==null||!run.SuppressVoice);
                 int a=Media.Baked(p)?0:(int)Math.Round(p.Start*Media.Hz),b=Media.Baked(p)?0:(int)Math.Round(p.End*Media.Hz);
                 for(int attempt=0;attempt<2;attempt++){
@@ -208,8 +224,8 @@ namespace Relay
                             admissions[me]=admitted;
                         }
                         if(voiceOnPlay&&!heldVoice&&admitted==null&&voiceGeneration==cleanRevision){HoldVoice("scene/"+me,p.SceneVoice,true);heldVoice=true;}
-                        object[] play={"PLAY",id,me,preview?1:0,loop?1:0,Wire.F(Media.Gain(p)),Wire.F(p.Pan),a,b,(int)p.FadeInMs,(int)p.FadeOutMs,group,p.Mode=="Overlap"?p.MaxCopies:1,
-                            Wire.F(p.LiveSend),Wire.F(p.MonitorSend),p.DuckUnderSpeech?1:0,p.OtherPads,Wire.F(p.LoopCrossfadeMs)};
+                        object[] play={"PLAY",id,me,preview?1:0,loop?1:0,Wire.F(Media.Gain(p)),Wire.F(p.Pan),a,b,(int)p.FadeInMs,(int)p.FadeOutMs,group,ending||p.Mode=="Overlap"?p.MaxCopies:1,
+                            Wire.F(p.LiveSend),Wire.F(p.MonitorSend),p.DuckUnderSpeech?1:0,ending?0:p.OtherPads,Wire.F(p.LoopCrossfadeMs)};
                         if(!preview&&(p.Priority!=1||p.ProtectPlayback)){
                             Array.Resize(ref play,20);
                             play[18]=p.Priority;play[19]=p.ProtectPlayback?1:0;
@@ -233,7 +249,7 @@ namespace Relay
                 if(voiceOnPlay&&!heldVoice&&voiceGeneration==cleanRevision){HoldVoice("scene/"+me,p.SceneVoice,true);heldVoice=true;}
                 entries[me]=new Instance{Pad=p,Token=me,Time=queued,Preview=preview,Loop=loop,Started=admitted!=null};
                 if(!preview){
-                    if(p.LiveSend>0&&p.OtherPads==2)CancelLaunching(x=>x.Id!=p.Id);
+                    if(!ending&&p.LiveSend>0&&p.OtherPads==2)CancelLaunching(x=>x.Id!=p.Id);
                     p.Uses++;p.LastUsed=DateTime.UtcNow.Ticks;recentChanges.Add(p.Id);saveTimer.Stop();saveTimer.Start();
                 }
                 Meters?.Invoke();
@@ -241,6 +257,7 @@ namespace Relay
                 if(heldVoice)HoldVoice("scene/"+me,p.SceneVoice,false);
                 Message(e.Message);
             }finally{
+                if(ending)pendingEndings.Remove(run);
                 admissions.Remove(me);launching.Remove(me);
                 if(preview&&previewToken==me&&!entries.ContainsKey(me))previewToken=0;
                 int held;

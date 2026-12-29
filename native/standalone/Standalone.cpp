@@ -2,6 +2,7 @@
 #define NOMINMAX
 #endif
 #include "Standalone.h"
+#include "PacketQueue.h"
 #include "../Mixer.h"
 #include <windows.h>
 #include <mmdeviceapi.h>
@@ -103,45 +104,26 @@ struct Stream {
         return queued<target?target-queued:0;
     }
 };
-struct StereoFifo {
-    static constexpr int len=8192;
-    float data[len][2]{};
-    unsigned rd=0,wr=0;
-    void clear() noexcept {rd=wr;}
-    void push(float l,float r) noexcept {
-        if(wr-rd>=len)++rd;
-        auto& v=data[wr++%len];v[0]=l;v[1]=r;
-    }
-    void take(float& l,float& r) noexcept {
-        if(rd==wr){l=r=0;return;}
-        const auto& v=data[rd++%len];l=v[0];r=v[1];
-    }
-    void limit(unsigned max) noexcept {if(wr-rd>max)rd=wr-max;}
-};
 struct Planes {
     Block b;
     float src[4][maxFrames]{}, dst[4][maxFrames]{}, zero[maxFrames]{}, sink[maxFrames]{};
-    StereoFifo capture,send;
+    PacketQueue capture,send;
     Planes(){
         b.rate=48000;b.inputs=b.outputs=64;
         for(int i=0;i<64;i++){b.read[i]=zero;b.write[i]=sink;}
         for(int i=0;i<4;i++){int p=i<=1?i:mic+i-2;b.read[p]=src[i];b.write[p]=dst[i];}
     }
-    void gather(Stream& device){
+    void gather(Stream& device,PacketCounts& counts){
         for(int packet=0;packet<16;packet++){
             UINT32 pending=0;check(device.input->GetNextPacketSize(&pending),"Read mic queue");
             if(pending==0)break;
             BYTE* bytes=nullptr;UINT32 frames=0;DWORD flags=0;
             check(device.input->GetBuffer(&bytes,&frames,&flags,nullptr,nullptr),"Microphone disconnected");
-            if(flags&AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY)capture.clear();
-            float* pcm=reinterpret_cast<float*>(bytes);
-            for(UINT32 i=0;i<frames;i++){
-                if((flags&AUDCLNT_BUFFERFLAGS_SILENT)||!pcm)capture.push(0,0);
-                else capture.push(pcm[i*2],pcm[i*2+1]);
-            }
+            const auto pcm=(flags&AUDCLNT_BUFFERFLAGS_SILENT)?nullptr:reinterpret_cast<const float*>(bytes);
+            capture.microphone(pcm,frames,(flags&AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY)!=0,counts);
             check(device.input->ReleaseBuffer(frames),"Read mic");
         }
-        capture.limit(1920);
+        capture.trimMic(counts);
     }
 };
 struct Priority {
@@ -194,19 +176,20 @@ struct Standalone::Impl {
             Priority prio;
             HANDLE events[]={cancel.value,monitor.ready.value};
             uint64_t generation=mixer.status.load();
+            auto& counts=mixer.metrics.packets;
             for(;;){
                 auto wait=WaitForMultipleObjects(2,events,FALSE,1200);
                 if(wait==WAIT_OBJECT_0)break;
                 if(wait!=WAIT_OBJECT_0+1)throw std::runtime_error("Audio device clock stopped");
-                if(capture.input)mem->gather(capture);
+                if(capture.input)mem->gather(capture,counts);
                 const UINT32 frames=std::min(monitor.available(),UINT32(maxFrames));
                 auto state=mixer.status.load();
-                if(generation!=state||!live())mem->send.clear();
-                if(generation!=state)mem->capture.clear();
+                if(generation!=state||!live())mem->send.reset();
+                if(generation!=state)mem->capture.reset();
                 generation=state;
                 if(frames>=64){
                     mem->b.frames=frames;
-                    for(UINT32 i=0;i<frames;i++)mem->capture.take(mem->src[2][i],mem->src[3][i]);
+                    if(capture.input)mem->capture.readMic(mem->src[2],mem->src[3],frames,counts);
                     auto t=std::chrono::steady_clock::now();
                     mixer.process(mem->b);
                     mixer.metrics.duration(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-t).count(),48000,frames,1000000000);
@@ -215,19 +198,18 @@ struct Standalone::Impl {
                     auto p=reinterpret_cast<float*>(data);
                     for(UINT32 i=0;i<frames;i++){
                         *p++=mem->dst[0][i];*p++=mem->dst[1][i];
-                        if(canSend)mem->send.push(mem->dst[2][i],mem->dst[3][i]);
                     }
+                    if(canSend)mem->send.output(mem->dst[2],mem->dst[3],frames,counts);
                     check(monitor.output->ReleaseBuffer(frames,0),"Monitor disconnected");
                     if(boot){boot=false;running=true;SetEvent(initialized.value);}
                 }
                 if(broadcast.output){
                     const UINT32 count=broadcast.available();
                     if(!count)continue;
-                    mem->send.limit(1920);
                     BYTE* data=nullptr;check(broadcast.output->GetBuffer(count,&data),"Write live output");
                     auto p=reinterpret_cast<float*>(data);
                     const bool allow=live()&&state==mixer.status.load();
-                    if(allow)for(UINT32 i=0;i<count;i++)mem->send.take(p[2*i],p[2*i+1]);
+                    if(allow)mem->send.readOutput(p,count,counts);
                     check(broadcast.output->ReleaseBuffer(count,allow?0:AUDCLNT_BUFFERFLAGS_SILENT),"Live output disconnected");
                 }
             }

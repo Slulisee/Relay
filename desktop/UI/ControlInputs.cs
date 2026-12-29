@@ -82,7 +82,7 @@ namespace Relay
         readonly DispatcherTimer pollMidi=new DispatcherTimer{Interval=TimeSpan.FromSeconds(2)};
         readonly DispatcherTimer lights=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(90)};
         readonly DispatcherTimer apply=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(40)};
-        readonly Dictionary<string,Action> releases=new Dictionary<string,Action>();
+        readonly Dictionary<string,Action<bool>> releases=new Dictionary<string,Action<bool>>();
         readonly Dictionary<string,int> feedback=new Dictionary<string,int>();
         readonly HashSet<string> down=new HashSet<string>();
         static readonly string[] Buttons={"D-pad up","D-pad down","D-pad left","D-pad right","Start","Back","Left stick","Right stick","LB","RB","","","A","B","X","Y","LT","RT"};
@@ -186,10 +186,13 @@ namespace Relay
             }
             string command;
             var settings=app.Settings;
-            if(!app.Settings.ControlMap.TryGetValue(key,out command))return;
-            if(command==null)return;
+            if(!app.Settings.ControlMap.TryGetValue(key,out command)||command==null){
+                if(!pressed)Up(key,false);
+                return;
+            }
             if(continuous&&command.StartsWith("level/"))
             {
+                if(down.Contains(key))Up(key,false);
                 double amount=value/127d;
                 switch(command){
                     case "level/sounds":settings.LiveDb=Math.Round((-48+48*amount)*2)/2;break;
@@ -215,26 +218,33 @@ namespace Relay
             {
                 case "scene":
                     if(!app.State.Armed||app.State.Muted)return;
-                    app.LaunchScene(id);releases[key]=()=>app.ReleaseSceneKey(id);return;
+                    var owner=app.PressScene(id,key);
+                    if(owner!=null)releases[key]=deliberate=>{
+                        string current;
+                        owner(deliberate&&settings.ControlMap.TryGetValue(key,out current)&&current==command);
+                    };
+                    return;
                 case "voice":
                     if(id<=0||id>=Controller.Voices.Length||!app.State.Armed||app.State.Muted)return;
-                    app.HoldVoice(key,id,true);releases[key]=()=>app.HoldVoice(key,id,false);return;
+                    app.HoldVoice(key,id,true);releases[key]=deliberate=>app.HoldVoice(key,id,false);return;
                 case "pad":case "preview":
                     bool local=command.StartsWith("preview/");
                     if(!app.State.Attached||!local&&(!app.State.Armed||app.State.Muted))return;
                     Pad p=app.Pads.FirstOrDefault(x=>x.Id==id);if(p==null)return;
-                    app.Play(p,local);if(!local&&(p.Mode=="Hold"||p.Mode=="Hold loop"))releases[key]=()=>app.Release(p);
+                    app.Play(p,local);if(!local&&(p.Mode=="Hold"||p.Mode=="Hold loop"))releases[key]=deliberate=>app.Release(p);
                     return;
             }
         }
-        void Up(string key)
+        void Up(string key,bool deliberate=true)
         {
-            down.Remove(key);Action a;
-            if(releases.TryGetValue(key,out a)){releases.Remove(key);a();}
+            down.Remove(key);Action<bool> a;
+            if(releases.TryGetValue(key,out a)){releases.Remove(key);a(deliberate);}
         }
         public void Release(string prefix="")
         {
-            foreach(var key in down.Where(k=>k.StartsWith(prefix,StringComparison.Ordinal)).ToArray())Up(key);
+            foreach(var key in down.Where(k=>k.StartsWith(prefix,StringComparison.Ordinal)).ToArray())Up(key,false);
+            if(prefix==""){app.DropSceneInput("MIDI ");app.DropSceneInput("Gamepad ");}
+            else app.DropSceneInput(prefix);
         }
         public void LearnNext(Action<string> handler)
         {

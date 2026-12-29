@@ -195,6 +195,7 @@ namespace Relay
             Add(body,Pair(cpu,gpu));Add(body,speed,5);
             var timings=new Dictionary<string,string>();
             Func<string,Task> benchmark=async device=>await run("Testing synthetic speech…",false,async ct=>{
+                await app.Offline.Ready(ct);
                 string json=await RunTrainer("--benchmark "+device+" "+lab.Id);
                 ct.ThrowIfCancellationRequested();
                 var r=Wire.Read<LabTiming>(json);
@@ -220,6 +221,7 @@ namespace Relay
                     var dialog=new SaveFileDialog{Title=Loc.Text("Export package"),Filter=filter,FileName="My timbre",DefaultExt=".relayvoice",AddExtension=true,OverwritePrompt=true};
                     if(dialog.ShowDialog(this)!=true)return;
                     await run("Preparing package…",false,async ct=>{
+                        await app.Offline.Ready(ct);
                         string result=await RunTrainer("--pack "+QuotePath(ActiveProfile)+" "+QuotePath(dialog.FileName)+" "+origin+" "+lab.PackageParameters());
                         Wire.Read<VoicePackage>(result).Controls();
                         report("Saved a personal voice package.",Mint);

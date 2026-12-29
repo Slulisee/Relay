@@ -3,6 +3,7 @@
 #include "dsp/Rack.h"
 #include "Streaming.h"
 #include "CallbackStats.h"
+#include "Signal.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -209,6 +210,8 @@ public:
 };
 struct Metrics {
     CallbackStats timing;
+    SignalMeter signal;
+    PacketCounts packets;
     std::atomic<float> left{0},right{0},b1{0},a1{0},correlation{0};
     std::atomic<float> guardGain{1};
     std::atomic<int> rate{0}, frames{0}, voice{0},count{0};

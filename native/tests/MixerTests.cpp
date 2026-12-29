@@ -335,9 +335,10 @@ void benchmark(int seconds,int n,bool endurance=false,bool optimized=true,bool d
     }
 }
 #include "TransportTests.inl"
+#include "SignalTests.inl"
 int main(int argc,char** argv){
     try{
-        tests();padMixTests();transportTests();priorityTests();streamSpanTests();referenceTests();preparationTests();mixTakeTests();voicePrivacy::run();
+        tests();padMixTests();transportTests();priorityTests();streamSpanTests();referenceTests();preparationTests();mixTakeTests();voicePrivacy::run();signalTests();
         if(argc>1&&std::string(argv[1])=="--eight-hour-equivalent")benchmark(0,16,true);
         else if(argc>1&&std::string(argv[1])=="--diagnose-timing")benchmark(0,16,true,true,true);
         else if(argc>1&&std::string(argv[1])=="--compare-paths"){

@@ -1,6 +1,6 @@
 # Build, tests and remaining work
 
-Relay 0.6.5 is a **Windows x64 preview**. Use these results as examples from specific runs. It has separate simulated-host and hardware tests. No test in the default build opens a real audio callback or arms a real microphone.
+Relay 0.7.0 is a **Windows x64 preview**. Use these results as examples from specific runs. It has separate simulated-host and hardware tests. No test in the default build opens a real audio callback or arms a real microphone.
 
 ## Build from a checkout
 
@@ -24,6 +24,15 @@ The last command opens a separate simulation library and synthetic host. Exit th
 The extensions suite runs 50 [OBS checks](../tests/ObsTests.cs) against a fake WebSocket server on loopback. It requires Node.js 22+ and free loopback port 47632. The VST3 build and packaging retrieve pinned interface headers on first use and check a fixed SHA-256 digest. The Stream Deck packaging command installs a pinned Elgato CLI under build. For the optional Windows ML comparison see [voice test requirements](Voices.md). FFmpeg with libopus and a Windows desktop speech recognizer enable the optional codec and dictation checks.
 
 Packaging creates `dist\RelaySetup.exe`, a portable ZIP and SHA256SUMS.txt. The Stream Deck plugin is separate and included in the hashes if built first. Build the installer from a clean checkout. The installer refuses a staging payload whose file list disagrees with its allowlist.
+
+## 0.7.0 comparisons, mixer levels and profiles
+
+The following checks run with the offline suite. Use `-RequireSpeech` on [ProfileWorkTests.ps1](../tests/ProfileWorkTests.ps1) to require an installed US English recognizer and a Windows voice.
+
+- [Quick editor](../tests/QuickCompareTests.cs) uses a private desktop for keyboard focus and the simulated audio engine for monitor isolation. A generated 48,000-frame B1 test checks that comparison audio stays out of the send. Three synthetic A/B pairs match within 0.0001 LUFS in the test fixture. Real perceived loudness can differ.
+- [Signal check](../tests/SignalTests.cs) verifies old and new replies, stale data and four languages. [Mixer tests](../native/tests/SignalTests.inl) include simultaneous readers and generated Windows queue interruptions.
+- [Held endings](../tests/SceneEndTests.cs) check the synthetic mix, overlapping scenes, 1,000 cancel and re-press cycles, stale releases, focus and simulated controller loss.
+- [App profiles](../tests/ProfileWorkTests.cs) exercise two different mapped boards, a busy loader, 1,000 changes to the foreground match, cancellation, queued speech, private backup cleanup and live controls while offline work waits. Inputs are simulated. No actual game, controller or Windows device is measured here.
 
 ## 0.6.5 backup paths
 
