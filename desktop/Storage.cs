@@ -100,8 +100,14 @@ namespace Relay
         public void RememberFiles(Dictionary<string,string> done){
             foreach(var pair in done)Set("watch:"+pair.Key,pair.Value);
         }
+        // A temporary sibling allows an atomic replace without appending a
+        // GUID to a potentially long filename. SQLite also needs journal space.
+        internal static string BackupTemp(string path){
+            string folder=Path.GetDirectoryName(Path.GetFullPath(path));
+            return Path.Combine(folder,Guid.NewGuid().ToString("N")+".tmp");
+        }
         public void Backup(string path){
-            string temp=Path.GetFullPath(path)+"."+Guid.NewGuid().ToString("N")+".tmp";
+            string temp=BackupTemp(path);
             try{
                 Sql("VACUUM INTO ?",temp);
                 using(var copy=new Storage(temp)){

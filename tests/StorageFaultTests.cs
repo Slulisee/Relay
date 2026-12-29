@@ -137,6 +137,15 @@ namespace Relay
             string folder=Path.Combine(home,"Profile"),backup=Path.Combine(home,"known-good.zip");
             Environment.SetEnvironmentVariable("RELAY_DATA",folder);
             Open(folder);string old=c.Pads[0].Name;
+            // The previous suffix made the SQL target 253 characters and
+            // left no room for the Windows SQLite journal in a standard app.
+            string longPath=Path.Combine(home,new string('d',Math.Max(8,216-home.Length-4))+".db");
+            using(var src=new Storage(Path.Combine(home,"long-backup.db"))){
+                src.Set("test","old");src.Backup(longPath);
+                src.Set("test","new");src.Backup(longPath);
+                using(var restored=new Storage(longPath))
+                    Check(restored.Read("test")=="new","long database filename can be backed up, replaced and reopened");
+            }
             CheckLibraryMemory(home);
             CheckDeferredShapes(home);
             await c.BackupLibrary(backup);

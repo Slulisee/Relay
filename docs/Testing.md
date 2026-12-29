@@ -1,6 +1,6 @@
 # Build, tests and remaining work
 
-Relay 0.6.4 is a **Windows x64 preview**. Use these results as examples from specific runs. It has separate simulated-host and hardware tests. No test in the default build opens a real audio callback or arms a real microphone.
+Relay 0.6.5 is a **Windows x64 preview**. Use these results as examples from specific runs. It has separate simulated-host and hardware tests. No test in the default build opens a real audio callback or arms a real microphone.
 
 ## Build from a checkout
 
@@ -24,6 +24,10 @@ The last command opens a separate simulation library and synthetic host. Exit th
 The extensions suite runs 50 [OBS checks](../tests/ObsTests.cs) against a fake WebSocket server on loopback. It requires Node.js 22+ and free loopback port 47632. The VST3 build and packaging retrieve pinned interface headers on first use and check a fixed SHA-256 digest. The Stream Deck packaging command installs a pinned Elgato CLI under build. For the optional Windows ML comparison see [voice test requirements](Voices.md). FFmpeg with libopus and a Windows desktop speech recognizer enable the optional codec and dictation checks.
 
 Packaging creates `dist\RelaySetup.exe`, a portable ZIP and SHA256SUMS.txt. The Stream Deck plugin is separate and included in the hashes if built first. Build the installer from a clean checkout. The installer refuses a staging payload whose file list disagrees with its allowlist.
+
+## 0.6.5 backup paths
+
+A clean rebuild in a deeply nested directory produced a 253-character temporary database name. In the 0.6.4 desktop process, Windows SQLite could open a 251-character target but failed at 252 on the test PC. The new backup uses a short random sibling filename in the same folder. [Storage tests](../tests/StorageFaultTests.cs) replace and reopen a long database name. [Library tests](../tests/LibraryTests.cs) replace and restore a ZIP with a long destination name. Normal Windows limits still apply to the full destination, its directory and the media tree.
 
 ## 0.6.4 recording, recovery and emergency controls
 

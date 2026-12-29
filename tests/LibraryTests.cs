@@ -145,7 +145,11 @@ namespace Relay
             bool blocked=false;
             try{c.RenderBatch(new[]{p},folder);}catch(IOException){blocked=true;}
             Check(blocked,"batch excludes watched folders");
-            string backup=Path.Combine(home,"private.zip");await c.BackupLibrary(backup);
+            // A long user-selected filename must not lengthen the temporary ZIP.
+            string backup=Path.Combine(home,new string('p',Math.Max(8,229-home.Length-5))+".zip");
+            await c.BackupLibrary(backup);
+            await c.BackupLibrary(backup);
+            Check(File.Exists(backup)&&!Directory.GetFiles(home,"*.tmp").Any(),"long ZIP backup replaces cleanly");
             var restore=Path.Combine(home,"restore");ZipFile.ExtractToDirectory(backup,restore);
             var restored=new Controller();restored.Initialize(restore,true);
             Check(restored.Pads.Count==9&&restored.Pads.All(x=>!x.Missing&&Media.Digest(x.File)==x.Hash)&&restored.Settings.SmartBoards.ContainsKey("Quick"),"verified ZIP opens with independent database, settings and all referenced media");

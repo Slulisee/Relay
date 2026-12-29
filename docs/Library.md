@@ -57,4 +57,6 @@ Relay verifies the decoded audio's size and SHA-256 before copying. It skips exi
 
 ## If a write fails
 
+If an older version reports “unable to open database file” while backing up a deeply nested profile, update to 0.6.5. Temporary files now use short independent names beside their destinations. If trouble persists, choose a short, writable local folder outside the library and watched folders and check free space.
+
 If the database or disk is full, an edit can be rolled back automatically. Free space, retry the edit and check the result after reopening. If a pre-upgrade backup fails, Relay closes without replacing settings. Preserve the whole data folder before investigating. If a library file is unreadable, restore a verified backup into a fresh data directory with Relay closed. Never place an old database next to a different copy's log files.

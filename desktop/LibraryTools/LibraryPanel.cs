@@ -18,7 +18,7 @@ namespace Relay
         }
         public string SupportReport(){
             return String.Join("\n",new[]{
-                "Relay 0.6.4 · Windows "+Environment.OSVersion.Version,
+                "Relay 0.6.5 · Windows "+Environment.OSVersion.Version,
                 simulated?"Simulation":Settings.Standalone?"Standalone":"Voicemeeter",
                 State.Attached?"Attached":"Disconnected",
                 State.Rate+" Hz · "+State.Frames+" frames · "+Wire.F(State.CallbackUs)+" µs",
@@ -28,7 +28,7 @@ namespace Relay
             });
         }
         internal async Task BackupLibrary(string file){
-            string dbCopy=media.Temp(".db"),temp=Path.GetFullPath(file)+"."+Guid.NewGuid().ToString("N")+".tmp";
+            string dbCopy=media.Temp(".db"),temp=Storage.BackupTemp(file);
             try{
                 if(Below(Path.GetDirectoryName(Path.GetFullPath(file)),Root))throw new IOException("Choose a folder outside the Relay data folder.");
                 SaveSettings(true);
