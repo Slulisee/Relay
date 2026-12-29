@@ -205,10 +205,11 @@ std::string Controller::execute(std::string line){
         }
         uint64_t serial=0;
         if(op=="VOICE"){
-            require(args.size()==6||args.size()==7,"Expected ID, amount, pitch, tone, room and optional voice lock");
+            require(args.size()==6||args.size()==7||args.size()==9,"Expected ID, amount, pitch, tone, room and optional lock, studio, formant");
             auto voice=num(args[1],0,24);
             num(args[2],0.f,1.f);num(args[3],-12.f,12.f);num(args[4],0.f,1.f);num(args[5],0.f,1.f);
             bool failQuiet=args.size()==6||flag(args[6]);
+            if(args.size()==9){flag(args[7]);num(args[8],-6.f,6.f);}
             require(!voice||(has(snapshot,Live|Route|Online)&&!(snapshot&Mute)),"Arm B1 before selecting a voice");
             require(!voice||selectedChannel.load()!=0,"Confirm a microphone channel first");
             serial=++mixer.voiceSerial;
@@ -457,10 +458,13 @@ std::string Controller::dispatch(const Args& a,std::unique_ptr<Clip>& incoming,u
         c.op=Op::SetVoice;c.voiceSerial=serial;
         c.voice={num(a[1],0,24),num(a[2],0.f,1.f),num(a[3],-12.f,12.f),num(a[4],0.f,1.f),num(a[5],0.f,1.f)};
         c.voice.lock=a.size()==6||flag(a[6]);
+        if(a.size()==9&&c.voice.id>=21){
+            c.voice.studio=flag(a[7]);c.voice.formant=num(a[8],-6.f,6.f);
+        }
         require(!c.voice.id||settings.channel,"Confirm a microphone channel first");
         require(!c.voice.id||((flags&Live)&&!(flags&Mute)),"Arm B1 before selecting a voice");
     }else if(op=="PLAY"){
-        arity(13);
+        require(a.size()==13||a.size()==18,"Incorrect number of PLAY parameters");
         auto& p=c.play;
         p.id=id(a[1]);p.token=id(a[2]);p.preview=flag(a[3]);p.loop=flag(a[4]);
         require(p.preview?bool(flags&Headphones):((flags&Live)&&!(flags&Mute)),
@@ -479,17 +483,26 @@ std::string Controller::dispatch(const Args& a,std::unique_ptr<Clip>& incoming,u
         p.fadeIn=int(double(num(a[9],0.f,300000.f))*sr*.001);
         p.fadeOut=int(double(num(a[10],0.f,300000.f))*sr*.001);
         p.group=num(a[11],0,INT_MAX);p.copies=num(a[12],1,32);
+        if(a.size()==18){
+            p.liveSend=num(a[13],0.f,2.f);
+            p.monitorSend=num(a[14],0.f,2.f);
+            p.duck=flag(a[15]);
+            p.others=num(a[16],0,2);
+            int overlap=int(std::lround(double(num(a[17],0.f,200.f))*sr*.001));
+            if(p.loop)p.crossfade=std::min(overlap,(p.end-p.start)/2);
+        }
         if(p.clip->stream){
             const auto headEnd=p.clip->headStart+int(p.clip->pcm.size()/2);
             p.residentEnd=p.start>=p.clip->headStart&&p.start<headEnd?std::min(headEnd,p.end):p.start;
+            require(p.crossfade<=p.residentEnd-p.start,"Reload at the trim start to crossfade this loop");
             if(p.residentEnd<p.end){
                 p.stream=streamer.start(p.clip->stream,p.residentEnd,p.end,p.loop);
                 require(p.stream,"Too many active sound streams");
             }
         }
-    }else if(op=="RELEASE"||op=="STOPID"||op=="PAUSE"){
+    }else if(op=="RELEASE"||op=="STOPID"||op=="STOPGROUP"||op=="PAUSE"){
         arity(2);c.id=id(a[1]);
-        c.op=op=="RELEASE"?Op::Release:op=="STOPID"?Op::StopId:Op::Pause;
+        c.op=op=="RELEASE"?Op::Release:op=="STOPID"?Op::StopId:op=="STOPGROUP"?Op::StopGroup:Op::Pause;
     }else return "ERR\tUnknown command";
     if(!mixer.send(c,flags)){
         if(c.play.stream)c.play.stream->release();

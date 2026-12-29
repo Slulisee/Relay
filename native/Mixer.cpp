@@ -134,7 +134,7 @@ bool Mixer::send(Command c,uint64_t expectedState)noexcept {
     if(c.op==Op::SetVoice&&c.voice.id&&(!has(flags,Route|Live)||(flags&Mute)))return false;
     if(queue.push(c))return true;
     if(c.op==Op::Trigger)c.play.clip->refs.fetch_sub(1);
-    if(c.op==Op::Release || c.op==Op::StopId)stopSounds();
+    if(c.op==Op::Release || c.op==Op::StopId || c.op==Op::StopGroup)stopSounds();
     ++metrics.overflows;
     return false;
 }
@@ -146,6 +146,9 @@ void Mixer::fade(Slot& s)noexcept {
 void Mixer::trigger(const Play& p)noexcept {
     auto reject=[&](){auto discarded=p;discarded.releaseClip();++metrics.drops;};
     if(p.clip->rate!=sr||p.start<0||p.end>p.clip->frames()||p.end<=p.start){reject();return;}
+    if(p.crossfade<0||p.crossfade>(p.end-p.start)/2||
+       (p.crossfade&&(!p.loop||p.start<p.clip->headStart||
+          p.start+p.crossfade>p.clip->headStart+int(p.clip->pcm.size()/2)))){reject();return;}
     if(p.clip->stream){
         const auto trimmed=p.stream?p.residentEnd:p.end;
         if(trimmed<p.start||trimmed>p.end||
@@ -160,7 +163,8 @@ void Mixer::trigger(const Play& p)noexcept {
         for(int i=0;i<limit;i++){
             Slot& s=slots[i];
             if(!s.clip){if(!dest)dest=&s;continue;}
-            if((p.group>0&&p.group==s.group)||p.token==s.token)fade(s);
+            if(p.token==s.token||(p.liveSend>0&&((p.group>0&&p.group==s.group)||
+                (p.others==StopOthers&&p.id!=s.id))))fade(s);
             if(!s.clip){if(!dest)dest=&s;continue;}
             if(!oldest || s.order<oldest->order)oldest=&s;
             if(p.id==s.id){
@@ -184,8 +188,15 @@ void Mixer::trigger(const Play& p)noexcept {
     }
     *dest=Slot{};
     static_cast<Play&>(*dest)=p;
-    dest->gainLeft=p.gain*(1-std::max(0.f,p.pan));
-    dest->gainRight=p.gain*(1+std::min(0.f,p.pan));
+    const float monitor=p.gain*(p.preview?1:p.monitorSend);
+    dest->gainLeft=monitor*(1-std::max(0.f,p.pan));
+    dest->gainRight=monitor*(1+std::min(0.f,p.pan));
+    dest->gain=p.gain*p.liveSend;
+    if(p.crossfade){
+        dest->fadeStep=1.f/std::max(1,p.crossfade-1);
+        dest->fadeIn=std::min(p.fadeIn,p.end-p.start-p.crossfade);
+        dest->fadeOut=0;
+    }
     dest->pos=p.start;
     dest->order=++playingOrder;
 }
@@ -213,6 +224,7 @@ void Mixer::consume(uint64_t state)noexcept {
             if(!c.voice.id || (state&Live&&settings.channel)){
                 effect=c.voice;
                 voice->setNeuralLock(effect.lock);
+                voice->setStudio(effect.studio,effect.formant);
                 if(!effect.id)voice->reset();
                 else voice->set(effect.id,effect.amount,effect.pitch,effect.tone,effect.room);
                 auto serial=silenceUntilReady.load();
@@ -229,10 +241,12 @@ void Mixer::consume(uint64_t state)noexcept {
             break;
         case Op::Release:
         case Op::StopId:
+        case Op::StopGroup:
         case Op::Pause:
             for(auto& s:slots)if(s.clip){
                 if(c.op==Op::Release){if(s.token==c.id)fade(s);}
                 else if(c.op==Op::StopId){if(s.id==c.id&&!s.preview)fade(s);}
+                else if(c.op==Op::StopGroup){if(s.group==c.id&&c.id>0&&!s.preview)fade(s);}
                 else if(s.id==c.id && !s.release && !s.preview)s.paused=!s.paused;
             }
             break;
@@ -357,6 +371,18 @@ void Mixer::render(Block& b,uint64_t state)noexcept {
     std::array<Slot*,Tails+TailCount> playing{};
     int n=0;
     for(auto& s:slots)if(s.clip&&!s.paused)playing[n++]=&s;
+    // The newest active muter owns the gate. Older muters resume in order
+    // without pausing, restarting or reallocating any other playhead.
+    auto latestMuter=[&]()noexcept{
+        Slot* found=nullptr;
+        for(int k=0;k<n;k++){
+            auto* s=playing[k];
+            if(!s->release&&!s->preview&&s->liveSend>0&&s->others==MuteOthers&&
+               (!found||s->order>found->order))found=s;
+        }
+        return found;
+    };
+    auto* muter=latestMuter();
     for(int i=0;i<b.frames;i++){
         float x=clean(l[i]),y=clean(r[i]);
         left=std::max(left,std::abs(x));right=std::max(right,std::abs(y));
@@ -374,6 +400,8 @@ void Mixer::render(Block& b,uint64_t state)noexcept {
 
         float pl=0,pr=0,hl=0,hr=0,ql=0,qr=0;
         bool pad=false;
+        if(muter&&!muter->clip)muter=latestMuter();
+        const int solo=muter?muter->id:0;
         for(int k=0;k<n;){
             auto& s=*playing[k];
             float leftSample,rightSample;
@@ -388,18 +416,34 @@ void Mixer::render(Block& b,uint64_t state)noexcept {
                 const float* sample=s.clip->pcm.data()+size_t(s.pos-s.clip->headStart)*2;
                 leftSample=sample[0];rightSample=sample[1];
             }
+            // The first crossfade frames are resident even for streamed pads.
+            // Mix their contribution once, then skip the consumed head on wrap.
+            if(s.crossfade&&s.end-s.pos<=s.crossfade){
+                int j=s.crossfade-(s.end-s.pos);
+                float t=s.crossfade==1?.5f:j*s.fadeStep;
+                const float* head=s.clip->pcm.data()+size_t(s.start+j-s.clip->headStart)*2;
+                leftSample+=(head[0]-leftSample)*t;
+                rightSample+=(head[1]-rightSample)*t;
+            }
             float gain=1;
-            if(s.fadeIn&&s.pos-s.start<s.fadeIn)gain*=float(s.pos-s.start)/s.fadeIn;
+            if(s.fadeIn&&s.firstPass&&s.pos-s.start<s.fadeIn)gain*=float(s.pos-s.start)/s.fadeIn;
             if(s.fadeOut&&s.end-s.pos<=s.fadeOut)gain*=float(s.end-1-s.pos)/s.fadeOut;
             if(s.release)gain*=float(s.release)/releaseFrames;
+            if(!s.preview){
+                const float targetGain=solo&&solo!=s.id?0.f:1.f;
+                if(!s.started){s.started=true;s.gate=targetGain;}
+                else if(s.gate!=targetGain)ramp(s.gate,targetGain,step);
+                gain*=s.gate*(s.duck?duck:1.f);
+            }
             float vl=leftSample*gain,vr=rightSample*gain;
             if(s.preview){ql+=vl*s.gainLeft;qr+=vr*s.gainRight;}
             else if(live){
                 pl+=vl*s.gain;pr+=vr*s.gain;
-                hl+=vl*s.gainLeft;hr+=vr*s.gainRight;pad=true;
+                hl+=vl*s.gainLeft;hr+=vr*s.gainRight;
+                pad|=s.gain>0&&gain>0;
             }
             ++s.pos;
-            if(s.loop&&s.pos>=s.end)s.pos=s.start;
+            if(s.loop&&s.pos>=s.end){s.pos=s.start+s.crossfade;s.firstPass=!s.crossfade;}
             if((s.release&&!--s.release)||s.pos>=s.end){s.clear();playing[k]=playing[--n];}
             else ++k;
         }
@@ -409,13 +453,13 @@ void Mixer::render(Block& b,uint64_t state)noexcept {
         modified[i]=live&&(pad||center||fx||locked);
         if(modified[i]){
             touched=true;
-            l[i]=limitMix(clean(x+pl*duck*liveLevel));
-            r[i]=limitMix(clean(y+pr*duck*liveLevel));
+            l[i]=limitMix(clean(x+pl*liveLevel));
+            r[i]=limitMix(clean(y+pr*liveLevel));
         }
         if(phones){
             const auto sidetone=hear?m*voiceMonitor:0;
-            a[i]=cue(a[i],clean(ql*settings.local+hl*monitorLevel*duck+sidetone));
-            z[i]=cue(z[i],clean(qr*settings.local+hr*monitorLevel*duck+sidetone));
+            a[i]=cue(a[i],clean(ql*settings.local+hl*monitorLevel+sidetone));
+            z[i]=cue(z[i],clean(qr*settings.local+hr*monitorLevel+sidetone));
         }
         peak=std::max({peak,std::abs(clean(l[i])),std::abs(clean(r[i]))});
         local=std::max({local,std::abs(clean(a[i])),std::abs(clean(z[i]))});

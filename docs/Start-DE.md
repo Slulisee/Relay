@@ -2,12 +2,12 @@
 
 Mit Relay kannst du Sounds über dein Mikrofon abspielen und deine Stimme verändern. Zum Ausprobieren reichen Kopfhörer. Für den Sprachchat brauchst du Voicemeeter Potato oder ein virtuelles Audiokabel.
 
-[Download für Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.1.0) · [Handbuch auf Englisch](Handbook.md) · [Zurück zur Übersicht](../README.md)
+[Download für Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.2.0) · [Handbuch auf Englisch](Handbook.md) · [Zurück zur Übersicht](../README.md)
 
 ## Installation
 
 1. Lade unter **Assets** die Datei **RelaySetup.exe** und die Prüfsummen **SHA256SUMS.txt** herunter. Diese Vorabversion ist unsigniert. Öffne PowerShell im Downloadordner und vergleiche die Ausgabe von `Get-FileHash .\RelaySetup.exe` mit der Zeile für den Installer.
-2. Öffne die EXE und wähle **Install Relay**. Alternativ kannst du **Relay-Windows-x64.zip** vollständig entpacken und **Relay.exe** starten. Beide Varianten speichern deine Bibliothek unter `%LOCALAPPDATA%\Relay`.
+2. Öffne die EXE und wähle **Relay installieren**. Alternativ kannst du **Relay-Windows-x64.zip** vollständig entpacken und **Relay.exe** starten. Beide Varianten speichern deine Bibliothek unter `%LOCALAPPDATA%\Relay`.
 3. Über das Reglersymbol oben rechts gelangst du zu **Preferences → Appearance & language → Language → Deutsch**. Unter **Einstellungen → Design & Sprache** kannst du auch Farben, Pad-Größe und Bewegungen anpassen.
 
 ## Erst mal nur auf dem Kopfhörer
@@ -31,3 +31,8 @@ Wähle **Mikrofon prüfen**. Bleib zwei Sekunden still und sprich dann vier Seku
 - **F2** öffnet den Editor. **Strg+M** schaltet die kompakte Ansicht ein oder aus.
 - Bei doppelter Stimme deaktiviere **Mithören** oder das direkte Monitoring am Interface. Bei `0x8889000A` kann ein anderes Programm den Kopfhörer exklusiv belegen.
 - Vor einem Update Relay im Infobereich beenden und die Bibliothek sichern. Die Deinstallation über Windows lässt die persönlichen Dateien erhalten.
+
+
+## Relay 0.2
+
+**B1 prüfen** zeigt aktive Aufnahmesitzungen ohne Testton. Unter **Bibliothek** kannst du Suchanfragen speichern, lokale Ordner überwachen und eine private ZIP-Sicherung anlegen. Mit **Stimmlabor** vergleichst du eine Aufnahme vor dem Senden.

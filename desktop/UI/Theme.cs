@@ -258,7 +258,7 @@ namespace Relay
                <Track x:Name='PART_Track' IsDirectionReversed='True' Orientation='Vertical' Focusable='False'>
                 <Track.DecreaseRepeatButton><RepeatButton Command='ScrollBar.PageUpCommand' Focusable='False'><RepeatButton.Template><ControlTemplate TargetType='RepeatButton'><Border Background='Transparent'/></ControlTemplate></RepeatButton.Template></RepeatButton></Track.DecreaseRepeatButton>
                 <Track.IncreaseRepeatButton><RepeatButton Command='ScrollBar.PageDownCommand' Focusable='False'><RepeatButton.Template><ControlTemplate TargetType='RepeatButton'><Border Background='Transparent'/></ControlTemplate></RepeatButton.Template></RepeatButton></Track.IncreaseRepeatButton>
-                <Track.Thumb><Thumb MinHeight='26' Margin='1,0,2,0'><Thumb.Template><ControlTemplate TargetType='Thumb'><Border x:Name='bar' Background='#505864' CornerRadius='4'/><ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='bar' Property='Background' Value='#91A3B4'/></Trigger></ControlTemplate.Triggers></ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
+                <Track.Thumb><Thumb MinHeight='26'><Thumb.Template><ControlTemplate TargetType='Thumb'><Grid Background='Transparent'><Border Width='5' x:Name='bar' Background='#98505864' CornerRadius='2.5'/></Grid><ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='bar' Property='Width' Value='8'/><Setter TargetName='bar' Property='Background' Value='#718196'/></Trigger></ControlTemplate.Triggers></ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
                </Track>
               </Grid></ControlTemplate>
               </Setter.Value></Setter></Style>");

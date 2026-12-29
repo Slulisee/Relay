@@ -10,7 +10,7 @@ $fx=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'
 $dest=[IO.Path]::GetFullPath([IO.Path]::Combine($root,$OutDir))
 New-Item -ItemType Directory -Force -Path $dest | Out-Null
 if(!$DesktopOnly){& "$root\native\build.ps1" -SkipTest:$SkipTest}
-$components='RelayEngine','RelayCodec','RelayCapture','RelayNeural'
+$components='RelayEngine','RelayCodec','RelayCapture','RelayNeural','RelayRouteCheck'
 foreach($component in $components){
   $file="$root\native\out\Release\$component.exe"
   if(Test-Path -LiteralPath $file){Copy-Item -LiteralPath $file -Destination $dest -Force}

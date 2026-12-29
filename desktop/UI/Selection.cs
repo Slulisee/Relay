@@ -69,11 +69,13 @@ namespace Relay
             var panel=PanelView("Edit "+picked.Count+" pads");
             Add(panel,Note("This batch uses the selection captured when you opened the editor. Ctrl+Z undoes a batch in one step."),0);
             if(picked.Count<=64)Add(panel,Btn("Build a scene in board order",()=>OpenSequence(ChainSounds(picked)),"board",LilacDim,Lilac));
+            Add(panel,Btn("Export WAV files",()=>ExportMany(picked),"wave"));
             var tags=Entry("","Add tags");tags.MaxLength=200;
             var prefix=Entry("","Add name prefix");prefix.MaxLength=40;
             Add(panel,Pair(Labeled("Add tags",Field(tags)),Labeled("Prefix",Field(prefix))));
             double gain=0;
             Add(panel,Tune("Adjust gain",-18,18,0,.5,Db,x=>gain=x),14);
+            if(picked.Any(p=>p.VolumeLocked))Add(panel,Note("Volume-locked pads keep their gain, sends, pan and normalization.",Gold,12),5);
             string unchanged="Keep individual values";
             string board=unchanged,mode=unchanged,favorite=unchanged,normalize=unchanged;
             var on=new List<string>{unchanged,"On","Off"};
@@ -104,8 +106,10 @@ namespace Relay
                     if(board!=unchanged)p.Board=board;
                     if(mode!=unchanged)p.Mode=mode;
                     if(favorite!=unchanged)p.Favorite=favorite=="On";
-                    if(normalize!=unchanged)p.Normalize=normalize=="On";
-                    p.GainDb=Math.Max(-60,Math.Min(12,p.GainDb+gain));
+                    if(!p.VolumeLocked){
+                        if(normalize!=unchanged)p.Normalize=normalize=="On";
+                        p.GainDb=Math.Max(-60,Math.Min(12,p.GainDb+gain));
+                    }
                     if(prefix.Text.Length>0)p.Name=prefix.Text+p.Name;
                     if(!String.IsNullOrWhiteSpace(tags.Text))p.Tags=(p.Tags+" "+tags.Text.Trim()).Trim();
                     if(shortcuts!=unchanged)p.Key=shortcuts=="Clear bindings"?"":"Ctrl+Alt+F"+(updates.Count+1);

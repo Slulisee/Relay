@@ -21,6 +21,8 @@ The [build script](../native/build.ps1) locates MSVC using vswhere. Its default 
 
 ### Explicit live diagnostics
 
+For a passive Windows client count or optional endpoint level check, open [Check B1](RouteCheck.md). It can run independently of the audio engine. The following separate tools test the Voicemeeter integration itself.
+
 Close an existing Relay engine before using the independent command-line diagnostics. Inspect reads the current running Potato instance and checks device identity. A pass test **attaches** an OUT callback for the requested 1–600 seconds with dry pass-through and reports the measured block size, callback count, mean, maximum and misses. It never arms pads, changes voice or writes a Voicemeeter parameter. Use an isolated audio session for these tests.
 
 ```powershell
@@ -69,13 +71,15 @@ Mic replay is opt-in. The ring stores pre-voice, pre-pad samples, with optional 
 | INSPECT, ATTACH, DETACH, QUIT | Inspect configuration, connect disarmed, disconnect, or close and terminate. |
 | ARM 0/1, MUTE 0/1, STOP | Explicit disarm/arm, latch/unlatch application mute, or stop all clips without changing voice. Unmute returns to disarmed. |
 | OPTIONS channel monitor listen liveGain localGain duckDb center | Channel 0 keeps stereo dry and blocks voice effects. 1 uses left, 2 right, 3 the average. Switches are 0/1. Gains are 0–4 linear. Ducking is 0–40 dB. |
-| VOICE id amount pitch tone room [lock] | 0 Clean, 1–20 DSP, 21–24 neural color. Amount, tone and room span 0–1, pitch −12 to +12 semitones. Lock defaults to 1. Locked warm-up or a missing profile can hold speech silent. Select Clean or another valid voice to clear. Lock 0 permits aligned fallback on neural misses. |
+| VOICE id amount pitch tone room [lock [studio formant]] | 0 Clean, 1–20 DSP, 21–24 neural color. Amount, tone and room span 0–1, pitch −12 to +12 semitones. Lock defaults to 1. Locked warm-up or a missing profile can hold speech silent. Select Clean or another valid voice to clear. Lock 0 permits aligned fallback on neural misses. The optional studio flag and formant shift from −6 to +6 semitones apply to neural IDs only. |
 | LOAD id path [startFrame], CACHED id, UNLOAD id | Load an .f32 clip, check current-rate availability or retire a cached clip. Active instances keep their reference. |
-| PLAY id token preview loop gain pan startFrame endFrame fadeInMs fadeOutMs group maxCopies | Positive ID and token. Preview 1 uses only A1, even when disarmed. Gain 0–4 linear. Local pan −1 to +1. End 0 means file end, otherwise exclusive. Group 0 means none. Maximum copies 1–32 within the active slot budget. |
-| RELEASE token, STOPID id, PAUSE id | Release one token, stop live copies of a clip, or toggle pause for its live copies. |
+| PLAY id token preview loop gain pan startFrame endFrame fadeInMs fadeOutMs group maxCopies [liveSend monitorSend duck otherPads crossfadeMs] | Positive ID and token. Preview 1 uses only A1, even when disarmed. Gain 0–4 linear. Local pan −1 to +1. End 0 means file end, otherwise exclusive. Group 0 means none. Maximum copies 1–32 within the active slot budget. The optional five fields are a single extension. Both sends use 0–2 linear, duck is 0 or 1, otherPads is 0 mix / 1 mute / 2 stop, crossfade spans 0–200 ms. Defaults are 1, 1, 1, 0, 0. |
+| RELEASE token, STOPID id, STOPGROUP group, PAUSE id | Release one token, stop live copies of a clip, stop a positive live group, or toggle pause for live copies. |
 | REPLAY seconds, SAVE seconds path | Select 0, 5, 15 or 30 seconds of mic history. Save up to the last requested 1–30 seconds to a new .wav file. |
 | CAPTURE BEGIN, CAPTURE END path, CAPTURE CANCEL | Begin a mic recording, save as a new WAV, or discard. |
 | LOCK, UNLOCK | Local session transitions. Lock invalidates live playback and history. |
+
+The [pad controls](PadMix.md) share a single playhead per trigger. Crossfaded loops consume the blended head at the seam. Streamed clips require the overlap to fit the 250 ms resident region. LOAD with the intended trim start before triggering a streamed crossfade.
 
 STATUS reports these tab-delimited fields at zero-based positions.
 

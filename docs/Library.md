@@ -1,0 +1,45 @@
+# Find, organize and move sounds
+
+Use **Preferences → Library tools** or the **…** beside the board name. A board contains pads. A board folder groups several boards in the sidebar. A saved search is a live list of matching sounds from any board. A watched folder imports local audio files. These are separate controls.
+
+## Make a quick-reaction board
+
+1. On a pad, choose **F2**, add the tag `reaction` and save. Repeat on another sound. You can also select pads with Ctrl+click and use **Edit batch**.
+2. Press **Ctrl+K** and type `tag:reaction <3s`. Search always looks across the library.
+3. Open **… → Save search** and call it *Quick reactions*. Clear the search field to see that saved view. It will update as you edit pads.
+4. Choose the saved view, clear the search box and open **Library tools** to revise or remove its query. Removing a saved search leaves all pads in place. Importing while viewing search results on a virtual board uses your first ordinary board.
+
+| Try | What it finds |
+|---|---|
+| `"glass ping"` | A phrase in names, tags, transcript, board, key or source filename |
+| `board:"Sound FX" star:true` | Starred pads on a matching board |
+| `folder:Game group:radio` | Pads in a matching board folder and playback group |
+| `loop:true >5s` | Loops whose edited duration exceeds five seconds |
+| `mode:restart key:F8` | Restart playback and an exact shortcut |
+| `file:ding` | A filename containing *ding*. Imported packs omit the original filename. |
+| `missing:true` | Missing library audio detected at launch. Right-click a sound and use **Relink file**. |
+
+To group ordinary boards, choose one under **Board folders**, type a folder name and press **Apply folder**. Give other boards the same folder name. **Clear folder** takes the board out of the group.
+
+## Import new drops from a folder
+
+1. Select the destination under **Board folders**. Choose whether to include subfolders. Click **Choose folder to watch** and pick a local folder containing only sounds you want in Relay. Existing audio files are included in the first scan.
+2. Relay imports copies automatically while running. **Scan now** requests an early pass. A live output, a recording or another library job delays the scan. By default a foreground app with an assigned board delays it too.
+3. Use **Paused** to suspend one folder or **Unwatch** to remove the rule. Removing the rule or deleting an original file leaves imported copies intact.
+
+Relay supports twelve non-overlapping local folders outside its own data directory. It skips linked paths, hidden files and temporary files. File notifications are combined and a periodic scan catches missed events. The scanner compares the path, target board, time and size, waits for writes to settle, then compares decoded audio hashes within a board. Each pass considers up to 128 candidates. A changed file can add a new sound without replacing existing edits. If you undo an import, the unchanged file stays skipped. Import it manually to bring it back. Failed imports are reported locally in **Library tools** and `Last import.txt`. Reopen the panel for new errors. These messages can contain personal paths.
+
+## Perform and export
+
+- Open **… → Now playing** to see active pads across boards. Stop one pad or an exclusive group. **Stop sounds** also cancels upcoming cues. See [Pad mix](PadMix.md) and [Setlists](Setlists.md).
+- For a single WAV, right-click the pad and choose **Export clip**. Choose **Prepare WAV drag** for a temporary file. Drag the dark button to a receiving app that copies files immediately. For DAWs that reference audio in place, export a permanent WAV first. Closing the panel removes the temporary file when possible.
+- For many WAVs, Ctrl+click the pads and open **Edit batch → Export WAV files**. Choose a local parent folder outside Relay data and watched folders. Relay writes a new numbered folder. Multiple sounds with the same name retain their order.
+- Use **Export pack** to share a board. It contains complete source audio including trimmed regions, transcripts, names and edits. It removes local paths and keyboard shortcuts. **Import pack** checks the manifest and media, then shows the proposed board name, overlaps, transcripts, linked voice changes and sample titles. Cancel to discard the staged media. Accept to create a new board without playing a sound. Limits are 5,000 pads, 16 MiB of manifest text, four hours per source and 8 GiB total uncompressed data.
+
+## Back up and restore
+
+**Library tools → Back up to ZIP** creates a personal archive of `Relay.db` and each referenced media file. It includes local paths, settings, watched folders, shortcuts and transcripts. Keep this archive private. A missing or damaged file can prevent the backup from finishing. Relink it and retry. A separate verified database snapshot in `Backups` precedes the first upgrade from 0.1. The snapshot alone contains no audio.
+
+For a complete migration including personal voice profiles, quit Relay via the tray and copy the entire `%LOCALAPPDATA%\Relay` folder. Save the original on the destination PC before making changes. To restore a library ZIP, close Relay, keep the previous data folder under a different name, and extract your own ZIP into a fresh `%LOCALAPPDATA%\Relay` folder. Confirm that `Relay.db` and `Media` sit directly in that folder. Avoid mixing sidecar files from different databases. Review watched folders and selected devices on the new machine before enabling live output.
+
+For troubleshooting, **Activity → Copy anonymous report** copies version, audio configuration type, sizes, counters and booleans. It excludes device names, window titles, transcripts, paths and free-form log messages. Check any screenshots before sharing them.

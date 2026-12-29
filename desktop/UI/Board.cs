@@ -74,7 +74,7 @@ namespace Relay
         void ChooseBoard()
         {
             var options=new List<Tuple<string,Action>>();
-            foreach(string page in special.Concat(app.Boards).Distinct(StringComparer.OrdinalIgnoreCase))
+            foreach(string page in special.Concat(app.BoardViews()).Distinct(StringComparer.OrdinalIgnoreCase))
             {
                 string name=page; options.Add(Item((page==app.Board?"✓  ":"     ")+name,()=>SelectBoard(name)));
             }
@@ -86,13 +86,14 @@ namespace Relay
             var actions=new List<Tuple<string,Action>> {
                 Item("New board",()=>BoardName(false)), Item("All sounds",()=>SelectBoard("All sounds")),
                 Item("Starred",()=>SelectBoard("Starred")),Item("Recent",()=>SelectBoard("Recent")),
-                Item("Select multiple",()=>SelectionMode(true)),Item("Undo last edit",app.Undo),null,
+                Item("Library tools",OpenLibrary),Item("Now playing",OpenPlaying),Item("Select multiple",()=>SelectionMode(true)),Item("Undo last edit",app.Undo),null,
                 Item("Import folder…",ImportFolder),Item("Import pack…",ImportPack),Item("Export pack…",ExportPack),
                 Item("Paste copied files",PasteFiles),null,
-                Item("Scenes",OpenScenes),Item("Capture and replay",OpenCapture),Item("Text to speech",OpenSpeech),Item("Create effect",OpenEffects),Item("Hotkeys and profiles",OpenHotkeys),
-                Item("Voice studio",OpenStudio),Item("Audio setup",OpenRoutes),Item("MIDI & gamepad",()=>OpenControls()),Item("Quick guide",OpenGuide),Item("Activity log",OpenActivity)
+                Item("Setlists",OpenSetlists),Item("Scenes",OpenScenes),Item("Capture and replay",OpenCapture),
+                Item("Voice studio",OpenStudio),Item("Preferences",OpenSettings),Item("Quick guide",OpenGuide)
             };
-            if(!special.Contains(app.Board))
+            if(!String.IsNullOrWhiteSpace(find.Text))actions.Insert(0,Item("Save search",()=>SaveQuery(find.Text)));
+            if(app.Boards.Contains(app.Board))
             {
                 string current=app.Board;
                 actions.Add(null);
@@ -105,7 +106,7 @@ namespace Relay
         {
             string from=app.Board;
             Prompt(rename?"Rename board":"New board","Board name",rename?from:"",n=>{
-                if(special.Concat(app.Boards).Any(b=>String.Equals(b,n,StringComparison.OrdinalIgnoreCase)&&(!rename||b!=from))){Message("That board name is already in use.");return;}
+                if(special.Concat(app.BoardViews()).Any(b=>String.Equals(b,n,StringComparison.OrdinalIgnoreCase)&&(!rename||b!=from))){Message("That board name is already in use.");return;}
                 if(rename)app.RenameBoard(from,n);else app.SaveBoard(n);
                 find.Clear();RefreshBoard(true);
             });
@@ -206,7 +207,7 @@ namespace Relay
                     if(c.Surface!=null){
                         double h=compact?14:S.PadDensity==0?36:S.PadDensity==2?92:Math.Min(103,cellHeight-93);
                         c.Surface.Height=h;
-                        if(c.Surface.Children[0] is Print) ((Print)c.Surface.Children[0]).Width=Math.Min(c.Root.Width-36,h*1.65);
+                        if(c.Surface.Children[0] is Print) ((Print)c.Surface.Children[0]).Width=Math.Max(0,Math.Min(c.Root.Width-36,h*1.65));
                         if(c.Surface.Children[0] is Waveform) ((Waveform)c.Surface.Children[0]).Height=compact?14:h*.75;
                     }
                     if(c.Duration!=null) Ui.Show(c.Duration,!compact&&S.ShowTiming&&cellWidth>158);
@@ -319,7 +320,7 @@ namespace Relay
                 var d=e.GetPosition(b)-point;
                 if(Math.Abs(d.X)<SystemParameters.MinimumHorizontalDragDistance&&Math.Abs(d.Y)<SystemParameters.MinimumVerticalDragDistance)return;
                 moved=true;down=false;
-                if(!compact&&!selecting&&!ModifiedSelection()&&String.IsNullOrWhiteSpace(find.Text)&&!special.Contains(app.Board))
+                if(!compact&&!selecting&&!ModifiedSelection()&&String.IsNullOrWhiteSpace(find.Text)&&app.Boards.Contains(app.Board))
                 {
                     var drag=new DataObject("Relay.PadId",c.Pad.Id);
                     DragDrop.DoDragDrop(b,drag,DragDropEffects.Move);
@@ -375,8 +376,9 @@ namespace Relay
                 Item("Listen as caller",()=>OpenCaller(p)),Item("Find similar or transcribe",()=>OpenDiscover(p)),Item("VST3 effects",()=>OpenVst(p)),
                 Item("Stop this sound",()=>app.StopPad(p)), Item(p.Favorite?"Remove star":"Star for compact view",()=>Star(p)),
                 Item("Assign MIDI or gamepad",()=>OpenControls(p)),Item("Duplicate",()=>app.Duplicate(p)),Item("Move earlier",()=>app.Move(p,-1)),Item("Move later",()=>app.Move(p,1)),
-                Item("Export clip…",()=>ExportClip(p)), Item("Relink file…",()=>Relink(p)),null,Item("Remove pad…",()=>Remove(p))
+                Item("Export clip…",()=>ExportClip(p)),Item("Prepare WAV drag",()=>PrepareDrag(p)), Item("Relink file…",()=>Relink(p)),null,Item("Remove pad…",()=>Remove(p))
             };
+            if(!String.IsNullOrEmpty(p.Group))actions.Insert(6,Item("Stop group",()=>app.StopGroup(p)));
             Pop(button,actions,pointer);
         }
         void Star(Pad p){var x=p.Clone();x.Favorite=!x.Favorite;app.Save(x);}
@@ -413,6 +415,7 @@ namespace Relay
                 if(openPanel!=null)ClosePanel();else if(selecting)SelectionMode(false);else if(Live.Preview)app.StopPreview();else if(find.Text.Length>0)find.Clear();
                 e.Handled=true;return;
             }
+            if(Keyboard.FocusedElement is PasswordBox)return;
             if(e.Key==Key.F1&&Keyboard.Modifiers==ModifierKeys.None){OpenGuide();e.Handled=true;return;}
             if(Keyboard.Modifiers==ModifierKeys.Control&&e.Key==Key.K)
             {

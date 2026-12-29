@@ -83,7 +83,7 @@ namespace Relay
                 samples=leftFrames=rightFrames=quietFrames=0;leftFloor=rightFloor=0;
                 clock.Restart();cal.IsEnabled=false;calText.Text="Stay quiet for 2 seconds…";
             };
-            Add(panel,calText);Add(panel,cal);
+            Add(panel,calText);Add(panel,Pair(cal,Btn("Check B1",OpenRouteCheck,"link")));
             Section(panel,"What the mute covers");
             Add(panel,Note("App mute works only while the host is attached. For privacy, use your hardware mic mute or Potato's master mute. Recording the monitor or desktop can capture local previews.",Gold));
             var apply=Btn("Connect",()=>{
@@ -152,9 +152,10 @@ namespace Relay
         {
             var panel=PanelView("Mixer & preferences");
             Add(panel,Btn("Appearance & language",OpenAppearance,"edit",Ink,Bg),0);
-            Add(panel,Btn("Remote control",OpenRemote,"link"));
+            Add(panel,Pair(Btn("Library tools",OpenLibrary,"board"),Btn("Remote control",OpenRemote,"link")));
             Add(panel,Pair(Btn("Audio setup",OpenRoutes,"link"),Btn("Hotkeys",OpenHotkeys,"tune")));
             Add(panel,Pair(Btn("MIDI & gamepad",()=>OpenControls()),Btn("Scenes",OpenScenes,"board")));
+            Add(panel,Pair(Btn("Setlists",OpenSetlists,"loop"),Btn("OBS Studio",OpenObs,"link")));
             Section(panel,"Sound levels");
             var update=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromMilliseconds(85)};
             Action change=()=>{update.Stop();update.Start();};
@@ -194,7 +195,7 @@ namespace Relay
             panelCleanup=()=>{if(update.IsEnabled){update.Stop();app.ApplySettings();}};
             Add(panel,Pair(Tune("Amount",0,1,S.Amount,.01,Pct,x=>{S.Amount=x;change();}),Tune("Pitch",-12,12,S.Pitch,.5,Semitones,x=>{S.Pitch=x;change();})),14);
             Add(panel,Pair(Tune("Tone",0,1,S.Tone,.01,Pct,x=>{S.Tone=x;change();}),Tune("Room",0,1,S.Room,.01,Pct,x=>{S.Room=x;change();})));
-            Add(panel,Pair(Btn("Reset controls",()=>{S.Amount=1;S.Pitch=0;S.Room=S.Tone=.5;app.ApplySettings();OpenStudio();}),Btn("Save preset",()=>Prompt("Save voice","Preset name","",n=>{app.SavePreset(n);OpenStudio();}),"plus")));
+            Add(panel,Pair(Btn("Reset controls",()=>{S.Amount=1;S.Pitch=0;S.Room=S.Tone=.5;S.VoiceStudio=false;S.VoiceFormant=0;app.ApplySettings();OpenStudio();}),Btn("Save preset",()=>Prompt("Save voice","Preset name","",n=>{app.SavePreset(n);OpenStudio();}),"plus")));
             if(S.Presets.Count>0)
             {
                 Section(panel,"My presets");
@@ -207,10 +208,11 @@ namespace Relay
             Section(panel,"Live effects");Add(panel,bank);
             Section(panel,"Neural color");
             var worker=Note("",Lilac);Add(panel,worker,6);Add(panel,neural);
+            Add(panel,Btn("Voice lab",OpenVoiceLab,"tune",Ink,Bg));
             Add(panel,Btn("Train or import My timbre",OpenTraining,"wave"));
             Add(panel,Switch("Voice lock",S.VoiceLock,v=>{S.VoiceLock=v;app.ApplySettings();}));
             Add(panel,Note("Voice lock silences missed neural audio. Turn it off for a radio effect during worker stalls. Disconnecting Relay can restore the original microphone."));
-            int voice=-1,lastWorker=-1;bool wasReady=false;
+            int voice=-1,lastWorker=-1,previousFrames=-1,previousRate=-1;bool wasReady=false;
             panelTick=()=>{
                 if(voice!=Live.Voice||wasReady!=Live.Armed)
                 {
@@ -218,7 +220,7 @@ namespace Relay
                     current.Text=Live.Armed?"Live voice · "+VoiceName(voice):"Select a mic channel and enable "+Send+" to perform.";
                     for(int i=0;i<all.Count;i++){all[i].Background=B(i==voice?MintDim:Tile);all[i].Foreground=B(i==voice?Mint:Ink);}
                 }
-                if(lastWorker!=Live.Neural){lastWorker=Live.Neural;worker.Foreground=B(Live.Neural==2?Gold:Lilac);worker.Text=(Live.Neural==1?"Active":Live.Neural==2?"Worker paused, reselect to retry":"Offline")+"  ·  Local timbre effects. Synthetic test delay 35–69 ms, depending on buffer size.";}
+                if(lastWorker!=Live.Neural||previousFrames!=Live.Frames||previousRate!=Live.Rate){previousFrames=Live.Frames;previousRate=Live.Rate;lastWorker=Live.Neural;worker.Foreground=B(Live.Neural==2?Gold:Lilac);worker.Text=(Live.Neural==1?"Active":Live.Neural==2?"Worker paused, reselect to retry":"Offline")+"  ·  "+Loc.Text("Local timbre effects")+"  ·  "+VoiceDelay(Live.Rate,Live.Frames);}
             };
             panelTick();
         }

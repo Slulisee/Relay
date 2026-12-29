@@ -176,8 +176,8 @@ namespace Relay
         void OpenActivity()
         {
             var panel=PanelView("Activity");
-            var copy=Btn("Copy report",()=>{
-                try {Clipboard.SetText("Relay audio status\n"+detail.Text+"\n"+Live.Note+"\n"+string.Join("\n",messages));Message("Copied the local activity report.");}
+            var copy=Btn("Copy anonymous report",()=>{
+                try {Clipboard.SetText(app.SupportReport());Message("Copied the local activity report.");}
                 catch(Exception e){Message(e.Message);}
             });
             Add(panel,Note("Messages are kept locally for this session. Check them before sharing."),0);

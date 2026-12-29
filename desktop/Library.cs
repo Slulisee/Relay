@@ -14,17 +14,31 @@ namespace Relay
     public partial class Controller
     {
         int nextId=1;
-        sealed class Snapshot { public List<string> Boards; public List<Pad> Pads; public string Current; }
+        sealed class Snapshot {
+            public List<string> Boards;
+            public List<Pad> Pads;
+            public string Current;
+            public Dictionary<string,string> Smart,Folders;
+            public List<FolderImport> Watches;
+            public Dictionary<string,string> Profiles;
+        }
         readonly List<Snapshot> history=new List<Snapshot>();
-        static bool Virtual(string b){return b=="All sounds"||b=="Starred"||b=="Recent";}
+        bool Virtual(string b){return IsSmart(b)||b=="All sounds"||b=="Starred"||b=="Recent";}
         string Destination(){return Virtual(Board)?Boards[0]:Board;}
-        Snapshot SnapshotNow(){return new Snapshot{Boards=Boards.ToList(),Pads=Pads.ToList(),Current=Board};}
+        Snapshot SnapshotNow(){return new Snapshot{
+            Boards=Boards.ToList(),Pads=Pads.ToList(),Current=Board,
+            Smart=new Dictionary<string,string>(Settings.SmartBoards),Folders=new Dictionary<string,string>(Settings.BoardFolders),
+            Watches=Settings.WatchedFolders.Select(x=>x.Clone()).ToList(),Profiles=new Dictionary<string,string>(Settings.AppBoards)
+        };}
         void WriteOrder(){
             db.Set("boards",Wire.Json(Boards));db.Set("order",Wire.Json(Pads.Select(p=>p.Id).ToArray()));
             Settings.SelectedBoard=Board;db.Set("settings",Wire.Json(Settings));
         }
-        void Restore(Snapshot s){Boards=s.Boards;Pads=s.Pads;Board=Settings.SelectedBoard=s.Current;}
-        void Edit(Action change,bool undo=false){
+        void Restore(Snapshot s){
+            Boards=s.Boards;Pads=s.Pads;Board=Settings.SelectedBoard=s.Current;
+            Settings.SmartBoards=s.Smart;Settings.BoardFolders=s.Folders;
+        }
+        bool Edit(Action change,bool undo=false,Action commit=null){
             var before=SnapshotNow();
             try{
                 change();
@@ -36,17 +50,23 @@ namespace Relay
                         old.Remove(p.Id);
                     }
                     foreach(int id in old.Keys)db.Delete(id);
-                    WriteOrder();
+                    WriteOrder();commit?.Invoke();
                 });
                 if(!undo){history.Add(before);if(history.Count>25)history.RemoveAt(0);}
-                bag.Clear();HotkeysChanged?.Invoke();Refresh();Preload();
-            }catch(Exception e){Restore(before);Message("Library unchanged · "+e.Message);}
+            }catch(Exception e){
+                Restore(before);Settings.WatchedFolders=before.Watches;Settings.AppBoards=before.Profiles;
+                Message("Library unchanged · "+e.Message);return false;
+            }
+            bag.Clear();HotkeysChanged?.Invoke();Refresh();Preload();
+            return true;
         }
         public void Bulk(List<Pad> replacements,List<int> deletes){
             try{
                 var byId=(replacements??new List<Pad>()).Select(x=>x.Clone()).ToDictionary(x=>x.Id);
                 var remove=new HashSet<int>(deletes??new List<int>());
+                var originals=Pads.ToDictionary(p=>p.Id);
                 foreach(var item in byId.Values){
+                    Pad prior;if(originals.TryGetValue(item.Id,out prior))KeepLockedMix(prior,item);
                     Sanitize(item);
                     if(!Boards.Contains(item.Board))throw new InvalidDataException("Choose a destination board.");
                 }
@@ -59,7 +79,35 @@ namespace Relay
         }
         public void Undo(){
             if(history.Count==0){Message("No pending library edit.");return;}
-            var s=history.Last();history.RemoveAt(history.Count-1);Edit(()=>Restore(s),true);
+            var s=history.Last();
+            bool boardChange=!Boards.SequenceEqual(s.Boards);
+            var missing=new HashSet<string>(s.Boards.Concat(s.Smart.Keys).Except(BoardViews()));
+            if(Edit(()=>{
+                Restore(s);
+                if(boardChange){
+                    foreach(var f in Settings.WatchedFolders){
+                        var old=s.Watches.FirstOrDefault(x=>x.Folder==f.Folder);
+                        if(!Boards.Contains(f.Board)&&old!=null)f.Board=old.Board;
+                    }
+                    Settings.WatchedFolders.RemoveAll(x=>!Boards.Contains(x.Board));
+                    foreach(var f in s.Watches.Where(x=>missing.Contains(x.Board))){
+                        if(Settings.WatchedFolders.Count>=Limit||Settings.WatchedFolders.Any(x=>Below(f.Folder,x.Folder)||Below(x.Folder,f.Folder)))continue;
+                        Settings.WatchedFolders.Add(f.Clone());
+                    }
+                }
+                foreach(var kv in s.Profiles)
+                    if(missing.Contains(kv.Value)&&!Settings.AppBoards.ContainsKey(kv.Key))Settings.AppBoards.Add(kv.Key,kv.Value);
+                foreach(var k in Settings.AppBoards.Keys.ToArray()){
+                    string prev;
+                    if(!Boards.Contains(Settings.AppBoards[k])&&!Virtual(Settings.AppBoards[k])){
+                        if(s.Profiles.TryGetValue(k,out prev)&&(Boards.Contains(prev)||Virtual(prev)))Settings.AppBoards[k]=prev;
+                        else Settings.AppBoards.Remove(k);
+                    }
+                }
+            },true)){
+                history.RemoveAt(history.Count-1);
+                if(boardChange)StartWatching();
+            }
         }
         public void SetBoard(string name){
             if(!Virtual(name)&&!Boards.Contains(name))return;
@@ -67,22 +115,33 @@ namespace Relay
         }
         public void SaveBoard(string name){
             var n=Media.SafeName(name);
-            if(Virtual(n)||Boards.Any(x=>String.Equals(x,n,StringComparison.OrdinalIgnoreCase))){Message("That board name is in use.");return;}
+            if(ReservedName(n)){Message("That board name is in use.");return;}
             Edit(()=>{Boards.Add(n);Board=n;});
         }
         public void RenameBoard(string from,string to){
             var n=Media.SafeName(to);
-            if(!Boards.Contains(from)||Virtual(n)||Boards.Exists(x=>x!=from&&x.Equals(n,StringComparison.OrdinalIgnoreCase))){Message("Choose a unique board name.");return;}
+            if(!Boards.Contains(from)||(from!=n&&ReservedName(n))){Message("Choose a unique board name.");return;}
             Edit(()=>{
                 Boards[Boards.IndexOf(from)]=n;
                 for(int i=0;i<Pads.Count;i++)if(Pads[i].Board==from){var p=Pads[i].Clone();p.Board=n;Pads[i]=p;}
                 if(Board==from)Board=n;
+                if(Settings.BoardFolders.ContainsKey(from)){
+                    string folder=Settings.BoardFolders[from];Settings.BoardFolders.Remove(from);Settings.BoardFolders[n]=folder;
+                }
+                foreach(var f in Settings.WatchedFolders)if(f.Board==from)f.Board=n;
+                foreach(var key in Settings.AppBoards.Keys.ToArray())if(Settings.AppBoards[key]==from)Settings.AppBoards[key]=n;
             });
+            StartWatching();
         }
         public void DeleteBoard(string name){
             if(!Boards.Contains(name)||Boards.Count==1){Message("Keep at least one board.");return;}
             foreach(var p in Pads.Where(p=>p.Board==name))StopPad(p);
-            Edit(()=>{Pads.RemoveAll(p=>p.Board==name);Boards.Remove(name);if(Board==name)Board=Boards[0];});
+            Edit(()=>{
+                Pads.RemoveAll(p=>p.Board==name);Boards.Remove(name);if(Board==name)Board=Boards[0];
+                Settings.BoardFolders.Remove(name);Settings.WatchedFolders.RemoveAll(x=>x.Board==name);
+                foreach(var key in Settings.AppBoards.Keys.ToArray())if(Settings.AppBoards[key]==name)Settings.AppBoards.Remove(key);
+            });
+            StartWatching();
         }
         public void Move(Pad pad,int offset){
             var list=Pads.Where(p=>p.Board==pad.Board).ToList();int index=list.FindIndex(p=>p.Id==pad.Id);
@@ -91,6 +150,7 @@ namespace Relay
             if(dest!=index)Edit(()=>{int i=Pads.IndexOf(list[dest]);Pads.Remove(list[index]);Pads.Insert(i,list[index]);});
         }
         internal static void Sanitize(Pad p){
+            SanitizePadMix(p);
             if(p.Duration<=0||p.Duration>14400||!Controller.Modes.Contains(p.Mode))throw new InvalidDataException("Invalid pad format.");
             p.Name=Media.SafeName(p.Name);p.Board=Media.SafeName(p.Board);
             p.Tags=p.Tags??"";p.Key=(p.Key??"").Trim();p.Group=(p.Group??"").Trim();p.Transcript=p.Transcript??"";
@@ -122,6 +182,7 @@ namespace Relay
         public void Delete(Pad p){StopPad(p);Edit(()=>Pads.RemoveAll(x=>x.Id==p.Id));}
         public IEnumerable<Pad> Search(string query){
             query=(query??"").Trim();
+            if(query.Length==0&&IsSmart(Board))query=Settings.SmartBoards[Board];
             IEnumerable<Pad> items=Pads;
             if(query.Length==0){
                 switch(Board){
@@ -139,7 +200,13 @@ namespace Relay
                     if(f[0]=="tag"){items=items.Where(p=>match(p.Tags));continue;}
                     if(f[0]=="board"){items=items.Where(p=>match(p.Board));continue;}
                     if(f[0]=="key"){items=items.Where(p=>String.Equals(p.Key,f[1],StringComparison.OrdinalIgnoreCase));continue;}
-                    if(f[0]=="loop"){items=items.Where(p=>p.Mode.ToLowerInvariant().Contains("loop")==(f[1]=="true"));continue;}
+                    if(f[0]=="loop"){items=items.Where(p=>p.Mode.IndexOf("loop",StringComparison.OrdinalIgnoreCase)>=0==(f[1]=="true"));continue;}
+                    if(f[0]=="star"){items=items.Where(p=>p.Favorite==(f[1]=="true"));continue;}
+                    if(f[0]=="missing"){items=items.Where(p=>p.Missing==(f[1]=="true"));continue;}
+                    if(f[0]=="group"){items=items.Where(p=>match(p.Group));continue;}
+                    if(f[0]=="file"){items=items.Where(p=>match(Path.GetFileName(p.Source)));continue;}
+                    if(f[0]=="folder"){items=items.Where(p=>match(FolderFor(p.Board)));continue;}
+                    if(f[0]=="mode"){items=items.Where(p=>match(p.Mode));continue;}
                 }
                 double seconds;
                 if(term.Length>1&&(term[0]=='<'||term[0]=='>')&&double.TryParse(term.Substring(1).TrimEnd('s'),NumberStyles.Float,CultureInfo.InvariantCulture,out seconds)){
@@ -180,18 +247,18 @@ namespace Relay
             Job("Importing audio",async ()=>{
                 var files=await Task.Run(()=>paths.SelectMany(Expand).Distinct(StringComparer.OrdinalIgnoreCase).ToArray());
                 var batch=new List<Pad>();var errors=new List<string>();
-                int at=0;
+                int at=0;var seen=new HashSet<string>(Pads.Where(x=>x.Board==board).Select(x=>x.Hash+"\n"+x.Name));
                 foreach(string file in files){
                     if(closing)return;
                     State.Activity="Importing "+(++at)+" / "+files.Length;Meters?.Invoke();
                     try{
                         var p=await Task.Run(()=>media.Import(file,board));
                         p.Color=Media.Palette[(at-1)%Media.Palette.Length];
-                        if(!Pads.Concat(batch).Any(x=>x.Board==board&&x.Hash==p.Hash&&x.Name==p.Name))batch.Add(p);
+                        if(seen.Add(p.Hash+"\n"+p.Name))batch.Add(p);
                     }catch(Exception e){errors.Add(Path.GetFileName(file)+" · "+e.Message);}
                 }
                 Append(batch,board);
-                if(errors.Count>0)File.WriteAllLines(Path.Combine(Root,"Last import.txt"),errors);
+                RememberErrors(errors);
                 Message(batch.Count+" added · "+(files.Length-batch.Count-errors.Count)+" duplicates · "+errors.Count+" failed"+(errors.Count>0?" · "+errors[0]:""));
             });
         }
@@ -264,33 +331,63 @@ namespace Relay
                 foreach(var src in selected){
                     var p=src.Clone();p.File=p.Source=p.Key="";if(p.Artwork<0)p.Artwork=(p.Id-1)%8;p.Uses=0;p.LastUsed=0;p.Peaks=new float[0];clean.Add(p);
                 }
+                byte[] json=Encoding.UTF8.GetBytes(Wire.Json(new Pack{Version=1,Board=board,Pads=clean}));
+                if(clean.Count==0||clean.Count>5000||json.Length>16*1024*1024||
+                   clean.Select(x=>x.Hash).Distinct().Sum(hash=>new FileInfo(media.Content(hash)).Length)+json.Length>8L*1024*1024*1024)
+                    throw new InvalidDataException("Split this board into smaller packs.");
                 using(var fs=File.Open(temp,FileMode.CreateNew))
                 using(var zip=new ZipArchive(fs,ZipArchiveMode.Create)){
                     var manifest=zip.CreateEntry("manifest.json");
-                    using(var w=new StreamWriter(manifest.Open(),new UTF8Encoding(false)))w.Write(Wire.Json(new Pack{Version=1,Board=board,Pads=clean}));
+                    using(var w=manifest.Open())w.Write(json,0,json.Length);
                     foreach(string hash in clean.Select(p=>p.Hash).Distinct()){
                         using(var dest=zip.CreateEntry("Media/"+hash+".f32",CompressionLevel.Fastest).Open())
-                        using(var src=File.OpenRead(media.Content(hash)))src.CopyTo(dest);
+                        using(var src=File.OpenRead(media.Content(hash))){
+                            if(src.Length<=0||src.Length>Media.MaxAsset||Media.Digest(media.Content(hash))!=hash)
+                                throw new IOException("Asset failed verification.");
+                            src.CopyTo(dest);
+                        }
                     }
                 }
                 if(File.Exists(path))File.Replace(temp,path,null);else File.Move(temp,path);
             }finally{if(File.Exists(temp))File.Delete(temp);}
         }
+        internal Func<string,List<Pad>,bool> ReviewPack;
         public void ImportPack(string path){
-            Job("Checking board",async ()=>{
-                var contents=await Task.Run(()=>ReadPack(path));string board=contents.First().Board;
-                int index=2;string name=board;
-                while(Boards.Contains(name)||Virtual(name))name=board+" "+index++;
-                Append(contents,name);
-                Message("Imported "+contents.Count+" sounds · Assign hotkeys in the editor.");
-            });
+            Job("Checking board",async ()=>{await ReviewImport(path);});
         }
-        internal List<Pad> ReadPack(string path){
+        internal async Task<bool> ReviewImport(string path){
+            var files=new Dictionary<string,string>();
+            try{
+                var contents=await Task.Run(()=>ReadPack(path,files));
+                string name=UniqueName(contents.First().Board);
+                if(closing||ReviewPack==null||!ReviewPack(name,contents))return false;
+                await Task.Run(()=>CommitMedia(files));
+                if(closing||ReservedName(name))return false;
+                Append(contents,name);
+                if(!Boards.Contains(name))return false;
+                Message("Imported "+contents.Count+" sounds · Assign hotkeys in the editor.");
+                return true;
+            }finally{foreach(var tmp in files.Keys)if(File.Exists(tmp))File.Delete(tmp);}
+        }
+        void CommitMedia(Dictionary<string,string> files){
+            foreach(var pair in files){
+                string dest=media.Content(pair.Value);
+                if(Media.Digest(pair.Key)!=pair.Value)throw new IOException("Asset changed during review.");
+                if(!File.Exists(dest))File.Move(pair.Key,dest);
+                else if(Media.Digest(dest)!=pair.Value)throw new IOException("Asset failed verification.");
+            }
+        }
+        internal List<Pad> ReadPack(string path,Dictionary<string,string> prepared=null){
             using(var zip=ZipFile.OpenRead(path)){
                 var entry=zip.GetEntry("manifest.json");
                 if(entry==null||entry.Length>16*1024*1024||zip.Entries.Count>5001)throw new InvalidDataException("Invalid board manifest.");
                 Pack pack;
-                using(var reader=new StreamReader(entry.Open(),Encoding.UTF8))pack=Wire.Read<Pack>(reader.ReadToEnd());
+                using(var input=entry.Open()){
+                    byte[] data=new byte[(int)entry.Length];int read=0,n;
+                    while(read<data.Length&&(n=input.Read(data,read,data.Length-read))!=0)read+=n;
+                    if(read!=data.Length||input.ReadByte()!=-1)throw new InvalidDataException("Invalid manifest size.");
+                    pack=Wire.Read<Pack>(new UTF8Encoding(false,true).GetString(data).TrimStart('\ufeff'));
+                }
                 if(pack==null||pack.Version!=1||pack.Pads==null||pack.Pads.Count==0||pack.Pads.Count>5000)
                     throw new InvalidDataException("This board needs a compatible Relay version.");
                 var valid=new HashSet<string>{"manifest.json"};long bytes=0;
@@ -300,16 +397,16 @@ namespace Relay
                         throw new InvalidDataException("Unsafe, duplicate or oversized board content.");
                 }
                 if(valid.Count!=0||pack.Pads.Select(p=>p.Id).Distinct().Count()!=pack.Pads.Count)throw new InvalidDataException("Incomplete board or duplicate pad identifiers.");
-                var staged=new List<string>();
+                var staged=new Dictionary<string,string>();
                 try{
                     foreach(var g in pack.Pads.GroupBy(p=>p.Hash)){
                         var raw=zip.GetEntry("Media/"+g.Key+".f32");
-                        string tmp=media.Temp(".f32");staged.Add(tmp);
+                        string tmp=media.Temp(".f32");staged.Add(tmp,g.Key);
                         using(var input=raw.Open())using(var output=File.Open(tmp,FileMode.CreateNew)){
                             var buffer=new byte[65536];int n;long written=0;
                             while((n=input.Read(buffer,0,buffer.Length))>0){if((written+=n)>raw.Length)throw new InvalidDataException("Invalid entry size.");output.Write(buffer,0,n);}
                         }
-                        if(Media.Digest(tmp)!=g.Key||raw.Length%8!=0)throw new InvalidDataException("Damaged board media.");
+                        if(new FileInfo(tmp).Length!=raw.Length||Media.Digest(tmp)!=g.Key||raw.Length%8!=0)throw new InvalidDataException("Damaged board media.");
                         var analysis=new Pad();Media.AnalyseFile(analysis,tmp);
                         foreach(var p in g){
                             p.Source="";p.Missing=false;p.File=media.Content(g.Key);p.Key="";p.Uses=0;p.LastUsed=0;
@@ -317,12 +414,13 @@ namespace Relay
                             p.PeakDb=analysis.PeakDb;p.Loudness=analysis.Loudness;Sanitize(p);
                         }
                     }
-                    foreach(string tmp in staged){
-                        var hash=Media.Digest(tmp);var dest=media.Content(hash);
-                        if(!File.Exists(dest))File.Move(tmp,dest);else if(Media.Digest(dest)!=hash)throw new IOException("Asset failed verification.");
+                    if(prepared==null)CommitMedia(staged);
+                    else{
+                        foreach(var pair in staged)prepared.Add(pair.Key,pair.Value);
+                        staged.Clear();
                     }
                     return pack.Pads;
-                }finally{foreach(string s in staged)if(File.Exists(s))File.Delete(s);}
+                }finally{foreach(string s in staged.Keys)if(File.Exists(s))File.Delete(s);}
             }
         }
     }

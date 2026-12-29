@@ -62,7 +62,10 @@ struct VoiceSettings {
     int id=0;
     float amount=1,pitch=0,tone=.5f,room=.5f;
     bool lock=true;
+    bool studio=false;
+    float formant=0;
 };
+enum OtherPads : int { Mix=0, MuteOthers=1, StopOthers=2 };
 struct Play {
     Clip* clip=nullptr;
     ReadAhead* stream=nullptr;
@@ -70,12 +73,15 @@ struct Play {
     int id=0,token=0,start=0,end=0,fadeIn=0,fadeOut=0,group=0,copies=2;
     float gain=1,pan=0;
     bool preview=false,loop=false;
+    float liveSend=1,monitorSend=1;
+    bool duck=true;
+    int others=Mix,crossfade=0;
     void releaseClip() noexcept {
         if(stream){stream->release();stream=nullptr;}
         if(clip){clip->refs.fetch_sub(1,std::memory_order_release);clip=nullptr;}
     }
 };
-enum class Op {Trigger, StopId, Release, Pause, SetVoice, SetOptions};
+enum class Op {Trigger, StopId, StopGroup, Release, Pause, SetVoice, SetOptions};
 struct Command {
     Op op=Op::Trigger;
     uint64_t generation=0, stop=0;
@@ -123,8 +129,8 @@ class Mixer {
     struct Slot : Play {
         uint64_t order=0;
         int pos=0,release=0,waiting=0;
-        bool paused=false;
-        float gainLeft=0, gainRight=0;
+        bool paused=false,firstPass=true,started=false;
+        float gainLeft=0, gainRight=0, gate=1, fadeStep=0;
         void clear() noexcept {
             releaseClip();
         }

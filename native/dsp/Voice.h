@@ -163,7 +163,8 @@ class Voice final {
     } rack;
     Settings active,target;
     neural::Client neuralColor;
-    bool lockNeural{true};
+    bool lockNeural{true},studio{};
+    float formant{};
     float sr{48000.f},framesMs{48.f};
     float ramp{},fast{},release{},snap{},bass{},treble{},dark{},air{};
     float envGate{1.f},fadeStep{},ratio{1.f},ratioGoal{1.f};
@@ -248,7 +249,8 @@ class Voice final {
                 const float aligned=buffer->reserveVoice.get(neuralColor.delayFrames());
                 fallback=bend(1.6f*m.presence.tick(m.lowpass.tick(m.highpass.tick(aligned))));
             }
-            return neuralColor.tick(base,int(sr),id-21,active.amount,active.tone,active.room,fallback,lockNeural);
+            return neuralColor.tick(base,int(sr),id-21,active.amount,active.tone,active.room,fallback,lockNeural,
+                                    studio,formant-active.pitch);
         }
         if (id==0) return base;
         float x=m.presence.tick(m.lowpass.tick(m.highpass.tick(base)));
@@ -388,6 +390,10 @@ public:
     static constexpr int dspCount = 21;
     static constexpr int presetCount = 25;
     Voice() { prepare(48000); }
+    void setStudio(bool enabled,float semitones) noexcept {
+        studio=enabled;
+        formant=clamp(clean(semitones),-6.f,6.f);
+    }
     void setNeuralLock(bool lock) noexcept {
         if(lockNeural!=lock) {lockNeural=lock;buffer->reserveVoice.reset();}
     }
@@ -457,6 +463,7 @@ public:
             };
             const bool fadingToDry=target.amount==0.f && active.amount>0.f;
             follow(active.amount,target.amount);
+            follow(active.pitch,target.pitch);
             // A bypass skips filter and delay updates. Invalidate once at the
             // dry boundary so old speech cannot resume when Amount rises again.
             if(fadingToDry && active.amount==0.f && active.id>0 && active.id<21)

@@ -1,6 +1,6 @@
 # Voice studio and local timbre learning
 
-Relay has Clean, 20 fixed DSP effects, three learned colors and one active personal timbre. All run on the CPU. Voice processing affects your selected microphone. The soundboard mixes afterwards, so a radio effect leaves clips intact.
+Relay has Clean, 20 fixed DSP effects, three learned colors and one active personal timbre. The live path runs on the CPU. The optional CUDA provider is available for offline comparisons in Voice lab. Voice processing affects your selected microphone. The soundboard mixes afterwards, so a radio effect leaves clips intact.
 
 ## Start with a voice
 
@@ -27,7 +27,18 @@ For a private recording test first, open [Listen as caller](Caller.md) on any pa
 | 21–23 | Ember, Glass, Hollow | Learned warmth, forward brightness, separated resonances |
 | 24 | My timbre | A personalized output layer trained locally on your pair of recordings |
 
-The name Clone means chorus doubling. No identity-cloning model or celebrity voices are included. The pitch shifter splices overlapping delayed copies using a short phase search. Extreme settings can sound grainy. The neural colors change the spectral envelope of your voice while preserving timing and articulation. They cannot reproduce a different speaker's exact performance. A separate pitch adjustment is available. The live rack does not implement full RVC, independent formant tracking or a CUDA model backend. [VST3 effects](Vst.md) are available separately for offline pad rendering.
+The name Clone means chorus doubling. No identity-cloning model or celebrity voices are included. The pitch shifter splices overlapping delayed copies using a short phase search. Extreme settings can sound grainy. The neural colors change the spectral envelope of your voice while preserving timing and articulation. They cannot reproduce a different speaker's exact performance. [VST3 effects](Vst.md) are available separately for offline pad rendering.
+
+## Compare a recording in Voice lab
+
+1. Open **Voice studio → Voice lab**. Choose a recorded pad between 0.4 and 60 seconds. If the library has more than eight eligible pads, search by name or board. The list shows up to 100 matches. The trimmed source before speed changes must fit 90 seconds.
+2. Select **Ember**, **Glass**, **Hollow** or **My timbre**. Start with Amount 100%, Pitch +3 semitones, Tone 50% and Room 50%. Enable **Pitch-guided studio** to adjust the vowel envelope separately. Try Formant shift 0 and then +2 semitones.
+3. Choose **Render**. The app renders the recorded source, the pitch change alone and the converted voice. It matches all three to a common loudness, aiming at −23 LUFS with a +12 dB boost cap and −2 dBFS sample-peak limit. A quiet source can lower the common target. At zero pitch the first two versions sound the same.
+4. Connect your private monitor and use the three headphone buttons. On Potato these audition on A1. Check that your own routing keeps A1 private. **Blind test** shuffles the labels and hides the waveforms. **Reveal voices** identifies the clips in the order you heard them. **Save timbre pad** stores the converted version on the source board with fresh trigger settings.
+5. **Save setup** remembers the controls, studio switch and loss policy for this model. **Load setup** restores them in the lab. Personal presets are keyed by the SHA-256 digest of the active profile. They remain independent when you switch profiles. Regular Voice studio presets still store the four original controls.
+6. To use the result live, confirm the microphone channel and enable the live route on the desktop, then choose **Apply live** and confirm. This applies global live controls and the selected voice. Voice lab never arms a route. Existing microphone and soundboard activity can continue while the panel is open.
+
+The [guidance stage](../native/dsp/Guidance.h) estimates fundamental frequency from a short normalized autocorrelation of a reduced-rate analysis signal. It adjusts the spectral envelope with a pitch-dependent smoothing width, then reduces the learned effect on unvoiced passages. Formant shift controls the intended resonance movement in semitones relative to the original voice. The algorithm tries to counteract resonance changes caused by pitch shifting before applying your offset. Amount scales both changes. It does not identify individual vowels or track exact vocal-tract dimensions. Noisy, breathy or very high and low voices can confuse the estimate. Disable studio to compare the original fast spectral path.
 
 ## Train My timbre
 
@@ -55,6 +66,37 @@ Run these in PowerShell from the folder containing `RelayNeural.exe`. The CLI re
 
 Exit 0 indicates success. A decode, validation or save failure reports the reason on standard error. These commands do not connect to Voicemeeter or arm a live send.
 
+## Portable personal models
+
+**Export profile** saves just the trained projection. To carry its controls as well, choose **My timbre → Export package** inside Voice lab. Select the declaration that describes your recordings. Use your own voice as the source and a reference you own or have permission to use. Treat the package as private. It carries voice-derived information.
+
+**Import package** opens a local `.relayvoice` file in a separate verification process. Review the exporter's declaration and profile fingerprint before accepting. A confirmed import replaces the active personal profile, loads the saved controls into Voice lab and starts the lab with Voice lock enabled. Export the existing profile first if you need it later. A profile change can take effect on the next live voice request. For predictable switching, import while disarmed, then select **My timbre** again.
+
+The [v1 package format](../native/dsp/Package.h) accepts one fixed 5,956-byte record and an exact generated JSON manifest, with a total size cap of 12 KiB. It records the profile and record digests, declared origin and personal use, fixed network layout and operators, sample rates, hop sizes, context, pitch mode, memory estimate, fit statistics, a synthetic CPU timing measurement and five control values. It includes no recordings or file paths. The worker checks size, shape, finite bounded parameters, both digests and manifest consistency and performs a test render. Activation rechecks the digest that was reviewed before writing the active file atomically. The UI limits inspection to 15 seconds. The digest detects a changed file. It cannot authenticate the exporter or verify consent.
+
+Relay accepts its fixed projection format only. It never unpacks a voice archive or loads plug-ins, scripts, pickle objects, raw model graphs or third-party checkpoints as voice packages.
+
+## CPU and optional CUDA
+
+**Test CPU** and **Test CUDA** run the same synthetic studio pipeline for the selected model. The display reports startup including warm-up, median and 99th-percentile processing time per 256 samples at 48 kHz. A hop spans about 5,333 µs. Passing the test cannot guarantee an audio deadline under a game workload.
+
+**Use CUDA offline** applies only to the converted branch of the comparison. The [CUDA provider](../native/dsp/CudaColor.h) loads the installed NVIDIA driver from System32 on explicit request. It uses a fixed Relay [PTX](https://docs.nvidia.com/cuda/parallel-thread-execution/index.html) kernel through the [CUDA Driver API](https://docs.nvidia.com/cuda/cuda-driver-api/group__CUDA__EXEC.html). The device needs SM 7.5 or later and PTX 7.0 support. No compiler, CUDA toolkit, Python package or model download is needed at runtime.
+
+Both dense layers and the hidden activation execute on the GPU. Pitch tracking, FFT, envelope shaping, overlap-add and output matching stay on the CPU. The worker allocates tensors once, warms the model and checks 32 input vectors against the CPU reference before processing audio. Prediction error above 0.012 dB, a missing provider or an invalid result stops that render. Turn off the CUDA switch to retry on CPU. The live worker never initializes CUDA.
+
+### Example GPU comparison
+
+One Windows x64 run on a Ryzen 7 7800X3D and RTX 5070 Ti with driver 621.47 used 512 measured studio hops per model. The times below include CPU analysis and synthesis, plus device transfer for the GPU path. They exclude mixer scheduling and audio devices.
+
+| Model | CPU median / p99 | CUDA median / p99 | Maximum prediction difference |
+|---|---:|---:|---:|
+| Ember | 28.3 / 125.4 µs | 54.1 / 148.0 µs | 0.000098 dB |
+| Glass | 29.0 / 36.0 µs | 91.6 / 339.3 µs | 0.000117 dB |
+| Hollow | 28.7 / 123.5 µs | 46.3 / 221.8 µs | 0.000128 dB |
+| Trained synthetic pair | 28.2 / 53.7 µs | 46.3 / 163.0 µs | 0.000012 dB |
+
+CUDA startup took 64–71 ms in this run and about 187 ms on a separate first launch. CPU startup took about 1 ms. The compact CPU network was faster on this machine. A GPU is optional for the entire app.
+
 ## How the neural path works
 
 The bundled [training generator](../native/dsp/fit_colors.py) makes 12,288 synthetic vocal-tract spectra and holds out another 1,024. It uses no recordings or pretrained model. A 30-input, 48-hidden-unit tanh network predicts three sets of 30 spectral gains. The [runtime](../native/dsp/Model.h) uses fixed local coefficients from [Colors.h](../native/dsp/Colors.h) and four overlapping sine-windowed FFT frames. The original weights, generator, DSP and tests are covered by the repository's [MIT license](../LICENSE). Windows Media Foundation and optional Windows ML use system APIs.
@@ -79,9 +121,13 @@ Run from the repository root with Windows x64, MSVC 2022 Build Tools, Windows SD
 ```powershell
 .\native\dsp\test.ps1
 .\native\dsp\test.ps1 -DirectX
+.\tests\VoiceLabTests.ps1
+.\tests\VoiceLabTests.ps1 -Cuda
 ```
 
-The script compiles fresh binaries and writes results under `build\voice`. Use `-Onnx` instead of `-DirectX` for the CPU-only graph check. [export_colors.py](../native/dsp/export_colors.py) rebuilds the exact [manifest](../native/dsp/colors.json) and ONNX reference graph from Colors.h. The graph is only used for parity testing. The checker verifies size and SHA-256 before invoking Windows ML. The live worker uses compiled CPU coefficients with no external model dependencies. The optional [training script](../native/dsp/fit_colors.py) needs NumPy. Running it rewrites Colors.h, so use a separate checkout when experimenting.
+The DSP script compiles fresh binaries and writes results under `build\voice`. Use `-Onnx` instead of `-DirectX` for the CPU-only graph check. [export_colors.py](../native/dsp/export_colors.py) rebuilds the exact [manifest](../native/dsp/colors.json) and ONNX reference graph from Colors.h. The graph is only used for parity testing. The checker verifies size and SHA-256 before invoking Windows ML. The live worker uses compiled CPU coefficients with no external model dependencies. The optional [training script](../native/dsp/fit_colors.py) needs NumPy. Running it rewrites Colors.h, so use a separate checkout when experimenting.
+
+Build the main app first for the Voice lab suite. It writes results under `build\lab`. Omit `-Cuda` on PCs without a compatible NVIDIA device. The [native fixture](../tests/VoiceLabNative.py) checks corrupt packages, profile activation, the pitch-guided converter and optional CPU/GPU agreement. The [desktop fixture](../tests/VoiceLabTests.cs) exercises the offscreen WPF panel, blind comparison, saved setups, the private monitor and voice commands through a simulated host.
 
 ### Example local measurements
 
@@ -93,3 +139,9 @@ One release-mode run on Windows x64 with a Ryzen 7 7800X3D produced the followin
 - [ONNX parity](../native/dsp/color_check.cpp) compared 256 input vectors. Both Windows ML CPU and DirectXHighPerformance differed from the compiled model by at most 0.000013 dB. Median evaluation with bindings was 21.3 µs CPU and 1,122.9 µs DirectX. DirectXHighPerformance is an OS-selected device preference. This run does not establish CUDA performance or actual GPU operator placement. The CPU worker keeps the live graph independent of graphics workload.
 
 See the [ONNX schema](https://github.com/onnx/onnx/blob/main/onnx/onnx.proto) for export field definitions and [Microsoft's device descriptions](https://learn.microsoft.com/en-us/uwp/api/windows.ai.machinelearning.learningmodeldevicekind) for provider selection.
+
+The studio test measured a low-band spectral centroid of 654, 710 and 841 Hz for a synthesized vowel at −5, 0 and +5 semitones of formant shift. The RMS difference between generated unvoiced noise and processed audio fell from 0.00577 to 0.00142 with guidance. Across four models, CPU and CUDA final waveforms differed by at most 0.00000020 RMS on the comparison phrase. These checks cover known signals and cannot establish subjective voice quality.
+
+### Research and compatibility
+
+[LLVC](https://arxiv.org/abs/2311.00873) reports a compact any-to-one CPU model operating at 16 kHz. Testing that architecture here would also require continuous rate conversion and an authorized model. [RVC](https://github.com/RVC-Project/Retrieval-based-Voice-Conversion-WebUI) uses separate feature-extraction assets, model weights and optional retrieval indices. [Seed-VC](https://github.com/Plachtaa/seed-vc) documents additional checkpoint, context, diffusion and buffering requirements. The release includes none of those runtimes or weights. Relay's measured CPU and CUDA results describe its own spectral converter.

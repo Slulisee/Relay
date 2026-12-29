@@ -36,7 +36,7 @@ namespace Relay
             }
             return null;
         }
-        static byte[] Pipe(string exe,string args,byte[] input,int limit,CancellationToken cancel)
+        internal static byte[] Pipe(string exe,string args,byte[] input,int limit,CancellationToken cancel)
         {
             cancel.ThrowIfCancellationRequested();
             using(var child=new Process()){
@@ -80,11 +80,12 @@ namespace Relay
         {
             var bytes=new byte[mono.Length*4];Buffer.BlockCopy(mono,0,bytes,0,bytes.Length);return bytes;
         }
-        static void Voice(float[] mono,int voice,Settings options,CancellationToken cancel)
+        internal static void Voice(float[] mono,int voice,Settings options,CancellationToken cancel,bool cuda=false)
         {
             string worker=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"RelayNeural.exe");
             if(!File.Exists(worker))throw new FileNotFoundException("RelayNeural.exe is missing from this installation.");
             string args="--render "+voice+" "+Wire.F(options.Amount)+" "+Wire.F(options.Pitch)+" "+Wire.F(options.Tone)+" "+Wire.F(options.Room);
+            if(voice>=21)args+=" "+(options.VoiceStudio?"1":"0")+" "+Wire.F(options.VoiceFormant)+(cuda?" cuda":" cpu");
             var pcm=Pipe(worker,args,Bytes(mono),mono.Length*4,cancel);
             if(pcm.Length!=mono.Length*4)throw new InvalidDataException("Unexpected voice render length.");
             Buffer.BlockCopy(pcm,0,mono,0,pcm.Length);
@@ -196,7 +197,8 @@ namespace Relay
         internal Task<CallerResult> RenderCaller(Pad source,int mode,double db,int voice,CancellationToken cancel)
         {
             var draft=source.Clone();
-            var knobs=new Settings{Pitch=Settings.Pitch,Amount=Settings.Amount,Tone=Settings.Tone,Room=Settings.Room};
+            var knobs=new Settings{Pitch=Settings.Pitch,Amount=Settings.Amount,Tone=Settings.Tone,Room=Settings.Room,
+                VoiceStudio=Settings.VoiceStudio,VoiceFormant=Settings.VoiceFormant};
             return Task.Run(()=>CallerRenderer.Render(media,draft,mode,db,voice,knobs,cancel),cancel);
         }
         internal async Task<Pad> SaveCaller(CallerResult result)

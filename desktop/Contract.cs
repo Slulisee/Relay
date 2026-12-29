@@ -12,6 +12,10 @@ namespace Relay
         public double Duration, Start, End, GainDb, Pan, FadeInMs=4, FadeOutMs=8, Speed=1, Pitch, CooldownMs;
         public double PeakDb, Loudness;
         public bool Favorite, Reverse, Normalize, Missing;
+        // Field initializers preserve both sends and normal ducking for older libraries and packs.
+        public double LiveSend=1, MonitorSend=1, LoopCrossfadeMs;
+        public bool DuckUnderSpeech=true, VolumeLocked;
+        public int OtherPads; // 0 mix, 1 mute during playback, 2 stop when triggered
         public int MaxCopies=2, Uses;
         public long LastUsed;
         public float[] Peaks=new float[0];
@@ -20,7 +24,7 @@ namespace Relay
         public Pad Clone(){return (Pad)MemberwiseClone();}
         // Start, End, Duration in seconds, End=0 means end of source. Pan -1 to 1.
     }
-    public sealed class Settings
+    public sealed partial class Settings
     {
         public int Channel, Voice, Replay;
         public string Theme="Paper", PadDesign="Print", Accent="Signal";

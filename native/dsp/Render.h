@@ -4,6 +4,7 @@
 #include "Voice.h"
 #include "Model.h"
 #include "ProfileFiles.h"
+#include "CudaColor.h"
 #include <io.h>
 #include <fcntl.h>
 #include <cstdio>
@@ -11,7 +12,7 @@
 
 namespace relay::neural {
 inline int render(int argc,wchar_t**argv) {
-    if(argc!=7)return 2;
+    if(argc!=7&&argc!=10)return 2;
     wchar_t* end=nullptr;
     auto id=std::wcstol(argv[2],&end,10);
     if(end==argv[2]||*end||id<0||id>=Voice::presetCount)return 2;
@@ -22,6 +23,17 @@ inline int render(int argc,wchar_t**argv) {
            (i==1?std::abs(args[i])>12.f:(args[i]<0.f||args[i]>1.f)))return 2;
     }
     const auto amount=args[0],pitch=args[1],tone=args[2],room=args[3];
+    bool studio=false,gpu=false;
+    float formant=0;
+    if(argc==10){
+        studio=std::wcscmp(argv[7],L"1")==0;
+        if(!studio&&std::wcscmp(argv[7],L"0")!=0)return 2;
+        formant=std::wcstof(argv[8],&end);
+        if(end==argv[8]||*end||!std::isfinite(formant)||std::abs(formant)>6.f)return 2;
+        gpu=std::wcscmp(argv[9],L"cuda")==0;
+        if(!gpu&&std::wcscmp(argv[9],L"cpu")!=0)return 2;
+        if(id<21&&(studio||gpu))return 2;
+    }
     if(_setmode(_fileno(stdin),_O_BINARY)==-1||_setmode(_fileno(stdout),_O_BINARY)==-1)return 3;
     Profile profile;
     if(id==24&&!read(activeLocation(),profile)) {
@@ -33,6 +45,8 @@ inline int render(int argc,wchar_t**argv) {
     voice.set(id>=21?0:int(id),amount,pitch,tone,room);
     Spectral model;
     model.prepare(48000);
+    CudaColor cuda;
+    if(gpu&&!cuda.begin(int(id)-21,&profile)){std::fprintf(stderr,"%s\n",cuda.why());return 9;}
     constexpr int hop=256;
     int block=0,frames=0,written=0;
     for(;;) {
@@ -44,7 +58,9 @@ inline int render(int argc,wchar_t**argv) {
         if(!rd && frames<=written)break;
         for(float& x:samples)x=voice.process(x);
         if(id>=21) {
-            model.run(samples,samples,int(id)-21,amount,tone,room,&profile);
+            if(!model.run(samples,samples,int(id)-21,amount,tone,room,&profile,studio,formant-pitch,gpu?&cuda:nullptr)){
+                std::fprintf(stderr,"%s\n",cuda.why());return 9;
+            }
             if(++block<=3)continue;
         }
         const int n=(std::min)(frames-written,hop);

@@ -64,6 +64,27 @@ namespace Relay
             Sql("BEGIN IMMEDIATE");
             try{a();Sql("COMMIT");}catch{Sql("ROLLBACK");throw;}
         }
+        public Dictionary<string,string> WatchHistory(){
+            var history=new Dictionary<string,string>(StringComparer.Ordinal);
+            foreach(string record in Sql("SELECT substr(k,7)||char(10)||v FROM meta WHERE k GLOB 'watch:*'")){
+                int i=record.LastIndexOf('\n');
+                if(i>0)history[record.Substring(0,i)]=record.Substring(i+1);
+            }
+            return history;
+        }
+        public void RememberFiles(Dictionary<string,string> done){
+            foreach(var pair in done)Set("watch:"+pair.Key,pair.Value);
+        }
+        public void Backup(string path){
+            string temp=Path.GetFullPath(path)+"."+Guid.NewGuid().ToString("N")+".tmp";
+            try{
+                Sql("VACUUM INTO ?",temp);
+                using(var copy=new Storage(temp)){
+                    if(copy.Sql("PRAGMA quick_check").Single()!="ok")throw new IOException("Backup verification failed.");
+                }
+                if(File.Exists(path))File.Replace(temp,path,null);else File.Move(temp,path);
+            }finally{if(File.Exists(temp))File.Delete(temp);}
+        }
         public List<Pad> Load(){
             var ids=Wire.Read<int[]>(Read("order")??"[]");
             var byId=Sql("SELECT item FROM pads").Select(x=>Wire.Read<Pad>(x)).ToDictionary(x=>x.Id);

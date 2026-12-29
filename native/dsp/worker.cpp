@@ -14,6 +14,8 @@
 #include <cstring>
 #include "Train.h"
 #include "Render.h"
+#include "LabBenchmark.h"
+#include "Package.h"
 
 namespace n=relay::neural;
 static int serve(n::Shared& sh,HANDLE parent) {
@@ -51,7 +53,7 @@ static int serve(n::Shared& sh,HANDLE parent) {
             if(epoch!=generation || p.index!=last+1)model.reset();
             epoch=generation;
             last=p.index;
-            model.run(p.pcm,p.pcm,int(p.color),p.amount,p.tone,p.room,&learned);
+            model.run(p.pcm,p.pcm,int(p.color),p.amount,p.tone,p.room,&learned,p.studio!=0,p.formant);
             if(sh.generation.load(std::memory_order_acquire)==generation && sh.output.send(p)) ++sh.processed;
             else ++sh.dropped;
             continue;
@@ -67,6 +69,10 @@ static int serve(n::Shared& sh,HANDLE parent) {
     return 0;
 }
 int wmain(int argc,wchar_t** argv) {
+    if(argc>1&&(!std::wcscmp(argv[1],L"--pack")||!std::wcscmp(argv[1],L"--profile-id")||
+        !std::wcscmp(argv[1],L"--inspect-pack")||!std::wcscmp(argv[1],L"--activate-pack")))
+        return n::package::command(argc,argv);
+    if(argc>1&&std::wcscmp(argv[1],L"--benchmark")==0)return n::benchmark(argc,argv);
     if(argc>1&&std::wcscmp(argv[1],L"--render")==0)return n::render(argc,argv);
     if(argc>1&&std::wcscmp(argv[1],L"--relay-worker")!=0)return n::training::command(argc,argv);
     if(argc!=4||std::wcscmp(argv[1],L"--relay-worker")!=0||

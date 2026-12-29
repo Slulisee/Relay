@@ -41,7 +41,8 @@ namespace Relay
                 };
                 child.Start();
                 var err=child.StandardError.ReadToEndAsync();var output=child.StandardOutput.ReadToEndAsync();
-                bool done=await Task.Run(()=>child.WaitForExit(120000));
+                int timeout=args.StartsWith("--train ",StringComparison.Ordinal)?120000:15000;
+                bool done=await Task.Run(()=>child.WaitForExit(timeout));
                 if(!done){child.Kill();throw new TimeoutException("Profile preparation timed out.");}
                 string message=(await err).Trim();
                 string report=(await output).Trim();
@@ -52,6 +53,8 @@ namespace Relay
         void OpenTraining()
         {
             var panel=PanelView("Train my timbre");
+            Add(panel,Btn("Voice lab",OpenVoiceLab,"wave",LilacDim,Lilac),0);
+            Add(panel,Note("Compare local voices, adjust formants or import a voice package.",Muted,12),5);
             Add(panel,Note("Learn a local voice color from two 3–120 second recordings. Use your own voice as the source, plus a reference you have permission to use. Read the same phrase in both clips with no music or background effects."),0);
             string source="",reference="";
             Func<string,Action<string>,Button> sample=(label,set)=>{

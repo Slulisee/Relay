@@ -2,12 +2,12 @@
 
 Relay permet de déclencher des sons et de transformer votre voix. Pour commencer, un casque suffit. Pour envoyer le résultat à une application de discussion, utilisez Voicemeeter Potato ou un câble audio virtuel.
 
-[Télécharger pour Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.1.0) · [Manuel en anglais](Handbook.md) · [Accueil](../README.md)
+[Télécharger pour Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.2.0) · [Manuel en anglais](Handbook.md) · [Accueil](../README.md)
 
 ## Installation
 
 1. Dans **Assets**, téléchargez **RelaySetup.exe** et **SHA256SUMS.txt**. Cette préversion est non signée. Ouvrez PowerShell dans le dossier de téléchargement et comparez la valeur de `Get-FileHash .\RelaySetup.exe` à celle du fichier de contrôle.
-2. Lancez le programme et choisissez **Install Relay**. Pour la version portable, extrayez tout le contenu de **Relay-Windows-x64.zip**, puis ouvrez **Relay.exe**. Les deux versions utilisent la bibliothèque `%LOCALAPPDATA%\Relay`.
+2. Lancez le programme et choisissez **Installer Relay**. Pour la version portable, extrayez tout le contenu de **Relay-Windows-x64.zip**, puis ouvrez **Relay.exe**. Les deux versions utilisent la bibliothèque `%LOCALAPPDATA%\Relay`.
 3. Cliquez sur l’icône des réglages en haut à droite puis sur **Preferences → Appearance & language → Language → Français**. Dans **Préférences → Affichage et langue**, adaptez aussi les couleurs, la taille des pads et les animations.
 
 ## Écouter au casque
@@ -31,3 +31,8 @@ Cliquez sur **Tester le micro**. Observez deux secondes de silence, puis parlez 
 - **F2** ouvre l’éditeur. **Ctrl+M** bascule en mode compact.
 - En cas d’écho, désactivez **Retour** ou l’écoute directe de l’interface audio. L’erreur `0x8889000A` peut indiquer qu’un autre programme utilise le casque en mode exclusif.
 - Avant une mise à jour, quittez Relay depuis la zone de notification et sauvegardez votre bibliothèque. La désinstallation via Windows conserve les fichiers personnels.
+
+
+## Relay 0.2
+
+**Vérifier B1** affiche les sessions actives sans émettre de son. **Bibliothèque** permet d’enregistrer des recherches, de surveiller des dossiers et de créer une sauvegarde ZIP privée. Avec **Labo vocal**, comparez un enregistrement avant de le diffuser.

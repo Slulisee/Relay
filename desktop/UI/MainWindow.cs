@@ -49,6 +49,7 @@ namespace Relay
         public MainWindow(Controller controller)
         {
             app=controller??throw new ArgumentNullException("controller");
+            app.ReviewPack=ConfirmPack;
             Loc.Init(this,S.Language);
             Title=Loc.Text("Relay  ·  Soundboard & voice changer");
             ApplyTheme(S,this);Chrome(this);
@@ -69,13 +70,14 @@ namespace Relay
             IsVisibleChanged+=(s,e)=>{if(IsVisible)UpdateStatus(true);};
             Deactivated+=(s,e)=>ReleaseHeld();
             Closed+=(s,e)=>{
+                app.ReviewPack=null;
                 app.Notify-=Message;app.Changed-=Changed;app.Meters-=Tick;
                 ReleaseHeld();dismiss.Stop();filtering.Stop();refresh.Stop();CleanupPanel();
             };
             PreviewKeyDown+=KeyPressed;PreviewKeyUp+=KeyReleased;
-            PreviewDragOver+=(s,e)=>{if(e.Data.GetDataPresent(DataFormats.FileDrop)){e.Effects=DragDropEffects.Copy;e.Handled=true;}};
+            PreviewDragOver+=(s,e)=>{if(e.Data.GetDataPresent("Relay.FromLibrary")){e.Effects=DragDropEffects.None;e.Handled=true;return;}if(e.Data.GetDataPresent(DataFormats.FileDrop)){e.Effects=DragDropEffects.Copy;e.Handled=true;}};
             PreviewDrop+=(s,e)=>{
-                if(!e.Data.GetDataPresent(DataFormats.FileDrop))return;
+                if(e.Data.GetDataPresent("Relay.FromLibrary")||!e.Data.GetDataPresent(DataFormats.FileDrop))return;
                 e.Handled=true;var files=e.Data.GetData(DataFormats.FileDrop) as string[];
                 if(files!=null&&files.Length>0)app.Import(files);
             };
@@ -267,6 +269,7 @@ namespace Relay
             if(s.Preview)current+="   ·   Preview";
             if(s.Playing>0)current+="   ·   "+s.Playing+" playing";
             if(app.RunningScene!=null)current+="   ·   "+(app.PrivateScene?"Rehearsal":"Scene")+" · "+app.RunningScene.Name;
+            if(app.ActiveSetlist!=null)current=app.PerformanceTitle+"   ·   "+current;
             if(s.Recording)current=(s.Loopback?"●  Recording app   ":"●  Recording mic   ")+Time(app.CaptureSeconds)+"   ·   "+current;
             if(!String.IsNullOrEmpty(s.Activity)&&(s.Busy||s.Playing>0))current=s.Activity+"   ·   "+current;
             bool stalled=s.Neural==2&&s.Voice>=21&&s.Armed&&!s.Muted;

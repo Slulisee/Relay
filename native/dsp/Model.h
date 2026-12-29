@@ -1,6 +1,7 @@
 #pragma once
 #include "Colors.h"
 #include "Profile.h"
+#include "Guidance.h"
 #include <array>
 #include <cmath>
 #include <complex>
@@ -41,6 +42,14 @@ struct ColorNet {
     }
 };
 
+// Optional fixed-function predictor. Only the offline command instantiates a
+// driver-backed implementation. The live worker has no GPU dependency.
+struct Predictor {
+    virtual bool infer(const float* features,float* out) noexcept=0;
+protected:
+    ~Predictor()=default;
+};
+
 class Spectral {
     using C=std::complex<float>;
     static constexpr int limit=maxHop*4;
@@ -52,6 +61,8 @@ class Spectral {
     std::array<int,limit/2+1> lower{};
     std::array<float,limit/2+1> frac{};
     float counts[30]{},curve[30]{};
+    Guidance guidance;
+    bool wasStudio{};
     bool first{true};
     void fft(bool inverse) noexcept {
         for(int i=0;i<n;++i)if(reverse[i]>i)std::swap(data[i],data[reverse[i]]);
@@ -95,8 +106,12 @@ public:
     void reset() noexcept {
         history.fill(0);
         synthesis.fill(0);
+        guidance.reset();
+        wasStudio=false;
         first=true;
     }
+    float pitchHz() const noexcept {return guidance.pitch();}
+    float voicing() const noexcept {return guidance.confidence();}
     // Shared feature extractor. Offline profile fitting uses the very same band centers.
     float featuresFor(const float* windowedInput,float* features) noexcept {
         for(int j=0;j<n;++j)data[j]=C(window[j]*windowedInput[j],0);
@@ -119,16 +134,22 @@ public:
     }
     // Process a hop of mono input. STFT overlap contributes three hops of delay.
     // The energy matching intentionally uses a single bounded gain per window.
-    void run(const float* in,float* out,int color,float amount,float tone,float room,
-             const Profile* profile=nullptr) noexcept {
+    bool run(const float* in,float* out,int color,float amount,float tone,float room,
+             const Profile* profile=nullptr,bool studio=false,float formant=0.f,
+             Predictor* backend=nullptr) noexcept {
         for(int j=0;j<n-hop;++j)history[j]=history[j+hop];
         for(int j=0;j<hop;++j)history[j+n-hop]=in[j];
         float features[30]{},prediction[30]{},gain[30]{};
         const auto total=featuresFor(history.data(),features);
-        ColorNet::evaluate(features,color,prediction,profile);
+        if(backend) {
+            if(!backend->infer(features,prediction))return false;
+        }else ColorNet::evaluate(features,color,prediction,profile);
+        if(studio!=wasStudio) {guidance.reset();wasStudio=studio;}
+        if(studio)guidance.update(history.data(),data.data(),n,rate,formant*amount);
         for(int i=0;i<30;++i) {
             // Room is the smoothing knob for a more diffuse response.
-            const float target=(prediction[i]+(tone-.5f)*(float(i)-13.f)*.54f)*amount;
+            const float speech=studio?.25f+.75f*guidance.confidence():1.f;
+            const float target=(prediction[i]+(tone-.5f)*(float(i)-13.f)*.54f)*amount*speech;
             curve[i]=first ? target:curve[i]+(.65f-.47f*room)*(target-curve[i]);
             gain[i]=std::exp2(curve[i]*(1.f/6.0205999f));
         }
@@ -137,7 +158,7 @@ public:
         for(int k=0;k<=n/2;++k) {
             const int i=lower[k];
             const float g=gain[i]+(gain[i+1]-gain[i])*frac[k];
-            data[k]*=g;
+            data[k]*=studio?g*guidance.gain(k):g;
             if(k>0 && k<n/2)data[n-k]=std::conj(data[k]);
             result+=std::norm(data[k]);
         }
@@ -148,6 +169,7 @@ public:
         for(int i=0;i<hop;++i)out[i]=std::clamp(synthesis[i],-1.f,1.f);
         for(int i=0;i<n-hop;++i)synthesis[i]=synthesis[i+hop];
         for(int i=n-hop;i<n;++i)synthesis[i]=0.f;
+        return true;
     }
 };
 }

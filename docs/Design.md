@@ -32,3 +32,7 @@ Forum reports are examples of friction. They do not measure how common a prefere
 Run the [desktop tests](../tests/DesktopUiTests.cs) to inspect the rendered views. The harness detects cropped label bottoms, overflowing critical buttons, inaccessible pad names and excessive grid realization. Its library and MIDI messages are synthetic.
 
 For a real usability study, recruit first-time users, a streamer, a keyboard-only user and a low-vision participant. Ask them to audition a sound privately, send one cue on a test call, stop it, return to Clean and organize two boards. Alternate the starting style and language across participants. Record time to first success, accidental sends, help requests, mistaken preview/send clicks and which layout they would keep. An accidental send is a release blocker. Keep the results separate from the source research.
+
+## The 0.2 iteration
+
+The left rail now gives performance lists a dedicated shortcut. Less frequent tools such as library maintenance and OBS live inside Preferences. The scroll indicator stays narrow until the pointer reaches it. The entire track remains interactive. Screen tests include live resizing to a narrow setlist view. That transition caught a negative illustration width, now clamped while the layout settles. A screenshot test verifies geometry. A first-time operator still has to judge whether those controls feel easy to reach.

@@ -38,6 +38,10 @@ namespace Relay
             media=new Media(Root);
             db=new Storage(Path.Combine(Root,"Relay.db"));
             string opts=db.Read("settings");
+            if(opts!=null&&String.IsNullOrEmpty(db.Read("release"))){
+                var folder=Directory.CreateDirectory(Path.Combine(Root,"Backups"));
+                db.Backup(Path.Combine(folder.FullName,"Before-0.2-"+DateTime.Now.ToString("yyyyMMdd-HHmmssfff")+".db"));
+            }
             if(opts!=null)Settings=Wire.Read<Settings>(opts);
             else Settings.Standalone=!fake&&!File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),"VB","Voicemeeter","VoicemeeterRemote64.dll"));
             if(fake)Settings.Standalone=false;
@@ -48,6 +52,7 @@ namespace Relay
             if(Settings.VoiceKeys.Length!=Voices.Length)Array.Resize(ref Settings.VoiceKeys,Voices.Length);
             if(db.Read("boards")!=null)Boards=Wire.Read<List<string>>(db.Read("boards"));
             if(Boards.Count==0)Boards.Add("Favorites");
+            NormalizeCollections();
             Board=Settings.RememberBoard&&(Boards.Contains(Settings.SelectedBoard)||Virtual(Settings.SelectedBoard))?Settings.SelectedBoard:Boards[0];
             Pads=db.Load();
             foreach(var p in Pads){
@@ -66,6 +71,7 @@ namespace Relay
                     WriteOrder();db.Set("seed","1");
                 });
             }
+            db.Set("release","0.2.0");
         }
         internal void Start(){
             if(started)return;
@@ -77,7 +83,7 @@ namespace Relay
             clock=new DispatcherTimer(DispatcherPriority.Background){Interval=TimeSpan.FromMilliseconds(38)};
             clock.Tick+=(s,e)=>Poll();
             BeginEngine();
-            DiscoverVoices();
+            DiscoverVoices();StartWatching();
         }
         async void DiscoverVoices(){
             try{
@@ -210,6 +216,7 @@ namespace Relay
             if(await Send("MUTE",yes?1:0))Poll();
         }
         public async void Stop(){
+            CancelSetlist(bulkStop:true);
             CancelScene(bulkStop:true);
             revision++;entries.Clear();previewToken=0;heldPads.Clear();pendingPads.Clear();
             if(voiceHolds.Count>0){voiceHolds.Clear();UpdateVoice();}
@@ -229,7 +236,7 @@ namespace Relay
         int CurrentVoice(){return voiceHolds.Count==0?Settings.Voice:voiceHolds.Last().Value;}
         async void UpdateVoice(){if(State.Attached)await SendVoice();}
         Task<bool> SendVoice(){
-            return Send("VOICE",CurrentVoice(),Wire.F(Settings.Amount),Wire.F(Settings.Pitch),Wire.F(Settings.Tone),Wire.F(Settings.Room),Settings.VoiceLock?1:0);
+            return Send("VOICE",CurrentVoice(),Wire.F(Settings.Amount),Wire.F(Settings.Pitch),Wire.F(Settings.Tone),Wire.F(Settings.Room),Settings.VoiceLock?1:0,Settings.VoiceStudio?1:0,Wire.F(Settings.VoiceFormant));
         }
         async Task SendOptions(){
             if(!State.Attached)return;
@@ -256,7 +263,7 @@ namespace Relay
             finally{updating=false;}
             Meters?.Invoke();
         }
-        void SaveSettings(){
+        void SaveSettings(bool strict=false){
             if(db==null)return;
             try{
                 db.Tx(()=>{
@@ -266,22 +273,24 @@ namespace Relay
                     }
                 });
                 recentChanges.Clear();HotkeysChanged?.Invoke();
-            }catch(Exception e){Message(e.Message);}
+            }catch(Exception e){if(strict)throw;Message(e.Message);}
         }
         public void SavePreset(string name){
-            Settings.Presets[Media.SafeName(name)]=new[]{(double)Settings.Voice,Settings.Amount,Settings.Pitch,Settings.Tone,Settings.Room};
+            Settings.Presets[Media.SafeName(name)]=new[]{(double)Settings.Voice,Settings.Amount,Settings.Pitch,Settings.Tone,Settings.Room,Settings.VoiceStudio?1.0:0,Settings.VoiceFormant};
             SaveSettings();Refresh();
         }
         public void LoadPreset(string name){
             double[] v;
-            if(Settings.Presets.TryGetValue(name,out v)&&v.Length==5){
+            if(Settings.Presets.TryGetValue(name,out v)&&(v.Length==5||v.Length==7)){
+                Settings.VoiceStudio=v.Length==7&&v[5]!=0;Settings.VoiceFormant=v.Length==7?v[6]:0;
                 Settings.Amount=v[1];Settings.Pitch=v[2];Settings.Tone=v[3];Settings.Room=v[4];Voice((int)v[0]);ApplySettings();
             }
         }
         public void DeletePreset(string name){Settings.Presets.Remove(name);SaveSettings();Refresh();}
         public void Shutdown(){
             if(closing)return;
-            closing=true;clock?.Stop();saveTimer?.Stop();
+            closing=true;clock?.Stop();saveTimer?.Stop();CloseWatchers();
+            CancelSetlist(bulkStop:true);
             CancelScene(bulkStop:true);
             CancelLoopback();
             SaveSettings();

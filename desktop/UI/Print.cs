@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -111,7 +112,7 @@ namespace Relay
             var baseNav=Col(Nav("Audio setup","link",OpenRoutes),Nav("Preferences","tune",OpenSettings));
             Ui.Dock(dock,Space(baseNav,0,8,0,15),System.Windows.Controls.Dock.Bottom);
             boardLinks=Col();
-            var tracks=Col(Nav("Voice studio","mic",OpenStudio),Nav("Scenes","loop",OpenScenes),
+            var tracks=Col(Nav("Voice studio","mic",OpenStudio),Nav("Scenes","loop",OpenScenes),Nav("Setlists","board",OpenSetlists),
                 Nav("Capture","record",OpenCapture),Nav("Create effect","wave",OpenEffects),Nav("Text to speech","speech",OpenSpeech),
                 Nav("Hotkeys","compact",OpenHotkeys));
             var upper=Col(boardLinks,Nav("New board","plus",()=>BoardName(false)),Overline("STUDIO"),tracks);
@@ -121,7 +122,7 @@ namespace Relay
         }
         void SyncRail()
         {
-            string rev=S.Language+"\n"+app.Board+"\n"+String.Join("\n",app.Boards);
+            string rev=S.Language+"\n"+app.Board+"\n"+String.Join("\n",app.BoardViews().Select(b=>app.FolderFor(b)+"\t"+b));
             if(navRevision==rev)return;
             navRevision=rev;boardLinks.Children.Clear();
             boardLinks.Children.Add(Overline("LIBRARY"));
@@ -130,10 +131,19 @@ namespace Relay
             boardLinks.Children.Add(Nav("Recent","undo",()=>SelectBoard("Recent"),app.Board=="Recent"));
             boardLinks.Children.Add(Overline("BOARDS"));
             int i=0;
-            foreach(string page in app.Boards)
+            foreach(var folder in app.Boards.GroupBy(app.FolderFor).OrderBy(g=>g.Key))
             {
+                if(folder.Key!=""&&(i<30||folder.Contains(app.Board)))
+                    boardLinks.Children.Add(Space(Loc.Raw(folder.Key,12,RailSoft,true),12,8,2,4));
+                foreach(var page in folder){
+                    if(++i>30&&page!=app.Board)continue;
+                    boardLinks.Children.Add(Nav(page,"board",()=>SelectBoard(page),page==app.Board,true));
+                }
+            }
+            if(S.SmartBoards.Count!=0)boardLinks.Children.Add(Overline("SAVED SEARCHES"));
+            foreach(string page in S.SmartBoards.Keys){
                 if(++i>30&&page!=app.Board)continue;
-                boardLinks.Children.Add(Nav(page,"board",()=>SelectBoard(page),page==app.Board,true));
+                boardLinks.Children.Add(Nav(page,"search",()=>SelectBoard(page),page==app.Board,true));
             }
             if(i>30)boardLinks.Children.Add(Nav("More boards","more",ChooseBoard));
         }

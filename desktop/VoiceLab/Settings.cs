@@ -1,0 +1,84 @@
+using System.Collections.Generic;
+
+namespace Relay
+{
+    public sealed partial class Settings
+    {
+        public bool VoiceStudio;
+        public double VoiceFormant;
+        public Dictionary<string,double[]> LabPresets=new Dictionary<string,double[]>();
+    }
+
+    internal static partial class Loc
+    {
+        static IEnumerable<string> VoiceLabTables()
+        {
+            yield return @"Voice lab|Stimmlabor|Labo vocal|Laboratorio de voz
+Compare local voices, adjust formants or import a voice package.|Lokale Stimmen vergleichen, Formanten anpassen oder ein Stimmpaket importieren.|Comparez les voix locales, ajustez les formants ou importez un pack vocal.|Compara voces locales, ajusta los formantes o importa un paquete de voz.
+No audio plays automatically.|Es wird nichts automatisch abgespielt.|Aucun son ne démarre automatiquement.|No se reproduce audio automáticamente.
+Save timbre pad|Klang speichern|Sauver le pad|Guardar el pad
+Blind test|Blindtest|Test à l’aveugle|Prueba a ciegas
+Reveal voices|Auflösen|Révéler|Mostrar voces
+Apply live|Live anwenden|Appliquer en direct|Aplicar en vivo
+CPU live|Live per CPU|Direct sur CPU|Directo por CPU
+Pitch adds delay|Tonhöhe erhöht die Latenz|La hauteur ajoute un délai|El tono añade retardo
+No pitch delay|Kein Tonhöhenversatz|Sans délai de hauteur|Sin retardo de tono
+Worker ready|Prozess bereit|Moteur prêt|Motor listo
+Worker offline|Prozess inaktiv|Moteur inactif|Motor inactivo
+Silence on missed audio|Stille bei Aussetzern|Silence en cas de retard|Silencio en caso de retraso
+Radio on missed audio|Funkklang bei Aussetzern|Effet radio en cas de retard|Efecto de radio en caso de retraso
+Render to compare the new settings.|Zum Vergleichen bitte erneut rendern.|Générez pour comparer les nouveaux réglages.|Procesa para comparar los nuevos ajustes.
+Compare one recording|Eine Aufnahme vergleichen|Comparer un enregistrement|Comparar una grabación
+Audition Clean, pitch alone and the converted voice at matched loudness. This panel only changes the live mic when you choose Apply live.|Vergleiche Original, Tonhöhe und Stimmklang bei gleicher Lautheit. Erst Live anwenden ändert dein Mikrofon.|Comparez l’original, la hauteur seule et la voix convertie à volume égal. Seul Appliquer en direct modifie le micro en direct.|Compara la voz limpia, el tono y la conversión al mismo volumen. Solo Aplicar en vivo cambia el micrófono en directo.
+Choose a recording between 0.4 and 60 seconds.|Wähle eine Aufnahme von 0,4 bis 60 Sekunden.|Choisissez un enregistrement de 0,4 à 60 secondes.|Elige una grabación de 0,4 a 60 segundos.
+Recording|Aufnahme|Enregistrement|Grabación
+Find a recording|Aufnahme suchen|Rechercher un enregistrement|Buscar una grabación
+Local voice|Lokale Stimme|Voix locale|Voz local
+Formant shift|Formanten|Décalage des formants|Ajuste de formantes
+Pitch-guided studio|Studio mit Tonhöhenerkennung|Studio avec suivi de hauteur|Estudio con detección de tono
+Studio estimates pitch to protect consonants and adjust vowel resonances. Zero aims to keep the original resonances after a pitch change.|Studio erkennt die Tonhöhe, schont Konsonanten und verändert Vokalresonanzen. Null soll die Resonanzen bei Tonhöhenänderungen erhalten.|Le studio estime la hauteur pour préserver les consonnes et ajuster les résonances des voyelles. Zéro cherche à préserver les résonances quand la hauteur change.|El estudio estima el tono para proteger consonantes y ajustar resonancias vocálicas. Cero intenta mantener las resonancias al cambiar el tono.
+Timbre|Klangfarbe|Timbre|Timbre
+Private preview|Privates Vorhören|Écoute privée|Escucha privada
+Rendering on this PC…|Wird lokal gerendert…|Génération locale…|Procesando en este equipo…
+Pitch matches Clean. Change Pitch to compare three variants.|Tonhöhe entspricht dem Original. Ändere sie, um drei Varianten zu vergleichen.|La hauteur est celle de l’original. Modifiez-la pour comparer trois versions.|El tono coincide con el original. Cámbialo para comparar tres versiones.
+Saving new pad…|Pad wird gespeichert…|Enregistrement du pad…|Guardando el pad…
+Model settings|Modelleinstellungen|Réglages du modèle|Ajustes del modelo
+When locked, missed speech becomes silence. Otherwise a delayed radio voice takes over. Three misses in two seconds pause conversion. A disconnected host can restore the dry mic.|Bei aktiver Sperre bleiben Aussetzer stumm. Sonst übernimmt eine zeitversetzte Funkstimme. Drei Aussetzer in zwei Sekunden pausieren die Umwandlung. Bei Trennung kann die Originalstimme wieder hörbar sein.|En cas de retard, le verrou impose le silence. Sinon, une voix radio différée prend le relais. Trois retards en deux secondes suspendent la conversion. Une déconnexion peut rétablir la voix originale.|Con bloqueo, el audio tardío se silencia. Sin bloqueo se usa una voz de radio retardada. Tres retrasos en dos segundos pausan la conversión. Una desconexión puede restaurar la voz original.
+Save setup|Speichern|Enregistrer|Guardar ajuste
+Load setup|Laden|Charger|Cargar ajuste
+Checking profile…|Profil wird geprüft…|Vérification du profil…|Verificando el perfil…
+Saved for this model.|Für dieses Modell gespeichert.|Enregistré pour ce modèle.|Guardado para este modelo.
+No saved setup for this model.|Keine Einstellungen für dieses Modell gespeichert.|Aucun réglage enregistré pour ce modèle.|No hay ajustes guardados para este modelo.
+Change the active microphone voice and loss policy now?|Aktive Mikrofonstimme und Verhalten bei Aussetzern jetzt ändern?|Modifier la voix du micro et le comportement en cas de retard maintenant ?|¿Cambiar ahora la voz del micrófono y la respuesta a los retrasos?
+Live voice requested|Live-Stimme angefordert|Voix demandée|Voz en directo solicitada
+Confirm the mic channel and enable live output first.|Zuerst Mikrofonkanal bestätigen und Live-Ausgabe aktivieren.|Confirmez le canal du micro et activez la sortie en direct.|Confirma el canal del micrófono y activa la salida en vivo.
+Offline acceleration|Offline-Beschleunigung|Accélération hors ligne|Aceleración sin conexión
+CPU is always used live. CUDA only runs the neural layers of offline conversions. Compare full processing time before enabling it.|Live arbeitet immer die CPU. CUDA übernimmt nur die neuronalen Schichten beim Offline-Rendern. Vergleiche vorab die gesamte Laufzeit.|Le direct utilise toujours le CPU. CUDA ne traite que les couches neuronales hors ligne. Comparez le temps total avant de l’activer.|El directo siempre usa la CPU. CUDA solo calcula las capas neuronales sin conexión. Compara el tiempo completo antes de activarlo.
+Test CPU|CPU testen|Tester le CPU|Probar CPU
+Test CUDA|CUDA testen|Tester CUDA|Probar CUDA
+Testing synthetic speech…|Synthetische Sprache wird getestet…|Test de parole synthétique…|Probando voz sintética…
+Warm-up|Startzeit|Initialisation|Inicialización
+Studio processing per 256 samples at 48 kHz. Device and mixer delay excluded.|Studio pro 256 Samples bei 48 kHz. Ohne Geräte- und Mixerlatenz.|Traitement par 256 échantillons à 48 kHz. Hors matériel et mixage.|Procesamiento por 256 muestras a 48 kHz. Se excluye el retardo del dispositivo y del mezclador.
+Use CUDA offline|CUDA offline nutzen|Utiliser CUDA hors ligne|Usar CUDA sin conexión
+My timbre packages|Meine Stimmpakete|Packs de mon timbre|Paquetes de mi timbre
+A .relayvoice file carries one personal model and its controls. No recordings or executable code are included.|Eine .relayvoice-Datei enthält ein persönliches Modell samt Einstellungen. Aufnahmen und Programmcode bleiben außen vor.|Un fichier .relayvoice contient un modèle personnel et ses réglages, sans enregistrement ni code exécutable.|Un archivo .relayvoice incluye un modelo personal y sus ajustes, sin grabaciones ni código ejecutable.
+Import package|Paket laden|Importer un pack|Importar paquete
+Export package|Paket erstellen|Exporter un pack|Exportar paquete
+Select My timbre and train or import a profile first.|Wähle Mein Klang und trainiere oder importiere zuerst ein Profil.|Sélectionnez Mon timbre et créez ou importez un profil.|Elige Mi timbre y entrena o importa un perfil primero.
+Preparing package…|Paket wird erstellt…|Création du pack…|Preparando el paquete…
+Saved a personal voice package.|Persönliches Stimmpaket gespeichert.|Pack vocal personnel enregistré.|Paquete de voz personal guardado.
+I own both recordings|Beide Aufnahmen gehören mir|Je détiens les deux enregistrements|Soy titular de ambas grabaciones
+I have permission for the reference|Ich darf die Referenz verwenden|J’ai l’autorisation pour la référence|Tengo permiso para la referencia
+Verifying package…|Paket wird geprüft…|Vérification du pack…|Verificando el paquete…
+Personal use only. The exporter declared the source permissions.|Nur zur persönlichen Nutzung. Die Rechteangaben stammen vom Ersteller.|Usage personnel uniquement. Les autorisations sont déclarées par l’auteur du pack.|Solo para uso personal. El autor declaró los permisos de origen.
+Own recordings|Eigene Aufnahmen|Enregistrements personnels|Grabaciones propias
+Licensed reference|Lizenzierte Referenz|Référence sous licence|Referencia con licencia
+Replace My timbre? Export your current profile first to keep it.|Mein Klang ersetzen? Exportiere zuerst dein aktuelles Profil, um es zu behalten.|Remplacer Mon timbre ? Exportez le profil actuel pour le conserver.|¿Reemplazar Mi timbre? Exporta antes el perfil actual para conservarlo.
+Package activated. Reselect My timbre to use it live.|Paket aktiviert. Wähle Mein Klang für den Live-Einsatz erneut.|Pack activé. Sélectionnez à nouveau Mon timbre pour le direct.|Paquete activado. Vuelve a elegir Mi timbre para usarlo en vivo.
+Check the voice controls.|Prüfe die Stimmregler.|Vérifiez les réglages vocaux.|Revisa los controles de voz.
+This recording is too quiet to compare.|Diese Aufnahme ist für einen Vergleich zu leise.|Cet enregistrement est trop faible pour une comparaison.|La grabación es demasiado silenciosa para comparar.
+Unsupported voice package.|Nicht unterstütztes Stimmpaket.|Pack vocal non pris en charge.|Paquete de voz no compatible.
+Train or import My timbre first.|Trainiere oder importiere zuerst Mein Klang.|Créez ou importez d’abord Mon timbre.|Entrena o importa Mi timbre primero.";
+        }
+    }
+}

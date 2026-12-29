@@ -15,7 +15,7 @@ $setup=Join-Path $dest 'RelaySetup.exe'
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 & "$PSScriptRoot\Build-Vst.ps1" -OutDir 'build\Relay'
-$files='Relay.exe','RelayVst.exe','LICENSE-Steinberg.txt','RelayEngine.exe','RelayCapture.exe','RelayCodec.exe','RelayNeural.exe','Relay.ico','LICENSE','README.md','NOTICE.md','Handbook.md'
+$files='Relay.exe','RelayVst.exe','LICENSE-Steinberg.txt','RelayEngine.exe','RelayCapture.exe','RelayCodec.exe','RelayNeural.exe','RelayRouteCheck.exe','Relay.ico','LICENSE','README.md','NOTICE.md','Handbook.md'
 foreach($n in $files){if(!(Test-Path -LiteralPath "$src\$n" -PathType Leaf)){throw "Missing $n"}}
 $fs=[IO.File]::Create($zip)
 try{

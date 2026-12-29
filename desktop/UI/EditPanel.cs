@@ -125,10 +125,29 @@ namespace Relay
             Add(content,selection,7);
             Add(content,Note("Drag either edge to trim. Ctrl-drag moves the whole selection. Loop modes repeat this region.",Muted,12),2);
             var key=BindingButton(draft.Key,"Pad hotkey",k=>draft.Key=k);
-            Add(content,Pair(Labeled("Playback",Pick("Playback",Controller.Modes.ToList(),draft.Mode,v=>draft.Mode=v)),Labeled("Hotkey",key)));
-            Add(content,Pair(Tune("Gain",-36,12,draft.GainDb,.5,Db,x=>draft.GainDb=x),Tune("Pan",-1,1,draft.Pan,.05,x=>x==0?"Center":Pct(Math.Abs(x))+(x<0?" L":" R"),x=>draft.Pan=x)));
+            int draftToken=0;
+            Func<bool> loops=()=>draft.Mode=="Loop"||draft.Mode=="Hold loop";
+            var loopControls=Col(
+                Tune("Loop crossfade",0,200,draft.LoopCrossfadeMs,1,Ms,x=>draft.LoopCrossfadeMs=x),
+                Note("Preview repeats this selection. Crossfade blends up to half the loop and replaces fades at each repeat.",Muted,12));
+            Action loopMode=()=>Ui.Show(loopControls,loops());
+            Add(content,Pair(Labeled("Playback",Pick("Playback",Controller.Modes.ToList(),draft.Mode,v=>{
+                app.StopDraft(draftToken);draft.Mode=v;loopMode();
+            })),Labeled("Hotkey",key)));
+            loopMode();Add(content,loopControls);
+            var gain=Tune("Gain",-60,12,draft.GainDb,.5,Db,x=>draft.GainDb=x);
+            var pan=Tune("Headphone pan",-1,1,draft.Pan,.05,x=>x==0?Loc.Text("Center"):Pct(Math.Abs(x))+(x<0?" L":" R"),x=>draft.Pan=x);
+            Add(content,Pair(gain,pan));
+            var liveSend=Tune("Live send",0,2,draft.LiveSend,.01,Pct,x=>draft.LiveSend=x);
+            var monitorSend=Tune("Headphone send",0,2,draft.MonitorSend,.01,Pct,x=>draft.MonitorSend=x,Lilac);
+            Add(content,Pair(liveSend,monitorSend));
+            var normalize=Switch("Normalize",draft.Normalize,v=>draft.Normalize=v);
+            Action lockMix=()=>gain.IsEnabled=pan.IsEnabled=liveSend.IsEnabled=monitorSend.IsEnabled=normalize.IsEnabled=!draft.VolumeLocked;
+            lockMix();
+            Add(content,Pair(Switch("Volume lock",draft.VolumeLocked,v=>{draft.VolumeLocked=v;lockMix();}),normalize));
+            Add(content,Note("Preview uses headphone pan and ignores both sends. WAV exports include pan. Volume lock protects levels, pan and normalization.",Muted,12),6);
             Add(content,Pair(Tune("Fade in",0,2000,draft.FadeInMs,1,Ms,x=>draft.FadeInMs=x),Tune("Fade out",0,2000,draft.FadeOutMs,1,Ms,x=>draft.FadeOutMs=x)));
-            Add(content,Pair(Switch("Normalize",draft.Normalize,v=>draft.Normalize=v),Switch("Reverse",draft.Reverse,v=>draft.Reverse=v)));
+            Add(content,Pair(Switch("Duck for speech",draft.DuckUnderSpeech,v=>draft.DuckUnderSpeech=v),Switch("Reverse",draft.Reverse,v=>draft.Reverse=v)));
             Add(content,Pair(Tune("Speed",.25,4,draft.Speed,.05,x=>x.ToString("0.##",Inv)+"×",x=>{draft.Speed=x;redraw();}),Tune("Pitch",-12,12,draft.Pitch,.5,Semitones,x=>draft.Pitch=x)));
             var colors=new UniformGrid{Columns=8};
             var buttons=new List<Button>();
@@ -160,6 +179,12 @@ namespace Relay
             Section(content,"Library & performance");
             var tags=Entry(draft.Tags,"Tags");var group=Entry(draft.Group,"Exclusive group");
             Add(content,Pair(Labeled("Board",Pick("Board",app.Boards.ToList(),draft.Board,v=>draft.Board=v)),Labeled("Exclusive group",Field(group))));
+            var others=new List<string>{"Mix normally","Mute other pads","Stop other pads"};
+            var behavior=Pick("Other pads",others,others[Math.Max(0,Math.Min(2,draft.OtherPads))],v=>draft.OtherPads=others.IndexOf(v));
+            var stopGroup=Btn("Stop group",()=>app.StopGroup(original),"stop");
+            stopGroup.IsEnabled=!String.IsNullOrWhiteSpace(original.Group);
+            Add(content,Pair(Labeled("During playback",behavior),Labeled("Saved group",stopGroup)));
+            Add(content,Note("Muted pads keep playing silently and return when this pad ends. Stopped pads stay stopped. A zero live send skips these actions and the scene voice.",Muted,12),6);
             Add(content,Labeled("Tags",Field(tags)));
             var transcript=Entry(draft.Transcript,"Transcript or searchable description");
             transcript.AcceptsReturn=true;transcript.TextWrapping=TextWrapping.Wrap;transcript.Height=64;transcript.VerticalScrollBarVisibility=ScrollBarVisibility.Auto;
@@ -178,7 +203,7 @@ namespace Relay
             };
             Add(content,Btn("Listen as caller",()=>{collect();OpenCaller(draft.Clone());},"phones",LilacDim,Lilac,"Hear the edited sound in a simulated voice call on "+Monitor));
             Add(content,Pair(Btn("Export WAV",()=>{collect();ExportClip(draft.Clone());}),Btn("Remove pad",()=>Remove(original),null,RedDim,Red)));
-            var preview=Btn("Preview",()=>{if(app.IsPreview(original))app.StopPreview();else{collect();app.PreviewEdit(draft.Clone());}},"phones",LilacDim,Lilac);
+            var preview=Btn("Preview",()=>{if(app.IsPreview(original))app.StopPreview();else{collect();draftToken=app.PreviewDraft(draft,loops());}},"phones",LilacDim,Lilac);
             var save=Btn("Save",()=>{
                 collect();if(String.IsNullOrWhiteSpace(draft.Name)){Message("Choose a name for the pad.");name.Focus();return;}
                 if(draft.Duration<=0||wave.High<=wave.Low){Message("Select a nonempty audio range.");return;}
@@ -193,7 +218,8 @@ namespace Relay
                 if(next!=playing){playing=next;Look(preview,next?"Stop":"Preview",next?"stop":"phones",LilacDim,Lilac);}
                 wave.Position(next?app.Progress(original):-1);
             };
-            var originalCue=Btn("Original",()=>{if(app.IsPreview(original)){app.StopPreview();return;}var o=original.Clone();o.Start=o.End=0;o.Pitch=0;o.Reverse=false;o.Speed=1;o.Normalize=draft.Normalize;o.GainDb=draft.GainDb;app.PreviewEdit(o);},null,Tile,Muted);
+            panelCleanup=()=>app.StopDraft(draftToken);
+            var originalCue=Btn("Original",()=>{if(app.IsPreview(original)){app.StopPreview();return;}var o=original.Clone();o.Start=o.End=0;o.Pitch=0;o.Reverse=false;o.Speed=1;o.Normalize=draft.Normalize;o.GainDb=draft.GainDb;o.Pan=draft.Pan;draftToken=app.PreviewDraft(o,false);},null,Tile,Muted);
             var footer=Columns(-1,7,-1,7,-1);Put(footer,originalCue);Put(footer,preview,2);Put(footer,save,4);Footer(footer);
         }
     }

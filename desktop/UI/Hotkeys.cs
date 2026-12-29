@@ -91,7 +91,7 @@ namespace Relay
             refresh();Add(panel,list,0);
             var appName=Entry("","Executable file name");string board=app.Boards.FirstOrDefault()??"Favorites";
             Add(panel,Labeled("Executable",Field(appName)),4);
-            var selector=Pick("Profile board",app.Boards.ToList(),board,text=>board=text);
+            var selector=Pick("Profile board",app.BoardViews().ToList(),board,text=>board=text);
             var addProfile=Btn("Assign",()=>{
                 string exe=appName.Text.Trim();
                 if(exe.IndexOfAny(System.IO.Path.GetInvalidFileNameChars())>=0||!exe.EndsWith(".exe",StringComparison.OrdinalIgnoreCase)||exe.Length<=4)

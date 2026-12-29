@@ -2,12 +2,12 @@
 
 Start with headphones and a low monitor level. Pick **one** route below. If other people are listening, wait until you can test privately before enabling a send. Even with Relay disarmed, your existing mixer may still carry your microphone.
 
-[Download the Windows build](https://github.com/Slulisee/Relay/releases/tag/v0.1.0) · [Installation](#installation) · [Headphones only](#headphones-only) · [Voicemeeter Potato](#voicemeeter-potato) · [Windows with a virtual cable](#windows-with-a-virtual-cable) · [Troubleshooting](#troubleshooting)
+[Download the Windows build](https://github.com/Slulisee/Relay/releases/tag/v0.2.0) · [Installation](#installation) · [Headphones only](#headphones-only) · [Voicemeeter Potato](#voicemeeter-potato) · [Windows with a virtual cable](#windows-with-a-virtual-cable) · [Troubleshooting](#troubleshooting)
 
 ## Installation
 
 1. Use a Windows 11 x64 PC with desktop audio and .NET Framework 4.8 or later. Windows 10, Windows on ARM, macOS and Linux have no validated release. Windows N users may need the [Media Feature Pack](https://support.microsoft.com/en-us/windows/media-feature-pack-for-windows-n-8622b390-4ce6-43c9-9b42-549e5328e407).
-2. On the [release page](https://github.com/Slulisee/Relay/releases/tag/v0.1.0), expand **Assets** and get **RelaySetup.exe**. The GitHub source archives are for developers. The preview installer is unsigned. If Windows reports an unknown publisher, check the source and verify the download against **SHA256SUMS.txt**. Keep security controls in place.
+2. On the [release page](https://github.com/Slulisee/Relay/releases/tag/v0.2.0), expand **Assets** and get **RelaySetup.exe**. The GitHub source archives are for developers. The preview installer is unsigned. If Windows reports an unknown publisher, check the source and verify the download against **SHA256SUMS.txt**. Keep security controls in place.
 3. Double-click **RelaySetup.exe**. Choose whether to add a desktop shortcut, then **Install Relay**. It installs in `%LOCALAPPDATA%\Programs\Relay` for the current account and adds a Start menu entry. No mixer or driver is installed or reconfigured.
 4. For a portable copy, extract **Relay-Windows-x64.zip** to a writable folder and run **Relay.exe**. Keep the helper programs next to it. Both editions normally use the same local library.
 5. The first launch builds eight starter sounds locally. Press **F1** for the guide. The program opens disarmed. The upper **Connect** button opens **Audio setup**. The panel has a second **Connect** button to apply your route.
@@ -58,13 +58,17 @@ physical mic → Relay → CABLE Input (playback) → CABLE Output (recording) �
 
 ## Check your microphone
 
+**[Check B1](https://github.com/Slulisee/Relay/blob/main/docs/RouteCheck.md)** under **Audio setup** shows how many Windows recording sessions are using B1. **Peak · 1 s** reads the endpoint level without opening a stream or sending a tone. A zero count cannot guarantee that nobody is listening.
+
 Open **Audio setup → Check microphone** after connecting. Stay quiet for two seconds and speak normally for four. The L and R meters show the two channels. Select **Left mic** or **Right mic** if that is where the voice is. Use **Both channels** only for matched audio. **Original stereo** preserves the input without enabling effects. **Center mic in Clean** is useful for a mono mic wired to one side. Choose **Apply route**. Applying a route while active returns you to disarmed.
 
 **Mute B1**, **Mute Send** and **Mute Local** apply to Relay while attached. Unmuting leaves playback disarmed. If the engine closes, the original Potato mic can return. For privacy, use your hardware mute or Potato's master mute. A private cue still goes to your local device and can be recorded by any app capturing that output.
 
 ## Make the board yours
 
-- **Preferences → Appearance & language** changes the interface while Relay is running. On a smaller window, click the sliders icon at the upper right. Use System language, English, Deutsch, Français or Español. Some diagnostics, device names, voice names, optional extensions and the installer use English or the Windows language.
+Open **Preferences → Library tools** to group boards, subscribe to local folders or make private ZIP backups. To keep a live view of short loops, type `loop:true <3s` in search and choose **… → Save search**. Choose **Now playing** from the same menu to stop individual sounds across boards. See [search, batch WAV export and library recovery](https://github.com/Slulisee/Relay/blob/main/docs/Library.md).
+
+- **Preferences → Appearance & language** changes the interface while Relay is running. On a smaller window, click the sliders icon at the upper right. Use System language, English, Deutsch, Français or Español. Some diagnostics, device names, voice names and optional extensions use English or the Windows language.
 - Choose Paper, Graphite, Blueprint, Plum, Frost or System, then one of five accents. Pick **Print** for identifying artwork, **Waveforms** to see envelopes or **Plain** for minimal detail. Pad size, sidebar, voice shortcuts, durations, meters, reduced motion and reopening the last board are independent switches. Windows high contrast takes precedence over custom colors.
 - Choose **Import** or drop audio files or a folder. WAV is a useful first test. Windows Media Foundation handles installed formats. An existing FFmpeg on PATH can extend support. Missing codecs can prevent a given file from opening.
 - Choose **New board** or use the menu beside the board name. Drag pads in an ordinary unfiltered board to move them. Use the right-click menu to star, duplicate, edit or move a sound without playing it. Use **Ctrl+click** to select several, **Shift+click** for a range and **Edit batch** to change the selection together.
@@ -78,6 +82,11 @@ Right-click a sound and open **Find similar or transcribe** to compare its sound
 **VST3 effects** opens the offline effect renderer. Use trusted installed plugins only. A worker runs plugin code with your account's permissions. It can fail independently of the live mixer, but is not a security sandbox. [Plugin guide](https://github.com/Slulisee/Relay/blob/main/docs/Vst.md)
 
 ## Voice and performance
+
+1. Open **Voice studio → Voice lab**. Choose a recorded pad and a local voice. Compare clean, pitch-only and processed audio before enabling live output. The live worker uses the CPU. CUDA rendering is optional for offline comparison.
+2. Press **F2** on a pad. Begin with [Live send and Headphone send](https://github.com/Slulisee/Relay/blob/main/docs/PadMix.md) at 100%. Set Live send to 0% for a headphone-only part. Use Volume lock to protect the mix during bulk changes.
+3. In **[Setlists](https://github.com/Slulisee/Relay/blob/main/docs/Setlists.md)**, choose **From board**, review the order and rehearse. Live adds the optional bed. Use **Finish** to move to the outro, or **Stop sounds** to cancel.
+4. **Preferences → [OBS Studio](https://github.com/Slulisee/Relay/blob/main/docs/Obs.md)** offers an optional local connection. Link a program scene to an existing board. Switching the scene can switch the board without playing a sound.
 
 Use **Voice studio** to choose a voice after enabling the correct route. **Clean** restores the ordinary signal. **Amount**, **Pitch**, **Tone** and **Room** shape the preset. **Save preset** keeps a variation. The voice rack affects speech before mixing pads. **Listen** monitors your own mic locally. Turn off hardware monitoring first to avoid two copies of your voice.
 
@@ -105,7 +114,7 @@ Global shortcuts start off. Enable them under **Hotkeys**, resolve any conflicts
 ## Save, move and remove
 
 1. Use the board menu **Export pack** to make a `.relaypack`. A pack includes the full underlying audio for each sound, even when trimmed, and may contain transcripts, tags and custom names. Check them before sharing. Local paths and hotkeys are removed. A pack is a board exchange, not a backup of voice profiles or external controls.
-2. Use **Import pack** to make a separate board. Reassign hotkeys. Before a major change, close Relay and back up the entire `%LOCALAPPDATA%\Relay` folder. Restore that folder while the app is closed. Keep your copy private.
+2. Use **Import pack**. Review the proposed name, transcripts and voice actions. Click OK to make a separate board. Reassign hotkeys. Before a major change, close Relay and back up the entire `%LOCALAPPDATA%\Relay` folder. Restore that folder while the app is closed. Keep your copy private.
 3. To update, quit Relay from the tray, save a backup and run the newer installer. Keep all portable files from the same version. To go back, use an earlier package with its matching data backup.
 4. To remove an installed copy, close Relay and use **Settings → Apps → Installed apps → Relay → Uninstall**. For portable use, remove the extracted program folder. Both leave the local library in place. Restore the original input inside your chat app. Manage external drivers separately.
 

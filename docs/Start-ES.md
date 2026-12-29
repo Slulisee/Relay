@@ -2,12 +2,12 @@
 
 Relay permite reproducir sonidos y cambiar tu voz. Para probarlo a solas basta con unos auriculares. Para enviar la mezcla al chat necesitas Voicemeeter Potato o un cable de audio virtual.
 
-[Descarga para Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.1.0) · [Manual en inglés](Handbook.md) · [Inicio](../README.md)
+[Descarga para Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.2.0) · [Manual en inglés](Handbook.md) · [Inicio](../README.md)
 
 ## Instalación
 
 1. En **Assets**, descarga **RelaySetup.exe** y **SHA256SUMS.txt**. Esta versión preliminar no tiene firma digital. Abre PowerShell en la carpeta de descargas y compara el resultado de `Get-FileHash .\RelaySetup.exe` con la entrada del instalador en el archivo de comprobación.
-2. Abre el instalador y elige **Install Relay**. Si prefieres la versión portátil, extrae todo el contenido de **Relay-Windows-x64.zip** y ejecuta **Relay.exe**. Ambas versiones usan la biblioteca de `%LOCALAPPDATA%\Relay`.
+2. Abre el instalador y elige **Instalar Relay**. Si prefieres la versión portátil, extrae todo el contenido de **Relay-Windows-x64.zip** y ejecuta **Relay.exe**. Ambas versiones usan la biblioteca de `%LOCALAPPDATA%\Relay`.
 3. Pulsa el icono de ajustes arriba a la derecha y elige **Preferences → Appearance & language → Language → Español**. En **Preferencias → Diseño e idioma** también puedes ajustar el color, el tamaño de los pads y el movimiento.
 
 ## Prueba con auriculares
@@ -31,3 +31,8 @@ Pulsa **Probar micrófono**. Guarda silencio durante dos segundos y habla durant
 - **F2** abre el editor. **Ctrl+M** alterna la vista compacta.
 - Si oyes tu voz dos veces, desactiva **Oírme** o la monitorización directa de la interfaz. El error `0x8889000A` puede indicar que otra aplicación usa los auriculares en modo exclusivo.
 - Antes de actualizar, cierra Relay desde el área de notificación y guarda una copia de la biblioteca. La desinstalación desde Windows conserva los datos personales.
+
+
+## Relay 0.2
+
+**Comprobar B1** muestra sesiones activas sin emitir un tono. En **Biblioteca** puedes guardar búsquedas, vigilar carpetas locales y crear una copia privada en ZIP. **Laboratorio de voz** permite comparar una grabación antes de emitirla.

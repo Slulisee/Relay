@@ -105,7 +105,7 @@ namespace Relay
             if(vk<=0||bindings.Exists(x=>x.Vk==vk&&x.Mods==mods)){app.Message("Duplicate or unknown shortcut · "+name);return;}
             bindings.Add(new Binding{Vk=vk,Mods=mods,Down=down,Up=up,Name=name});
         }
-        bool Editing(){return window.IsActive&&(window.IsCapturingKey||Keyboard.FocusedElement is TextBoxBase);}
+        bool Editing(){return window.IsActive&&(window.IsCapturingKey||Keyboard.FocusedElement is TextBoxBase||Keyboard.FocusedElement is System.Windows.Controls.PasswordBox);}
         void Press(Binding b){
             if(Editing()||held.ContainsKey(b.Vk))return;
             if(b.Up!=null)held[b.Vk]=b;
@@ -133,13 +133,18 @@ namespace Relay
         }
         void Tick(object sender,EventArgs e){
             if(held.Count>0)foreach(var vk in held.Keys.ToArray())if((GetAsyncKeyState(vk)&0x8000)==0)Release(vk);
-            if(app.Settings.AppBoards.Count==0)return;
+            if(app.Settings.AppBoards.Count==0){app.ProfileActive=false;previous=IntPtr.Zero;return;}
             var hwnd=GetForegroundWindow();if(hwnd==previous||hwnd==IntPtr.Zero)return;previous=hwnd;
             uint pid;GetWindowThreadProcessId(hwnd,out pid);
+            app.ProfileActive=false;
             try{
                 using(var p=Process.GetProcessById((int)pid)){
                     var pair=app.Settings.AppBoards.FirstOrDefault(k=>k.Key.Equals(p.ProcessName+".exe",StringComparison.OrdinalIgnoreCase));
-                    if(pair.Value!=null&&pair.Value!=app.Board)app.SetBoard(pair.Value);
+                    app.ProfileActive=pair.Value!=null;
+                    if(pair.Value!=null&&pair.Value!=app.Board){
+                        foreach(var vk in held.Keys.ToArray())Release(vk);
+                        app.SetBoard(pair.Value);
+                    }
                 }
             }catch(ArgumentException){}catch(InvalidOperationException){}catch(System.ComponentModel.Win32Exception){}
         }

@@ -7,10 +7,11 @@
 #include "Profile.h"
 
 namespace relay::neural {
-constexpr std::uint32_t version=0x524E0002u;
+constexpr std::uint32_t version=0x524E0003u;
 struct Packet {
     std::uint32_t epoch{},index{},rate{},color{},revision{};
-    float amount{},tone{},room{};
+    float amount{},tone{},room{},formant{};
+    std::uint32_t studio{};
     float pcm[512]{};
 };
 struct Channel {
@@ -112,7 +113,7 @@ public:
     }
     unsigned delayFrames() const noexcept {return (reserve+3)*hop;}
     float tick(float x,int sr,int color,float amount,float tone,float room,
-               float substitute=0.f,bool lock=true) noexcept {
+               float substitute=0.f,bool lock=true,bool studio=false,float formant=0.f) noexcept {
         auto* sh=link.load(std::memory_order_acquire);
         if(!sh)return lock?0.f:substitute;
         if(!epoch) {
@@ -153,6 +154,7 @@ public:
             if(!locked) {
                 input.epoch=epoch; input.index=seq; input.rate=sampleRate; input.color=unsigned(color);
                 input.amount=amount; input.tone=tone; input.room=room;
+                input.studio=studio?1u:0u;input.formant=formant;
                 sh->latest.store(seq,std::memory_order_release);
                 if(!sh->input.send(input))sh->dropped.fetch_add(1,std::memory_order_relaxed);
                 ++seq;

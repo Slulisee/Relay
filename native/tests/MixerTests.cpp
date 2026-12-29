@@ -32,6 +32,89 @@ Command pad(Clip& clip,int token=1,bool preview=false){
 void arm(Mixer& m){
     m.fault=0;m.enabled=true;m.changeFlags(Online|Route|Live|Headphones,Mute,true);
 }
+void padMixTests(){
+    auto near=[](float a,float b){return std::abs(a-b)<.00001f;};
+    Clip clip;clip.rate=48000;clip.pcm.resize(4096);
+    for(int i=0;i<clip.frames();++i){clip.pcm[i*2]=.04f;clip.pcm[i*2+1]=-.05f;}
+    auto holder=std::make_unique<Mixer>();
+    auto& m=*holder;
+    Fixture f;
+    Command options;options.op=Op::SetOptions;options.options.local=1;options.options.duckDb=0;
+    auto start=[&](){
+        m.cleanup();arm(m);std::fill(f.in.begin(),f.in.end(),0.f);
+        CHECK(m.send(options));m.process(f.b);
+    };
+    auto stop=[&](Op op,int value){Command c;c.op=op;c.id=value;CHECK(m.send(c));m.process(f.b);};
+    start();
+    auto p=pad(clip);p.play.liveSend=.5f;p.play.monitorSend=1.5f;p.play.pan=1;
+    CHECK(m.send(p));m.process(f.b);
+    CHECK(near(f.b.write[40][300],.02f)&&near(f.b.write[41][300],-.025f));
+    CHECK(f.b.write[0][300]==0&&near(f.b.write[1][300],-.075f));
+    start();p.play.liveSend=0;p.play.pan=0;
+    std::fill_n(f.b.read[40],512,.999f);std::fill_n(f.b.read[41],512,-.999f);
+    CHECK(m.send(p));m.process(f.b);f.preserved(false,true);
+    CHECK(near(f.b.write[0][250],.06f)&&near(f.b.write[1][250],-.075f));
+    start();p.play.monitorSend=0;p.play.liveSend=1;
+    CHECK(m.send(p));m.process(f.b);f.preserved(true,false);
+    p.play.preview=true;p.play.liveSend=0;p.play.others=StopOthers;
+    CHECK(m.send(p));m.process(f.b);
+    CHECK(m.metrics.count==1&&m.metrics.preview);
+    CHECK(near(f.b.write[0][300],.04f)&&near(f.b.write[40][300],.04f));
+    std::cout<<"PASS independent sends, headphone-only pan, zero-send identity and isolated cue\n";
+    options.options.duckDb=20;start();
+    std::fill_n(f.b.read[40],512,.11f);
+    p=pad(clip);CHECK(m.send(p));
+    auto fixed=p;fixed.play.id=2;fixed.play.token=2;fixed.play.duck=false;
+    CHECK(m.send(fixed));
+    for(int i=0;i<30;i++)m.process(f.b);
+    CHECK(near(f.b.write[40][237],.154f)&&near(f.b.write[0][237],.044f));
+    CHECK(near(f.b.write[41][237],-.055f)&&near(f.b.write[1][237],-.055f));
+    std::cout<<"PASS simultaneous ducked and protected levels on both destinations\n";
+    options.options.duckDb=0;start();
+    auto bed=pad(clip,11);bed.play.group=5;bed.play.gain=.5f;
+    auto solo=pad(clip,12);solo.play.id=2;solo.play.others=MuteOthers;
+    auto cue=pad(clip,13,true);cue.play.group=5;cue.play.others=StopOthers;
+    CHECK(m.send(bed));m.process(f.b);CHECK(m.send(solo));CHECK(m.send(cue));m.process(f.b);
+    CHECK(near(f.b.write[40][300],.04f)&&near(f.b.write[0][300],.08f)&&m.metrics.count==2);
+    auto later=pad(clip,14);later.play.id=3;later.play.gain=1.5f;
+    CHECK(m.send(later));m.process(f.b);CHECK(near(f.b.write[40][0],.04f));
+    stop(Op::Pause,2);CHECK(near(f.b.write[40][300],.08f));
+    stop(Op::Pause,2);CHECK(near(f.b.write[40][300],.04f));
+    later.play.token=15;later.play.others=MuteOthers;later.play.copies=1;
+    CHECK(m.send(later));m.process(f.b);CHECK(near(f.b.write[40][300],.06f));
+    stop(Op::Release,15);CHECK(near(f.b.write[40][300],.04f));
+    stop(Op::Release,12);CHECK(near(f.b.write[40][300],.02f));
+    stop(Op::StopGroup,5);CHECK(m.metrics.count==0&&m.metrics.preview);
+    CHECK(near(f.b.write[0][300],.04f)&&f.b.write[40][300]==0);
+    CHECK(m.send(bed));CHECK(m.send(solo));m.process(f.b);
+    later.play.others=StopOthers;later.play.token=16;
+    CHECK(m.send(later));m.process(f.b);
+    CHECK(m.metrics.count==1&&m.metrics.tokens[0]==16&&m.metrics.preview);
+    CHECK(near(f.b.write[40][300],.06f));
+    stop(Op::Release,16);CHECK(m.metrics.count==0&&m.metrics.preview);
+    std::cout<<"PASS nested muters, pause and restore, headroom, group stop and stop others preserve previews\n";
+    start();
+    for(int i=0;i<clip.frames();++i)clip.pcm[2*i]=clip.pcm[2*i+1]=float(i)*.0001f;
+    auto loop=pad(clip);loop.play.start=20;loop.play.end=160;loop.play.crossfade=40;
+    loop.play.fadeIn=10;loop.play.fadeOut=48;
+    CHECK(m.send(loop));
+    for(int j=0;j<4;j++){
+        m.process(f.b);
+        for(int i=0;i<512;i++){
+            int absolute=i+512*j;
+            int frame=absolute<140?absolute+20:60+(absolute-140)%100;
+            float expected=frame*.0001f;
+            if(absolute<10)expected*=absolute/10.f;
+            if(frame>=120)expected-=.01f*((frame-120)/39.f);
+            CHECK(near(f.b.write[40][i],expected)&&near(f.b.write[0][i],expected));
+        }
+    }
+    m.stopSounds();m.process(f.b);CHECK(!clip.refs);
+    auto bad=loop;bad.play.crossfade=71;
+    auto before=m.metrics.drops.load();CHECK(m.send(bad));m.process(f.b);
+    CHECK(!clip.refs&&m.metrics.drops==before+1);
+    std::cout<<"PASS sample-exact loop crossfade across blocks, trim, intro-only fade, bounded overlap\n";
+}
 void tests(){
     Clip clip;clip.rate=48000;clip.pcm.resize(4096);
     for(int i=0;i<clip.frames();++i){clip.pcm[i*2]=.04f;clip.pcm[i*2+1]=-.05f;}
@@ -159,7 +242,7 @@ void benchmark(int seconds,int n){
 }
 int main(int argc,char** argv){
     try{
-        tests();
+        tests();padMixTests();
         if(argc>1)benchmark(std::clamp(std::atoi(argv[1]),1,60),argc>2?32:16);
         return 0;
     } catch(const std::exception& e){std::cerr<<"FAIL "<<e.what()<<"\n";return 1;}
