@@ -30,7 +30,7 @@ namespace Relay
         readonly DispatcherTimer filtering=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(85)};
         readonly DispatcherTimer refresh=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(55)};
         Button arm,mute,setup,settingsBtn,miniBtn,stop,record,voiceBtn,listen,more,monitor,boardBtn,hotkeys,pin;
-        Button add,star,speech,shuffle,undo,noticeBtn;
+        Button nowPlaying,add,star,speech,shuffle,undo,noticeBtn;
         TextBlock soundCount,levelName;
         Border voiceArea,tools,transport,routeBar,header;
         StackPanel mark,meters;
@@ -108,10 +108,11 @@ namespace Relay
             voiceBtn=Btn("Voice studio",OpenStudio,"wave",Clear,Muted,"Voice presets and tuning");
             Put(g,voiceBtn);
             var f=Row();
-            foreach(int i in new[]{0,1,7,4,10,3})
+            S.ValidateGestures();
+            foreach(int i in new[]{0}.Concat(S.Pins))
             {
-                int id=i;
-                var b=Btn(Controller.Voices[i],()=>ActivateVoice(id),null,Tile,Ink);
+                int slot=favorites.Count;
+                var b=Btn(Controller.Voices[i],()=>ActivateVoice((int)favorites[slot].Tag),null,Tile,Ink);
                 b.Tag=i;favorites.Add(b);f.Children.Add(Space(b,6));
             }
             more=Btn("",OpenStudio,"more",Tile,Muted,"All voices and custom presets");f.Children.Add(Space(more,6));
@@ -141,7 +142,8 @@ namespace Relay
             meterGrid.Children.Add(Space(inputGrid,0,0,18));meterGrid.Children.Add(outputGrid);
             meters=Row(meterGrid);Loc.Tip(meters,"Mic input L/R · Relay output above, local monitor below");
             Put(main,Space(meters,12,0,20),1);
-            stop=Btn("Stop sounds",app.Stop,"stop",RedDim,Red,"Stop all sounds and previews. Keep the current voice.");Put(main,stop,2);
+            stop=Btn("Stop sounds",app.Stop,"stop",RedDim,Red,"Stop all sounds and previews. Keep the current voice.");nowPlaying=Btn("",OpenPlaying,"wave",Tile,Ink,"Now playing · Ctrl+J");
+            Put(main,Row(nowPlaying,Space(stop,8)),2);
             transport=Box(main,Sheet,0,0);transport.Padding=new Thickness(25,11,25,13);
             Ui.Dock(chrome,transport,System.Windows.Controls.Dock.Bottom);
             noticeBtn=Btn("",OpenActivity,null,Clear,Muted,"Activity and recent messages");
@@ -272,7 +274,7 @@ namespace Relay
             if(app.ActiveSetlist!=null)current=app.PerformanceTitle+"   ·   "+current;
             if(s.Recording)current=(s.Loopback?"●  Recording app   ":"●  Recording mic   ")+Time(app.CaptureSeconds)+"   ·   "+current;
             if(!String.IsNullOrEmpty(s.Activity)&&(s.Busy||s.Playing>0))current=s.Activity+"   ·   "+current;
-            bool stalled=s.Neural==2&&s.Voice>=21&&s.Armed&&!s.Muted;
+            bool stalled=s.Neural==2&&s.Voice>=21&&s.Voice<=24&&s.Armed&&!s.Muted;
             if(stalled)current=(S.VoiceLock?"Voice paused":"Radio fallback")+" · reselect to retry    "+current;
             if(current!=previousStatus)
             {
@@ -334,7 +336,7 @@ namespace Relay
             Ui.Show(routeBar,!compact);Ui.Show(meters,!compact&&S.ShowMeters&&w>800);
             header.Padding=compact?new Thickness(11,7,11,6):new Thickness(25,18,23,14);
             transport.Padding=compact?new Thickness(12,5,12,5):new Thickness(25,11,25,13);
-            Ui.Show(detail,!compact);Ui.Show(undo,w>1110);Ui.Show(speech,!rail&&w>1050);Ui.Show(selectPads,w>793);
+            Ui.Show(nowPlaying,!compact||w>=540);Ui.Show(detail,!compact);Ui.Show(undo,w>1110);Ui.Show(speech,!rail&&w>1050);Ui.Show(selectPads,w>793);
             Ui.Show(star,!rail&&w>900);Ui.Show(shuffle,w>790);Ui.Show(hotkeys,!rail&&w>720);
             Ui.Show(soundCount,w>1030);Ui.Show(record,!rail&&w>700||Live.Recording||Live.Loopback);
             boardBtn.MaxWidth=w>1080?218:w>820?175:138;

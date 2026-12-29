@@ -205,15 +205,17 @@ std::string Controller::execute(std::string line){
         }
         uint64_t serial=0;
         if(op=="VOICE"){
-            require(args.size()==6||args.size()==7||args.size()==9,"Expected ID, amount, pitch, tone, room and optional lock, studio, formant");
-            auto voice=num(args[1],0,24);
+            require(args.size()==6||args.size()==7||args.size()==9||args.size()==10,"Expected ID, amount, pitch, tone, room and optional lock, studio, formant, rack");
+            auto voice=num(args[1],0,25);
             num(args[2],0.f,1.f);num(args[3],-12.f,12.f);num(args[4],0.f,1.f);num(args[5],0.f,1.f);
             bool failQuiet=args.size()==6||flag(args[6]);
-            if(args.size()==9){flag(args[7]);num(args[8],-6.f,6.f);}
+            if(args.size()>=9){flag(args[7]);num(args[8],-6.f,6.f);}
+            RackSettings checked{};
+            if(args.size()==10)require(RackSettings::decode(args[9],mixer.metrics.rate,checked),"Invalid voice rack");
             require(!voice||(has(snapshot,Live|Route|Online)&&!(snapshot&Mute)),"Arm B1 before selecting a voice");
             require(!voice||selectedChannel.load()!=0,"Confirm a microphone channel first");
             serial=++mixer.voiceSerial;
-            if(voice>=21){
+            if(voice>=21&&voice<=24){
                 std::lock_guard lock(workerGuard);
                 require(serial==mixer.voiceSerial.load(),"Voice request superseded");
                 if(failQuiet&&(mixer.metrics.voice.load()!=voice||neuralStatus()!=1))mixer.silenceUntilReady=serial;
@@ -261,6 +263,17 @@ std::string Controller::status()const{
     result<<'\t'<<neuralStatus()<<'\t'<<m.correlation.load()<<'\t'<<m.drops.load()<<'\t'<<m.overflows.load()
           <<'\t'<<m.callbacks.load()<<'\t'<<m.peakUs.load()<<'\t'<<mixer.history.mode()
           <<'\t'<<(mixer.silenceUntilReady.load()!=0)<<'\t'<<streamer.streams()<<'\t'<<m.guardGain.load();
+    result<<'\t';
+    const int rate=m.rate.load();
+    if(supported(rate)){
+        auto source=[rate](int frames){return (int64_t(frames)*48000+rate/2)/rate;};
+        TransportItem row;
+        for(int i=0;mixer.readItem(i,row);++i){
+            if(i)result<<',';
+            result<<row.token<<':'<<source(row.pos-row.start)<<':'<<source(row.end-row.start)<<':'<<row.flags
+                <<':'<<std::lround(row.level*1000)<<':'<<(int64_t(row.fadeLeft)*1000+rate-1)/rate;
+        }
+    }
     return result.str();
 }
 std::string Controller::inspect(){
@@ -456,9 +469,10 @@ std::string Controller::dispatch(const Args& a,std::unique_ptr<Clip>& incoming,u
     }
     if(op=="VOICE"){
         c.op=Op::SetVoice;c.voiceSerial=serial;
-        c.voice={num(a[1],0,24),num(a[2],0.f,1.f),num(a[3],-12.f,12.f),num(a[4],0.f,1.f),num(a[5],0.f,1.f)};
+        c.voice={num(a[1],0,25),num(a[2],0.f,1.f),num(a[3],-12.f,12.f),num(a[4],0.f,1.f),num(a[5],0.f,1.f)};
         c.voice.lock=a.size()==6||flag(a[6]);
-        if(a.size()==9&&c.voice.id>=21){
+        if(a.size()==10)require(RackSettings::decode(a[9],mixer.metrics.rate,c.voice.rack),"Invalid voice rack");
+        if(a.size()>=9&&c.voice.id>=21&&c.voice.id<=24){
             c.voice.studio=flag(a[7]);c.voice.formant=num(a[8],-6.f,6.f);
         }
         require(!c.voice.id||settings.channel,"Confirm a microphone channel first");
@@ -498,6 +512,48 @@ std::string Controller::dispatch(const Args& a,std::unique_ptr<Clip>& incoming,u
             if(p.residentEnd<p.end){
                 p.stream=streamer.start(p.clip->stream,p.residentEnd,p.end,p.loop);
                 require(p.stream,"Too many active sound streams");
+            }
+        }
+    }else if(op=="SEEK"||op=="LEVEL"||op=="FADE"||op=="PAUSETOKEN"||op=="SOLO"){
+        arity(3);c.id=id(a[1]);
+        TransportItem row;
+        require(mixer.findItem(c.id,row),"Playback has ended");
+        require(!(row.flags&ItemFading),"Playback is fading out");
+        c.itemOrder=row.order;
+        const int sr=mixer.metrics.rate.load();
+        require(supported(sr),"Audio route changed");
+        if(op=="LEVEL"){c.op=Op::Level;c.itemLevel=num(a[2],0.f,2.f);}
+        else if(op=="PAUSETOKEN"){c.op=Op::SetPaused;c.itemValue=flag(a[2])?1:0;}
+        else if(op=="FADE"){
+            c.op=Op::Fade;c.itemValue=int((int64_t(num(a[2],10,30000))*sr+500)/1000);
+        }else{
+            if(op=="SOLO"){
+                require(!(row.flags&ItemPreview)&&(flags&Headphones)&&has(flags,Route|Live)&&!(flags&Mute),
+                        "A live sound and a monitor are required");
+                c.op=Op::Solo;c.play.token=id(a[2]);c.itemValue=row.pos;
+                TransportItem used;
+                require(c.play.token!=c.id&&!mixer.findItem(c.play.token,used),"Token already in use");
+            }else{
+                c.op=Op::Seek;
+                int offset=num(a[2],0,691200000);
+                const int length=row.end-row.start;
+                const int64_t frames48=(int64_t(length)*48000+sr/2)/sr;
+                require(offset<frames48,"Seek outside the current selection");
+                // A 44.1 kHz conversion can round the last displayed tick up to
+                // the exclusive end. Preserve the final in-range host sample.
+                c.itemValue=row.start+std::min(length-1,int((int64_t(offset)*sr+24000)/48000));
+            }
+            // A playing item can outlast an edited or unloaded cache entry.
+            // Resolve its exact clip on the cache owner, never the latest ID by itself.
+            Clip* original=nullptr;
+            auto it=cache.find(row.id);
+            if(it!=cache.end()&&it->second.clip.get()==row.clip)original=it->second.clip.get();
+            if(!original)for(auto& old:retired)if(old.get()==row.clip){original=old.get();break;}
+            require(original&&original->rate==sr&&original->refs.load()>0,"Playback has ended");
+            if(original->stream&&row.residentEnd<row.end){
+                c.play.stream=streamer.start(original->stream,row.residentEnd,row.end,bool(row.flags&ItemLoop),
+                                             std::max(row.residentEnd,c.itemValue));
+                require(c.play.stream,"Too many active sound streams");
             }
         }
     }else if(op=="RELEASE"||op=="STOPID"||op=="STOPGROUP"||op=="PAUSE"){

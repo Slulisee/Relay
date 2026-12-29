@@ -43,7 +43,7 @@ namespace Relay
             var header=Note("",Lilac,12);
             var worker=Note("",Muted,12);
             var speed=Note("",Muted,12);
-            var names=Controller.Voices.Skip(21).ToList();
+            var names=Controller.Voices.Skip(21).Take(4).ToList();
             var options=app.Pads.Where(p=>!p.Missing&&Media.Seconds(p)>=.4&&Media.Seconds(p)<=60&&Media.Seconds(p)*p.Speed<=90)
                 .OrderByDescending(p=>p.Id).ToArray();
             Pad source=options.FirstOrDefault(p=>initial!=null&&p.Id==initial.Id)??options.FirstOrDefault();

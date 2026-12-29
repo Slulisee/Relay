@@ -187,7 +187,11 @@ namespace Relay
             Require(!selecting&&app.Pads.Count(x=>x.Name.StartsWith("Batch "))==3,"bulk change and finish selection");
             app.Undo();RefreshBoard(false);
             Require(app.Pads.All(p=>!p.Name.StartsWith("Batch ")),"undo entire batch");
-            OpenGuide();RenderView("guide");
+            OpenGuide();RenderView("guide");OpenManual();RenderView("manual");
+            var help=Tree<TextBox>(openPanel).First(x=>AutomationProperties.GetName(x)=="Search handbook");
+            help.Text="Voicemeeter Potato";Frame();RenderView("help-search");
+            PanelPress("Voicemeeter Potato");Frame();RenderView("help-open");
+            Require(Tree<TextBlock>(openPanel).Any(x=>x.Visibility==Visibility.Visible&&x.Text.Contains("Voicemeeter Out B1")),"offline search expands Potato article");
             OpenStudio();RenderView("voices");
             Require(S.VoiceLock,"voice lock on by default");
             PanelPress("Voice lock · On");
@@ -197,7 +201,7 @@ namespace Relay
             Live.Neural=2;Live.Armed=true;Live.Voice=21;UpdateTransport();
             Require(status.Text.Contains("Voice paused"),"neural stall visible");
             Live.Neural=0;Live.Armed=false;Live.Voice=0;UpdateTransport();
-            OpenTraining();RenderView("training");
+            OpenRack();RenderView("rack");OpenTraining();RenderView("training");
             OpenSettings();RenderView("settings");
             OpenCapture();RenderView("capture");
             OpenSpeech();RenderView("speech");
@@ -220,7 +224,7 @@ namespace Relay
             OpenObs();RenderView("obs");OpenVoiceLab();RenderView("voice-lab");OpenRouteCheck();RenderView("b1-check");
             OpenLibrary();RenderView("library");RenderView("library-small",650,544);
             OpenPlaying();RenderView("playing");
-            OpenHotkeys();RenderView("hotkeys");
+            EditPins();RenderView("pinned");OpenHotkeys();RenderView("hotkeys");
             OpenEffects();RenderView("effects");
             OpenSetlists();RenderView("setlists");
             PanelPress("Intro, loop and outro");RenderView("setlist-editor");
@@ -272,6 +276,20 @@ namespace Relay
             Require(app.FixtureVoice==4,"gamepad launches scene");
             controls.Event("Gamepad A",0,false);
             Require(app.RunningScene==null&&app.FixtureVoice==0,"release cancels held scene");
+            var layer=new Scene{Name="Layer B",Id=7351,Hold=true,Duration=5000};
+            layer.Cues.Add(new SceneCue{Kind="Voice",Id=7,At=0});
+            for(int i=0;i<1000;i++){
+                app.LaunchScene(plan.Id);app.StartScene(layer,false);
+                if(!app.HasScene(plan.Id)||!app.HasScene(layer.Id)||app.FixtureVoice!=7)throw new Exception("second layer");
+                bool first=(i%2)==0;
+                app.ReleaseSceneKey(first?plan.Id:layer.Id);
+                if(app.FixtureVoice!=(first?7:4))throw new Exception("hold order");
+                app.ReleaseSceneKey(first?layer.Id:plan.Id);
+                if(app.RunningScene!=null||app.FixtureVoice!=0)throw new Exception("stuck scene");
+            }
+            Require(true,"1,000 pairs of held scenes released in alternating orders");
+            app.LaunchScene(plan.Id);app.StartScene(layer,false);app.Voice(0);
+            Require(app.RunningScene==null&&app.FixtureVoice==0,"Clean ends held scene cues");
             app.LaunchScene(plan.Id);app.FixtureRoute(false);
             Require(app.RunningScene==null&&app.FixtureVoice==0,"route purge clears active scene");
             app.DeleteScene(plan.Id);

@@ -2,7 +2,7 @@
 
 Relay permite reproducir sonidos y cambiar tu voz. Para probarlo a solas basta con unos auriculares. Para enviar la mezcla al chat necesitas Voicemeeter Potato o un cable de audio virtual.
 
-[Descarga para Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.2.1) · [Manual en inglés](Handbook.md) · [Inicio](../README.md)
+[Descarga para Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.3.0) · [Manual en inglés](Handbook.md) · [Inicio](../README.md)
 
 ## Instalación
 
@@ -32,6 +32,10 @@ Pulsa **Probar micrófono**. Guarda silencio durante dos segundos y habla durant
 - Si oyes tu voz dos veces, desactiva **Oírme** o la monitorización directa de la interfaz. El error `0x8889000A` puede indicar que otra aplicación usa los auriculares en modo exclusivo.
 - Antes de actualizar, cierra Relay desde el área de notificación y guarda una copia de la biblioteca. La desinstalación desde Windows conserva los datos personales.
 
+
+## Relay 0.3
+
+Usa **F1 → Buscar en el manual** sin conexión. **Ctrl+J** abre la reproducción actual. En el menú del pad, [Clip Studio](ClipStudio.md) crea una copia editada. Compara dos cadenas en el [rack vocal](Rack.md). Asigna los botones 4 y 5 del ratón en los atajos. Windows reserva F12. Tras actualizar, puedes usar **Ctrl+Mayús+F9** para recuperar la voz natural.
 
 ## Relay 0.2
 

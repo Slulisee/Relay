@@ -1,6 +1,6 @@
 # Voice studio and local timbre learning
 
-Relay has Clean, 20 fixed DSP effects, three learned colors and one active personal timbre. The live path runs on the CPU. The optional CUDA provider is available for offline comparisons in Voice lab. Voice processing affects your selected microphone. The soundboard mixes afterwards, so a radio effect leaves clips intact.
+Relay has Clean, 20 fixed DSP effects, three learned colors, one active personal timbre and a [customizable voice rack](Rack.md). The live path runs on the CPU. The optional CUDA provider is available for offline comparisons in Voice lab. Voice processing affects your selected microphone. The soundboard mixes afterwards, so a radio effect leaves clips intact.
 
 ## Start with a voice
 
@@ -26,6 +26,9 @@ For a private recording test first, open [Listen as caller](Caller.md) on any pa
 | 17–20 | Tremolo, Tunnel, Pixel, Echo | Amplitude modulation, early reflections, sample hold, repeating delay |
 | 21–23 | Ember, Glass, Hollow | Learned warmth, forward brightness, separated resonances |
 | 24 | My timbre | A personalized output layer trained locally on your pair of recordings |
+| 25 | Rack only | Your reordered microphone processors without an additional character voice |
+
+Open **Voice studio → Voice rack** to arrange 15 processors, audition a draft on a recording, or save and share a rack. **Rack only** always uses the applied rack. **Use with other voices** adds it to voices 1–24. The rack has its own controls. Amount, Pitch, Tone and Room adjust the character voice only. See [Voice rack](Rack.md) for private preview and live editing.
 
 The name Clone means chorus doubling. No identity-cloning model or celebrity voices are included. The pitch shifter splices overlapping delayed copies using a short phase search. Extreme settings can sound grainy. The neural colors change the spectral envelope of your voice while preserving timing and articulation. They cannot reproduce a different speaker's exact performance. [VST3 effects](Vst.md) are available separately for offline pad rendering.
 

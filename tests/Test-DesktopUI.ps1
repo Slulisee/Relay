@@ -11,6 +11,9 @@ $fx = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319'
 $deps = @('WPF\PresentationFramework','WPF\PresentationCore','WPF\WindowsBase','WPF\System.Speech','System.Xaml','System.Web.Extensions','System.Windows.Forms','System.Drawing','System.IO.Compression','System.IO.Compression.FileSystem')
 $refs = foreach ($dll in $deps) { "/r:$fx\$dll.dll" }
 $sources = @(Get-ChildItem (Join-Path $root 'desktop') -Filter '*.cs' -File -Recurse)
+$guide=Join-Path $root 'build\Relay\Handbook.md'
+if(!(Test-Path -LiteralPath $guide)){$guide=Join-Path $root 'docs\Handbook.md'}
+Copy-Item -LiteralPath $guide -Destination $target -Force
 $exe = Join-Path $target 'DesktopUiTests.exe'
 $vstWorker = Join-Path $root 'build\Relay\RelayVst.exe'
 if (Test-Path -LiteralPath $vstWorker) { Copy-Item -LiteralPath $vstWorker -Destination $target -Force }

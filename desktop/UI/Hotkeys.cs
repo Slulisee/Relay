@@ -21,6 +21,8 @@ namespace Relay
         string KeyConflict(string key,int id,Scene ownScene=null)
         {
             if(String.IsNullOrWhiteSpace(key))return null;
+            if(ReservedChord(key))return "Relay";
+            if(S.Gestures.Any(g=>String.Equals(g.Key,key,StringComparison.OrdinalIgnoreCase)))return "Gestures";
             foreach(var pair in KeysFor(Controls(),S.VoiceKeys))
                 if(String.Equals(pair.Value,key,StringComparison.OrdinalIgnoreCase)&&(ownScene==null||pair.Key!="Scene · "+ownScene.Name))return pair.Key;
             var pad=app.Pads.FirstOrDefault(p=>p.Id!=id&&String.Equals(p.Key,key,StringComparison.OrdinalIgnoreCase));
@@ -53,11 +55,12 @@ namespace Relay
                 {Message("Choose another shortcut. This key is used for navigation.");return;}
                 if((mods&~ModifierKeys.Shift)==0&&((k>=Key.A&&k<=Key.Z)||(k>=Key.D0&&k<=Key.D9)))
                 {Message("Include Ctrl or Alt with a letter or number to avoid capturing typed text.");return;}
-                key=(mods.HasFlag(ModifierKeys.Control)?"Ctrl+":"")+
+                string next=(mods.HasFlag(ModifierKeys.Control)?"Ctrl+":"")+
                     (mods.HasFlag(ModifierKeys.Alt)?"Alt+":"")+
                     (mods.HasFlag(ModifierKeys.Shift)?"Shift+":"")+
                     (k>=Key.D0&&k<=Key.D9?((int)k-(int)Key.D0).ToString():k.ToString());
-                apply(key);end();
+                if(ReservedChord(next)){Message("Choose another shortcut. This key is used for navigation.");return;}
+                key=next;apply(key);end();
             };
             draw();return b;
         }
@@ -75,6 +78,9 @@ namespace Relay
                 Put(g,T(name,14,Ink));Put(g,BindingButton(key,name,set),1);return g;
             };
             for(int i=0;i<controls.Length;i++){int j=i;Add(panel,binding(ControlLabels[i],controls[i],text=>controls[j]=text),6);}
+            var gestures=S.Gestures.ToList();
+            int gap=S.DoubleTapMs;
+            AddGestures(panel,gestures,controls,voices,x=>gap=x);
             Section(panel,"App profiles");
             Add(panel,Note("Switch boards when an executable takes focus. Enter its file name, for example Game.exe. A focus change never sends audio."));
             var list=Col();
@@ -102,16 +108,17 @@ namespace Relay
             Section(panel,"Voice shortcuts");
             for(int i=1;i<voices.Length;i++){int j=i;Add(panel,binding("Hold · "+VoiceName(i),voices[i],text=>voices[j]=text),5);}
             var save=Btn("Save shortcuts",()=>{
+                if(global&&controls.Concat(voices).Concat(S.Scenes.Select(x=>x.Key)).Concat(app.Pads.Select(x=>x.Key)).Any(x=>x!=null&&(x=="F12"||x.EndsWith("+F12")))){Message("F12 is reserved by Windows. Choose another shortcut.");return;}
                 var keys=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
                 foreach(var p in app.Pads)if(!String.IsNullOrWhiteSpace(p.Key))keys[p.Key]=p.Name+" on "+p.Board;
-                foreach(var item in KeysFor(controls,voices))
+                foreach(var item in KeysFor(controls,voices).Concat(gestures.Select(g=>new KeyValuePair<string,string>(g.Target,g.Key))))
                 {
                     if(String.IsNullOrWhiteSpace(item.Value))continue;
                     if(keys.ContainsKey(item.Value)){Message(item.Value+" is assigned to "+keys[item.Value]+" and "+item.Key+".");return;}
                     keys[item.Value]=item.Key;
                 }
                 S.StopKey=controls[0];S.MuteKey=controls[1];S.CleanKey=controls[2];S.RandomKey=controls[3];
-                S.VoiceKeys=voices;S.GlobalKeys=global;S.AppBoards=profiles;
+                S.Gestures=gestures;S.DoubleTapMs=gap;S.VoiceKeys=voices;S.GlobalKeys=global;S.AppBoards=profiles;
                 app.ApplySettings();ClosePanel();UpdateStatus(true);
             },"check",Mint,MintInk);
             Footer(save);

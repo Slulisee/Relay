@@ -91,6 +91,17 @@ namespace Relay
             app.LaunchScene(scene.Id);await Wait(()=>app.IsPlaying(loop)&&app.State.Voice==3,"second scene run");
             app.ReleaseSceneKey(scene.Id);
             await Wait(()=>app.RunningScene==null&&!app.IsPlaying(loop)&&app.State.Voice==1,"held key release cancels pending cues");
+            var layer=new Scene{Name="Layer B",Id=6543,Duration=5000,Hold=true};
+            layer.Cues.Add(new SceneCue{Kind="Voice",Id=7,At=0});
+            layer.Cues.Add(new SceneCue{Kind="Play",Id=app.Pads.First().Id,At=0});
+            app.LaunchScene(scene.Id);
+            await Wait(()=>app.IsPlaying(loop)&&app.State.Voice==3,"first held layer");
+            app.StartScene(layer,false);
+            await Wait(()=>app.State.Voice==7&&app.State.Playing==2,"two active held scenes");
+            app.ReleaseSceneKey(scene.Id);
+            await Wait(()=>app.HasScene(layer.Id)&&app.State.Voice==7&&!app.IsPlaying(loop),"older release preserves newer voice");
+            app.ReleaseSceneKey(layer.Id);
+            await Wait(()=>app.RunningScene==null&&app.State.Voice==1&&app.State.Playing==0,"layer cleanup restores baseline and stops both clips");
             app.LaunchScene(scene.Id);app.Stop();
             await Task.Delay(900);
             Check(app.RunningScene==null&&!app.IsPlaying(loop)&&app.State.Voice==1,"panic during in-flight clip start");

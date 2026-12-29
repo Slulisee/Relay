@@ -1,6 +1,6 @@
 # Build, tests and remaining work
 
-Relay 0.2.1 is a **Windows x64 preview**. Use these results as examples from specific runs. It has separate simulated-host and hardware tests. No test in the default build opens a real audio callback or arms a real microphone.
+Relay 0.3.0 is a **Windows x64 preview**. Use these results as examples from specific runs. It has separate simulated-host and hardware tests. No test in the default build opens a real audio callback or arms a real microphone.
 
 ## Build from a checkout
 
@@ -25,11 +25,23 @@ The extensions suite runs 50 [OBS checks](../tests/ObsTests.cs) against a fake W
 
 Packaging creates `dist\RelaySetup.exe`, a portable ZIP and SHA256SUMS.txt. The Stream Deck plugin is separate and included in the hashes if built first. Build the installer from a clean checkout. The installer refuses a staging payload whose file list disagrees with its allowlist.
 
+## 0.3.0 controls and performance
+
+The default suite also covers [clip editing](../tests/ClipStudioTests.cs), the [voice rack](../tests/RackTests.cs), [copy transport](../tests/TransportTests.cs), [gesture cancellation](../tests/GestureTests.cs), offline handbook search and layered scenes. The UI harness cycles 1,000 pairs of held scenes in alternating release orders. An isolated simulated host separately verifies two sounds with different voice holds, then early release of the older one.
+
+To run through eight hours of **sample data**, use `.\native\out\Release\RelayTests.exe --eight-hour-equivalent` after building. The 48 kHz, 512-frame fixture processes 2,700,000 blocks with 16 looping sounds, Dispatch, ducking and monitoring. Every thousand blocks it also checks pad count, voice, finite stereo outputs and preserved planes. This advances audio as fast as the CPU permits. It cannot measure eight hours of wall-clock stability, device drift, human-perceived quality or gaming impact.
+
+A development run during other build and test work took 252.4 seconds. It measured 72.9 µs median, 240.9 µs p99 and 549.9 µs p99.9. Seven blocks exceeded the 10.67 ms period, with a maximum of 22.48 ms. A concurrent five-minute synthetic app run reported one missed deadline across 26,308 callbacks. The hidden app and host averaged 0.183% of total CPU across 16 logical processors and peaked at 117.2 MiB private memory. These are measurements from one machine. The zero-miss target remains open.
+
 ## 0.2.1 storage checks
 
 [Storage fault tests](../tests/StorageFaultTests.cs) impose a small SQLite page limit in a disposable library. They cover an automatic full-database rollback, read-only media backup, missing assets, a blocked pre-upgrade snapshot, failed settings parsing and recovery. No system volume is filled. A failed startup closes the connection before shutdown can overwrite settings.
 
-## Preview evidence
+The 0.3.0 UI run rendered 70 offscreen WPF views with 2,720 checks. A separate layout sweep across 176 cases found no clipped critical controls in 2,000 checks. The Clip Studio suite ran 123 checks and 20 offscreen views. The installer was exercised in a disposable directory. An isolated upgrade test opened the same simulated library in 0.1.0, 0.2.0, 0.2.1, 0.3.0 and again in 0.3.0, preserving eight media hashes.
+
+The development system’s disarmed 0.3.0 Potato run returned 940 callbacks at 48 kHz / 512, mean 33 µs, peak 355 µs, zero reported misses and successful detach. A1 private playback and Windows local monitor checks passed. The Windows application render contained the expected −65 dBFS test signal and returned to baseline on mute. This establishes process output only. Live B1 delivery remains unverified.
+
+## Earlier preview evidence
 
 | Check | Observed on the development system | Boundary |
 |---|---|---|

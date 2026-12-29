@@ -23,13 +23,14 @@ namespace Relay
         [StructLayout(LayoutKind.Sequential)] struct Rid {public ushort page,usage;public uint flags;public IntPtr target;}
         [StructLayout(LayoutKind.Sequential)] struct Raw {
             public uint type, size;public IntPtr device,wparam;public ushort make,flags,reserved,key;
-            public uint message,extra;
+            public uint message,extra,mouseY,mouseExtra;
         }
         sealed class Binding {
             public int Vk;
             public uint Mods;
             public string Name;
             public Action Down,Up;
+            public GestureLatch Latch;
         }
         readonly Dictionary<int,Binding> registered=new Dictionary<int,Binding>();
         readonly List<Binding> bindings=new List<Binding>();
@@ -40,7 +41,8 @@ namespace Relay
         readonly IntPtr handle;
         readonly DispatcherTimer timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(200)};
         IntPtr previous;
-        bool raw;
+        bool raw,mouse;
+        readonly Stopwatch clock=Stopwatch.StartNew();
         string config="";
         public HotkeyService(Controller c,MainWindow view){
             window=view;app=c;handle=new WindowInteropHelper(window).EnsureHandle();
@@ -49,23 +51,35 @@ namespace Relay
             window.PreviewKeyUp+=Up;
             window.Deactivated+=Blur;
             app.HotkeysChanged+=Rebind;
+            app.CancelGestures+=Cancel;
+            Microsoft.Win32.SystemEvents.SessionSwitch+=SessionChanged;
+            window.PreviewMouseDown+=SideDown;window.PreviewMouseUp+=SideUp;
             timer.Tick+=Tick;timer.Start();
             Rebind();
         }
+        void SessionChanged(object sender,Microsoft.Win32.SessionSwitchEventArgs e){
+            if(!window.Dispatcher.HasShutdownStarted)window.Dispatcher.BeginInvoke(new Action(Cancel));
+        }
+        void Cancel(){
+            foreach(var b in bindings)b.Latch?.Cancel();
+            foreach(var key in held.Keys.ToArray())Release(key,true);
+        }
         void Clear(){
-            foreach(var key in held.Keys.ToArray())Release(key);
+            Cancel();
             foreach(var id in registered.Keys)UnregisterHotKey(handle,id);
             registered.Clear();bindings.Clear();
-            if(raw){RawInput(false);raw=false;}
+            if(raw){RawInput(6,false);raw=false;}
+            if(mouse){RawInput(2,false);mouse=false;}
         }
-        bool RawInput(bool on){
-            var rid=new Rid{page=1,usage=6,flags=on?0x100u:1u,target=on?handle:IntPtr.Zero};
+        bool RawInput(ushort usage,bool on){
+            var rid=new Rid{page=1,usage=usage,flags=on?0x2100u:1u,target=on?handle:IntPtr.Zero};
             return RegisterRawInputDevices(new[]{rid},1,(uint)Marshal.SizeOf(typeof(Rid)));
         }
         void Rebind(){
             var opts=app.Settings;
             string now=opts.GlobalKeys+";"+opts.StopKey+";"+opts.CleanKey+";"+opts.MuteKey+";"+opts.RandomKey+";"+String.Join(",",opts.VoiceKeys)+";"+String.Join(",",app.Pads.Where(p=>p.Key!="").Select(p=>p.Id+"/"+p.Key+"/"+p.Mode));
             now+=";"+String.Join(",",opts.Scenes.Where(s=>!String.IsNullOrEmpty(s.Key)).Select(s=>s.Id+"/"+s.Key+"/"+s.Hold));
+            now+=";"+opts.DoubleTapMs+";"+String.Join(",",opts.Gestures.Select(g=>g.Signature));
             if(config==now)return;config=now;Clear();
             Add(opts.StopKey,app.Stop);Add(opts.MuteKey,()=>app.Mute(!app.State.Muted));Add(opts.CleanKey,()=>app.Voice(0));Add(opts.RandomKey,()=>app.RandomPad());
             for(int i=1;i<opts.VoiceKeys.Length;i++){
@@ -82,37 +96,51 @@ namespace Relay
                 int id=scene.Id;
                 Add(scene.Key,()=>app.LaunchScene(id),scene.Hold?new Action(()=>app.ReleaseSceneKey(id)):null);
             }
+            foreach(var g in opts.Gestures){
+                var latch=new GestureLatch(g.Mode,opts.DoubleTapMs,()=>app.RunGesture(g));
+                Add(g.Key,()=>{if(g.Permitted(app.State))latch.Press(clock.ElapsedMilliseconds);else latch.Cancel();},latch.Up,latch);
+            }
             if(opts.GlobalKeys){
                 int code=0x2910;
                 foreach(var b in bindings){
+                    if(b.Vk==5||b.Vk==6)continue;
+                    if(b.Vk==123){app.Message("F12 is reserved by Windows. Choose another shortcut.");continue;}
                     if(RegisterHotKey(handle,++code,b.Mods|0x4000,(uint)b.Vk))registered[code]=b;
                     else app.Message("Shortcut already in use · "+b.Name);
                 }
-                if(bindings.Any(b=>b.Up!=null))raw=RawInput(true);
+                if(registered.Values.Any(b=>b.Up!=null)){
+                    raw=RawInput(6,true);
+                    if(!raw)app.Message("Key release detection unavailable");
+                }
+                if(bindings.Any(b=>b.Vk==5||b.Vk==6)){
+                    mouse=RawInput(2,true);
+                    if(!mouse)app.Message("Side buttons unavailable");
+                }
             }
         }
-        void Add(string name,Action down,Action up=null){
+        void Add(string name,Action down,Action up=null,GestureLatch latch=null){
             if(String.IsNullOrWhiteSpace(name))return;
             uint mods=0;Key key=Key.None;
-            foreach(string tok in name.Split('+')){
+            int side=name=="Mouse 4"?5:name=="Mouse 5"?6:0;
+            if(side==0)foreach(string tok in name.Split('+')){
                 var t=tok.Trim().ToLowerInvariant();
                 if(t=="ctrl"||t=="control")mods|=2;
                 else if(t=="alt")mods|=1;
                 else if(t=="shift")mods|=4;
                 else if(!Enum.TryParse<Key>(t.Length==1&&char.IsDigit(t[0])?"D"+t:t,true,out key))return;
             }
-            int vk=KeyInterop.VirtualKeyFromKey(key);
+            int vk=side==0?KeyInterop.VirtualKeyFromKey(key):side;
             if(vk<=0||bindings.Exists(x=>x.Vk==vk&&x.Mods==mods)){app.Message("Duplicate or unknown shortcut · "+name);return;}
-            bindings.Add(new Binding{Vk=vk,Mods=mods,Down=down,Up=up,Name=name});
+            bindings.Add(new Binding{Vk=vk,Mods=mods,Down=down,Up=up,Name=name,Latch=latch});
         }
-        bool Editing(){return window.IsActive&&(window.IsCapturingKey||Keyboard.FocusedElement is TextBoxBase||Keyboard.FocusedElement is System.Windows.Controls.PasswordBox);}
+        bool Editing(){return window.StudioHasFocus||!window.IsEnabled||window.IsActive&&(window.IsCapturingKey||Keyboard.FocusedElement is TextBoxBase||Keyboard.FocusedElement is System.Windows.Controls.PasswordBox);}
         void Press(Binding b){
             if(Editing()||held.ContainsKey(b.Vk))return;
             if(b.Up!=null)held[b.Vk]=b;
             b.Down();
         }
-        void Release(int vk){
-            Binding b;if(held.TryGetValue(vk,out b)){held.Remove(vk);b.Up();}
+        void Release(int vk,bool lost=false){
+            Binding b;if(held.TryGetValue(vk,out b)){held.Remove(vk);if(b.Latch!=null&&(lost||Editing()))b.Latch.Cancel();else b.Up();}
         }
         void Down(object sender,KeyEventArgs e){
             if(app.Settings.GlobalKeys||Editing()||e.IsRepeat||e.Handled)return;
@@ -121,18 +149,44 @@ namespace Relay
             if(b!=null){Press(b);e.Handled=true;}
         }
         void Up(object sender,KeyEventArgs e){Release(KeyInterop.VirtualKeyFromKey(e.Key==Key.System?e.SystemKey:e.Key));}
-        void Blur(object sender,EventArgs e){if(!app.Settings.GlobalKeys)foreach(var key in held.Keys.ToArray())Release(key);}
+        void SideDown(object sender,MouseButtonEventArgs e){
+            if(app.Settings.GlobalKeys||e.Handled)return;
+            if(e.ChangedButton==MouseButton.XButton1)Side(5,true);
+            if(e.ChangedButton==MouseButton.XButton2)Side(6,true);
+        }
+        void SideUp(object sender,MouseButtonEventArgs e){
+            if(app.Settings.GlobalKeys)return;
+            if(e.ChangedButton==MouseButton.XButton1)Release(5);
+            if(e.ChangedButton==MouseButton.XButton2)Release(6);
+        }
+        void Side(int vk,bool down){
+            if(!down){Release(vk);return;}
+            var b=bindings.FirstOrDefault(x=>x.Vk==vk);
+            if(b!=null)Press(b);
+        }
+        internal static void MouseFlags(ushort flags,Action<int,bool> send){
+            if((flags&0x40)!=0)send(5,true);
+            if((flags&0x80)!=0)send(5,false);
+            if((flags&0x100)!=0)send(6,true);
+            if((flags&0x200)!=0)send(6,false);
+        }
+        void Blur(object sender,EventArgs e){if(!app.Settings.GlobalKeys)Cancel();}
         IntPtr Hook(IntPtr hwnd,int message,IntPtr wp,IntPtr lp,ref bool handled){
             if(message==0x312){
                 Binding b;if(registered.TryGetValue(wp.ToInt32(),out b)){Press(b);handled=true;}
-            }else if(message==0xff&&held.Count>0){
+            }else if(message==0xfe&&wp.ToInt32()==2)Cancel();
+            else if(message==0xff&&(mouse||held.Count>0)){
                 Raw r;uint size=(uint)Marshal.SizeOf(typeof(Raw));
-                if(GetRawInputData(lp,0x10000003,out r,ref size,(uint)(8+2*IntPtr.Size))!=uint.MaxValue&&r.type==1&&(r.flags&1)!=0)Release(r.key);
+                if(GetRawInputData(lp,0x10000003,out r,ref size,(uint)(8+2*IntPtr.Size))!=uint.MaxValue){
+                    if(r.type==1&&(r.flags&1)!=0)Release(r.key);
+                    // RAWMOUSE.usButtonFlags shares offset 4 with RAWKEYBOARD.Reserved.
+                    if(mouse&&r.type==0&&(r.reserved&0x3c0)!=0)MouseFlags(r.reserved,Side);
+                }
             }
             return IntPtr.Zero;
         }
         void Tick(object sender,EventArgs e){
-            if(held.Count>0)foreach(var vk in held.Keys.ToArray())if((GetAsyncKeyState(vk)&0x8000)==0)Release(vk);
+            if(held.Count>0)foreach(var vk in held.Keys.ToArray())if((GetAsyncKeyState(vk)&0x8000)==0)Release(vk,true);
             if(app.Settings.AppBoards.Count==0){app.ProfileActive=false;previous=IntPtr.Zero;return;}
             var hwnd=GetForegroundWindow();if(hwnd==previous||hwnd==IntPtr.Zero)return;previous=hwnd;
             uint pid;GetWindowThreadProcessId(hwnd,out pid);
@@ -142,7 +196,7 @@ namespace Relay
                     var pair=app.Settings.AppBoards.FirstOrDefault(k=>k.Key.Equals(p.ProcessName+".exe",StringComparison.OrdinalIgnoreCase));
                     app.ProfileActive=pair.Value!=null;
                     if(pair.Value!=null&&pair.Value!=app.Board){
-                        foreach(var vk in held.Keys.ToArray())Release(vk);
+                        Cancel();
                         app.SetBoard(pair.Value);
                     }
                 }
@@ -150,6 +204,9 @@ namespace Relay
         }
         public void Dispose(){
             timer.Stop();Clear();
+            Microsoft.Win32.SystemEvents.SessionSwitch-=SessionChanged;
+            app.CancelGestures-=Cancel;
+            window.PreviewMouseDown-=SideDown;window.PreviewMouseUp-=SideUp;
             source.RemoveHook(Hook);app.HotkeysChanged-=Rebind;
             window.PreviewKeyDown-=Down;window.PreviewKeyUp-=Up;window.Deactivated-=Blur;
         }

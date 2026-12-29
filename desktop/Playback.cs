@@ -17,6 +17,8 @@ namespace Relay
             public int Token;
             public long Time,PauseAt;
             public bool Preview,Loop,Started;
+            public TransportRow Transport;
+            public int SoloSource;
         }
         int nextToken=1, previewToken, previewSeq;
         readonly Dictionary<int,Instance> entries=new Dictionary<int,Instance>();
@@ -66,6 +68,7 @@ namespace Relay
             if(State.Attached&&groupIds.TryGetValue(group,out id))await Send("STOPGROUP",id);
         }
         void Purge(){
+            ResetGestures();
             CancelLoopback();
             CancelSetlist(bulkStop:true);
             CancelScene(bulkStop:true);
@@ -91,6 +94,7 @@ namespace Relay
         public double Progress(Pad p){
             var v=entries.Values.LastOrDefault(x=>x.Pad.Id==p.Id);
             if(v==null)return 0;
+            if(v.Transport!=null&&v.Transport.Frames>0)return (double)v.Transport.Position/v.Transport.Frames;
             double elapsed=((v.PauseAt>0?v.PauseAt:time.ElapsedMilliseconds)-v.Time)/1000d;
             double length=Math.Max(.001,Media.Seconds(v.Pad));
             if(!v.Loop||elapsed<length)return Math.Min(1,elapsed/length);

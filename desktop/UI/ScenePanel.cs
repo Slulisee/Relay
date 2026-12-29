@@ -26,7 +26,7 @@ namespace Relay
         void OpenScenes()
         {
             var panel=PanelView("Scenes");
-            Add(panel,Note("Play a sequence of sounds and temporary voice changes. One scene runs at a time. Stop ends the scene and restores the underlying voice."),0);
+            Add(panel,Note("Layer up to four held scenes. Ordinary scenes replace the current performance. Stop restores the underlying voice."),0);
             Add(panel,Pair(Btn("New scene",()=>OpenSequence(new Scene{Name="New scene"}),"plus",Mint,MintInk),
                 Btn("Controllers",()=>OpenControls(),"tune")));
             var selected=hits.Where(x=>marked.Contains(x.Id)).ToList();
@@ -55,13 +55,13 @@ namespace Relay
                 var name=Loc.Raw(scene.Name,15,Ink,true);name.ToolTip=scene.Name;
                 string meta=scene.Cues.Count+" cues  ·  "+Ms(scene.Duration)+"  ·  "+(String.IsNullOrEmpty(scene.Key)?"No shortcut":(scene.Hold?"Hold ":"")+scene.Key);
                 var edit=Btn("",()=>OpenSequence(scene.Copy()),"edit",Tile,Muted,"Edit "+scene.Name);
-                var run=Btn("Live",()=>{if(app.RunningScene?.Id==scene.Id&&!app.PrivateScene)app.CancelScene(scene.Id);else if(CanSend())app.LaunchScene(scene.Id);},null,MintDim,Mint,"Start or stop "+scene.Name);
+                var run=Btn("Live",()=>{if(app.HasScene(scene.Id)&&!app.PrivateScene)app.CancelScene(scene.Id);else if(CanSend())app.LaunchScene(scene.Id);},null,MintDim,Mint,"Start or stop "+scene.Name);
                 var hear=Btn("",()=>app.LaunchScene(scene.Id,true),"phones",LilacDim,Lilac,"Rehearse sounds of "+scene.Name);
                 var actions=Row(hear,Space(run,6),Space(edit,6));
                 Add(panel,Box(Split(Col(name,Space(T(meta,12,Muted),0,3)),Space(actions,6)),Bg,10,10));
                 int last=-1;
                 markers.Add(()=>{
-                    int mode=app.RunningScene?.Id==scene.Id?(app.PrivateScene?1:2):0;
+                    int mode=app.HasScene(scene.Id)?(app.PrivateScene?1:2):0;
                     if(last==mode)return;last=mode;
                     Look(run,mode==2?"Stop":"Live",null,mode==2?RedDim:MintDim,mode==2?Red:Mint);
                     Look(hear,"",mode==1?"stop":"phones",LilacDim,Lilac);

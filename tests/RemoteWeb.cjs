@@ -45,7 +45,7 @@ async function run(){
   nodes.get('token').value=token.toLowerCase();
   nodes.get('join').onclick();
   await wait(()=>nodes.get('pads').children.length===8);
-  assert.equal(nodes.get('voice').options.length,25);
+  assert.equal(nodes.get('voice').options.length,26);
   assert.equal(nodes.get('token').value,'');
   const pad=nodes.get('pads').children.at(-1);
   assert.equal(pad.textContent,'<b>über 音</b>');

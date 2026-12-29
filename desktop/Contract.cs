@@ -34,8 +34,8 @@ namespace Relay
         public string MicDevice="",MonitorDevice="",OutputDevice="";
         public bool Monitor=true, Listen, Center, GlobalKeys, Topmost, MinimizeToTray=true, VoiceLock=true;
         public double LiveDb=0, LocalDb=-12, DuckDb=6, Amount=1, Tone=.5, Room=.5, Pitch;
-        public string StopKey="Ctrl+Shift+F10", MuteKey="Ctrl+Shift+F11", CleanKey="Ctrl+Shift+F12", RandomKey="";
-        public string[] VoiceKeys=new string[25];
+        public string StopKey="Ctrl+Shift+F10", MuteKey="Ctrl+Shift+F11", CleanKey="Ctrl+Shift+F9", RandomKey="";
+        public string[] VoiceKeys=new string[26];
         public Dictionary<string, string> AppBoards=new Dictionary<string, string>();
         public Dictionary<string,double[]> Presets=new Dictionary<string,double[]>();
         public string SelectedBoard="Favorites";
@@ -57,7 +57,7 @@ namespace Relay
     }
     public partial class Controller
     {
-        public static readonly string[] Voices={"Clean","Dispatch","Intercom","Broadcast","Automaton","Broken link","Underwater","Giant","Tiny","Choir","Phantom","Velvet","Arcade","Clone","Helix","Cathedral","Submarine","Tremolo","Tunnel","Pixel","Echo","Ember","Glass","Hollow","My timbre"};
+        public static readonly string[] Voices={"Clean","Dispatch","Intercom","Broadcast","Automaton","Broken link","Underwater","Giant","Tiny","Choir","Phantom","Velvet","Arcade","Clone","Helix","Cathedral","Submarine","Tremolo","Tunnel","Pixel","Echo","Ember","Glass","Hollow","My timbre","Rack only"};
         public static readonly string[] Modes={"One shot","Restart","Play / stop","Pause / resume","Overlap","Hold","Hold loop","Loop"};
         public event Action Changed, Meters;
         public event Action<string> Notify;

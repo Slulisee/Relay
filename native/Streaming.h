@@ -29,8 +29,8 @@ class ReadAhead {
     bool fill();
     friend class Streamer;
 public:
-    ReadAhead(std::shared_ptr<Source> src,int start,int stop,bool repeat):
-        file(std::move(src)),position(start),first(start),end(stop),loop(repeat){}
+    ReadAhead(std::shared_ptr<Source> src,int start,int stop,bool repeat,int cursorFrame=-1):
+        file(std::move(src)),position(cursorFrame<0?start:cursorFrame),first(start),end(stop),loop(repeat){}
     // Called after the last callback reference is released. Destruction always
     // occurs on the streaming worker or at quiescent process shutdown.
     void release() noexcept{done.store(true,std::memory_order_release);}
@@ -57,7 +57,7 @@ class Streamer {
     void run();
 public:
     ~Streamer();
-    ReadAhead* start(const std::shared_ptr<Source>& file,int first,int end,bool loop);
+    ReadAhead* start(const std::shared_ptr<Source>& file,int first,int end,bool loop,int cursor=-1);
     int streams()const noexcept{return count.load();}
 };
 }

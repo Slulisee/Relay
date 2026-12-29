@@ -33,11 +33,14 @@ namespace Relay
         {
             internal Scene Plan;
             internal bool Private;
+            internal string Source {get{return "sequence/"+Plan.Id;}}
             internal long Start;
             internal int Index;
             internal readonly Dictionary<int,Pad> Tokens=new Dictionary<int,Pad>();
         }
-        SceneRun sequence;
+        readonly List<SceneRun> activeScenes=new List<SceneRun>();
+        SceneRun sequence {get{return activeScenes.LastOrDefault();}}
+        internal bool HasScene(int id){return activeScenes.Any(s=>s.Plan.Id==id);}
         DispatcherTimer sceneTimer;
         internal Scene RunningScene {get{return sequence?.Plan;}}
         internal bool PrivateScene {get{return sequence!=null&&sequence.Private;}}
@@ -93,7 +96,7 @@ namespace Relay
         }
         internal void LaunchScene(int id,bool preview=false)
         {
-            if(RunningScene?.Id==id&&PrivateScene==preview){CancelScene(id);return;}
+            if(HasScene(id)&&PrivateScene==preview){CancelScene(id);return;}
             var plan=Settings.Scenes.FirstOrDefault(x=>x.Id==id);
             if(plan!=null)StartScene(plan,preview);
         }
@@ -107,8 +110,10 @@ namespace Relay
             if(!preview&&Settings.Channel==0&&plan.Cues.Any(c=>c.Kind=="Voice"&&c.Id!=0))
             {Message("Confirm the mic channel before starting a voice scene.");return;}
             if(preview&&plan.Cues.All(c=>c.Kind!="Play")){Message("Rehearsal plays sound cues only. Add a sound cue to hear it.");return;}
-            CancelScene();
-            sequence=new SceneRun{Plan=plan.Copy(),Private=preview,Start=time.ElapsedMilliseconds};
+            if(preview||!plan.Hold||PrivateScene||sequence!=null&&!sequence.Plan.Hold)CancelScene();
+            else if(HasScene(plan.Id))CancelScene(plan.Id);
+            if(activeScenes.Count>=4){Message("Up to four held scenes can run together.");return;}
+            activeScenes.Add(new SceneRun{Plan=plan.Copy(),Private=preview,Start=time.ElapsedMilliseconds});
             if(sceneTimer==null)
             {
                 sceneTimer=new DispatcherTimer(DispatcherPriority.Input);
@@ -119,40 +124,46 @@ namespace Relay
         }
         void RunCues()
         {
-            var run=sequence;
-            if(run==null)return;
+            if(sequence==null)return;
             sceneTimer.Stop();
-            if(closing||!State.Attached||connecting||RouteKey()!=connectedRoute||!run.Private&&(!State.Armed||State.Muted))
+            if(closing||!State.Attached||connecting||RouteKey()!=connectedRoute||!PrivateScene&&(!State.Armed||State.Muted))
             {CancelScene();return;}
-            long position=ScenePosition;
-            if(position>=run.Plan.Duration){CancelScene();return;}
+            foreach(var run in activeScenes.ToArray())if(activeScenes.Contains(run))AdvanceScene(run);
+            ScheduleScenes();
+        }
+        void ScheduleScenes(){
+            sceneTimer?.Stop();
+            if(activeScenes.Count==0)return;
+            long next=activeScenes.Min(run=>run.Start+(run.Index>=run.Plan.Cues.Count?run.Plan.Duration:run.Plan.Cues[run.Index].At));
+            sceneTimer.Interval=TimeSpan.FromMilliseconds(Math.Max(1,next-time.ElapsedMilliseconds));
+            sceneTimer.Start();
+        }
+        void AdvanceScene(SceneRun run){
+            long position=time.ElapsedMilliseconds-run.Start;
+            if(position>=run.Plan.Duration){CancelScene(run.Plan.Id);return;}
             while(run.Index<run.Plan.Cues.Count&&run.Plan.Cues[run.Index].At<=position)
             {
                 var cue=run.Plan.Cues[run.Index++];
-                if(cue.At+250<position){Message("Scene stopped because a cue was late.");CancelScene();return;}
+                if(cue.At+250<position){Message("Scene stopped because a cue was late.");CancelScene(run.Plan.Id);return;}
                 switch(cue.Kind)
                 {
                     case "Play":
                         var p=Pads.FirstOrDefault(x=>x.Id==cue.Id&&!x.Missing);
-                        if(p==null){Message("Scene stopped because a sound is missing.");CancelScene();return;}
+                        if(p==null){Message("Scene stopped because a sound is missing.");CancelScene(run.Plan.Id);return;}
                         PlayCore(p,run.Private,false,run);
                         break;
                     case "Stop":ReleaseSceneSounds(run,cue.Id);break;
                     case "Voice":
                         if(!run.Private)
                         {
-                            if(Settings.Channel==0&&cue.Id!=0){Message("Scene stopped because the mic channel changed.");CancelScene();return;}
-                            HoldVoice("sequence",cue.Id,true);
+                            if(Settings.Channel==0&&cue.Id!=0){Message("Scene stopped because the mic channel changed.");CancelScene(run.Plan.Id);return;}
+                            HoldVoice(run.Source,cue.Id,true);
                         }
                         break;
-                    case "Restore":if(!run.Private)HoldVoice("sequence",0,false);break;
+                    case "Restore":if(!run.Private)HoldVoice(run.Source,0,false);break;
                 }
-                if(run!=sequence)return;
+                if(!activeScenes.Contains(run))return;
             }
-            long next=run.Index==run.Plan.Cues.Count?run.Plan.Duration:run.Plan.Cues[run.Index].At;
-            // Do not poll at the audio or display rate. Wake only for the next cue.
-            sceneTimer.Interval=TimeSpan.FromMilliseconds(Math.Max(1,next-ScenePosition));
-            sceneTimer.Start();
         }
         void ReleaseSceneSounds(SceneRun run,int padId=0)
         {
@@ -170,16 +181,19 @@ namespace Relay
         async void ReleaseSceneToken(int token){await Send("RELEASE",token);}
         internal void CancelScene(int id=0,bool bulkStop=false)
         {
-            if(sequence==null||id!=0&&id!=sequence.Plan.Id)return;
-            var run=sequence;sequence=null;sceneTimer?.Stop();
-            if(bulkStop){run.Tokens.Clear();return;}
-            ReleaseSceneSounds(run);
-            if(!run.Private&&voiceHolds.Any(v=>v.Key=="sequence"))HoldVoice("sequence",0,false);
-            Meters?.Invoke();
+            if(activeScenes.Count==0)return;
+            foreach(var run in activeScenes.Where(x=>id==0||x.Plan.Id==id).ToArray()){
+                activeScenes.Remove(run);
+                if(bulkStop){run.Tokens.Clear();continue;}
+                ReleaseSceneSounds(run);
+                if(!run.Private&&voiceHolds.Any(v=>v.Key==run.Source))HoldVoice(run.Source,0,false);
+            }
+            ScheduleScenes();
+            if(!bulkStop)Meters?.Invoke();
         }
         internal void ReleaseSceneKey(int id)
         {
-            if(RunningScene?.Id==id&&!PrivateScene&&RunningScene.Hold)CancelScene(id);
+            if(activeScenes.Any(r=>!r.Private&&r.Plan.Id==id&&r.Plan.Hold))CancelScene(id);
         }
     }
 }

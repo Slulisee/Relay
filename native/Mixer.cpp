@@ -95,15 +95,17 @@ void Mixer::resetVoices()noexcept {
     for(auto& s:slots)s.clear();
     effect={};
     if(voice)voice->reset();
+    rack.reset();
     env=0;duck=1;hold=0;voiceMonitor=0;
     prior={};guardGain=1;metrics.guardGain=1;
     metrics.voice=0;metrics.count=0;metrics.preview=false;
     for(auto& t:metrics.tokens)t.store(0,std::memory_order_relaxed);
+    publishItems();
 }
 void Mixer::cleanup()noexcept {
     resetVoices();
     Command c;
-    while(queue.pop(c))if(c.op==Op::Trigger)c.play.releaseClip();
+    while(queue.pop(c))if(c.op==Op::Trigger||c.op==Op::Seek||c.op==Op::Solo)c.play.releaseClip();
     history.configure(0);sr=0;voice=nullptr;
     settings={};duckTarget=db(-settings.duckDb);
     metrics.left=0;metrics.right=0;metrics.a1=0;metrics.b1=0;metrics.rate=0;metrics.frames=0;
@@ -188,6 +190,7 @@ void Mixer::trigger(const Play& p)noexcept {
     }
     *dest=Slot{};
     static_cast<Play&>(*dest)=p;
+    dest->sourceGain=p.gain;
     const float monitor=p.gain*(p.preview?1:p.monitorSend);
     dest->gainLeft=monitor*(1-std::max(0.f,p.pan));
     dest->gainRight=monitor*(1+std::min(0.f,p.pan));
@@ -200,6 +203,94 @@ void Mixer::trigger(const Play& p)noexcept {
     dest->pos=p.start;
     dest->order=++playingOrder;
 }
+void Mixer::publishItems()noexcept {
+    constexpr auto relaxed=std::memory_order_relaxed;
+    publication.fetch_add(1,std::memory_order_acq_rel);
+    int n=0;
+    for(int i=0;i<=Preview;i++){
+        const auto& s=slots[i];
+        if(!s.clip||s.release)continue;
+        auto& dst=published[n++];
+        dst.order.store(s.order,relaxed);dst.clip.store(s.clip,relaxed);
+        dst.token.store(s.token,relaxed);dst.id.store(s.id,relaxed);
+        dst.start.store(s.start,relaxed);dst.end.store(s.end,relaxed);
+        dst.pos.store(s.pos,relaxed);dst.residentEnd.store(s.residentEnd,relaxed);
+        dst.flags.store((s.paused?ItemPaused:0)|(s.loop?ItemLoop:0)|(s.preview?ItemPreview:0)|
+            (s.solo?ItemSolo:0)|(s.fadeLeft?ItemFading:0),relaxed);
+        dst.fadeLeft.store(s.fadeLeft,relaxed);dst.level.store(s.targetLevel,relaxed);
+    }
+    itemCount.store(n,relaxed);
+    publication.fetch_add(1,std::memory_order_release);
+}
+bool Mixer::readItem(int index,TransportItem& dst)const noexcept {
+    if(index<0||index>=Tails)return false;
+    const auto& s=published[index];
+    constexpr auto relaxed=std::memory_order_relaxed;
+    for(int attempt=0;attempt<128;attempt++){
+        const auto before=publication.load(std::memory_order_acquire);
+        if(before&1)continue;
+        if(index>=itemCount.load(relaxed))return false;
+        dst.token=s.token.load(relaxed);dst.order=s.order.load(relaxed);
+        dst.clip=s.clip.load(relaxed);dst.id=s.id.load(relaxed);dst.start=s.start.load(relaxed);
+        dst.end=s.end.load(relaxed);dst.pos=s.pos.load(relaxed);dst.residentEnd=s.residentEnd.load(relaxed);
+        dst.flags=s.flags.load(relaxed);dst.fadeLeft=s.fadeLeft.load(relaxed);dst.level=s.level.load(relaxed);
+        std::atomic_thread_fence(std::memory_order_acquire);
+        if(before==publication.load(relaxed))return dst.token>0;
+    }
+    return false;
+}
+bool Mixer::findItem(int token,TransportItem& item)const noexcept {
+    for(int i=0;readItem(i,item);++i)if(item.token==token)return true;
+    return false;
+}
+void Mixer::transport(Command& c,uint64_t state)noexcept {
+    // A replacement or release can win between the control-thread snapshot
+    // and this block. Only the original instance may receive an operation.
+    for(int i=0;i<=Preview;i++){
+        auto& s=slots[i];
+        if(!s.clip||s.release||s.token!=c.id||s.order!=c.itemOrder)continue;
+        if(s.fadeLeft)break;
+        if(c.op==Op::Level){s.targetLevel=c.itemLevel;return;}
+        if(c.op==Op::SetPaused){
+            if(s.paused&&!c.itemValue)s.seekAttack=releaseFrames;
+            s.paused=c.itemValue!=0;return;
+        }
+        if(c.op==Op::Fade){
+            if(s.paused)s.clear();
+            else s.fadeLength=s.fadeLeft=std::max(1,c.itemValue);
+            return;
+        }
+        if(c.itemValue<s.start||c.itemValue>=s.end||bool(c.play.stream)!=bool(s.stream))break;
+        if(c.op==Op::Solo){
+            if(s.preview||!(state&Headphones)||!(state&Live)||(state&Mute))break;
+            Play cue=static_cast<const Play&>(s);
+            cue.clip->refs.fetch_add(1,std::memory_order_relaxed);
+            cue.stream=c.play.stream;cue.token=c.play.token;cue.preview=true;
+            cue.gain=s.sourceGain;cue.liveSend=1;cue.monitorSend=1;cue.others=Mix;cue.group=0;
+            trigger(cue);
+            auto& local=slots[Preview];
+            if(local.clip&&local.token==cue.token){
+                local.solo=true;local.pos=c.itemValue;local.seekAttack=releaseFrames;
+                local.level=local.targetLevel=s.targetLevel;
+            }
+            return;
+        }
+        // Keep the old playhead for a short release while ramping in the new
+        // position. The tail owns the original stream, never the replacement.
+        if(!s.paused){
+            for(int j=Tails;j<int(slots.size());++j)if(!slots[j].clip){
+                auto& tail=slots[j];tail=s;
+                tail.clip->refs.fetch_add(1,std::memory_order_relaxed);
+                s.stream=nullptr;fade(tail);break;
+            }
+        }
+        if(s.stream)s.stream->release();
+        s.stream=c.play.stream;s.pos=c.itemValue;s.waiting=0;s.firstPass=true;s.streamPrimed=false;
+        s.seekAttack=releaseFrames;
+        return;
+    }
+    if(c.play.stream)c.play.stream->release();
+}
 void Mixer::consume(uint64_t state)noexcept {
     if(epoch(state)!=lastEpoch){resetVoices();lastEpoch=epoch(state);}
     const auto stop=stopRequest.load();
@@ -210,7 +301,7 @@ void Mixer::consume(uint64_t state)noexcept {
     Command c;
     for(int i=0;i<64&&queue.pop(c);i++){
         if(c.generation!=lastEpoch){
-            if(c.op==Op::Trigger)c.play.releaseClip();
+            if(c.op==Op::Trigger||c.op==Op::Seek||c.op==Op::Solo)c.play.releaseClip();
             continue;
         }
         switch(c.op){
@@ -222,10 +313,12 @@ void Mixer::consume(uint64_t state)noexcept {
         case Op::SetVoice:
             if(c.voiceSerial!=voiceSerial.load())break;
             if(!c.voice.id || (state&Live&&settings.channel)){
+                if(c.voice.id)rack.set(c.voice.rack,sr,c.voice.id!=effect.id||c.voice.lock!=effect.lock);
+                else rack.reset();
                 effect=c.voice;
                 voice->setNeuralLock(effect.lock);
                 voice->setStudio(effect.studio,effect.formant);
-                if(!effect.id)voice->reset();
+                if(!effect.id||effect.id==25)voice->reset();
                 else voice->set(effect.id,effect.amount,effect.pitch,effect.tone,effect.room);
                 auto serial=silenceUntilReady.load();
                 if(serial<=c.voiceSerial)silenceUntilReady.compare_exchange_strong(serial,0);
@@ -233,11 +326,19 @@ void Mixer::consume(uint64_t state)noexcept {
             break;
         case Op::SetOptions:
             if(settings.channel!=c.options.channel){
-                if(effect.id>=21&&effect.lock)silenceUntilReady=voiceSerial.load();
-                effect={};voice->reset();
+                if(effect.id>=21&&effect.id<=24&&effect.lock)silenceUntilReady=voiceSerial.load();
+                effect={};voice->reset();rack.reset();
             }
             settings=c.options;
             duckTarget=db(-settings.duckDb);
+            break;
+        case Op::Level:
+        case Op::Fade:
+        case Op::SetPaused:
+        case Op::Seek:
+        case Op::Solo:
+            if(c.stop!=lastStop){if(c.play.stream)c.play.stream->release();}
+            else transport(c,state);
             break;
         case Op::Release:
         case Op::StopId:
@@ -247,7 +348,7 @@ void Mixer::consume(uint64_t state)noexcept {
                 if(c.op==Op::Release){if(s.token==c.id)fade(s);}
                 else if(c.op==Op::StopId){if(s.id==c.id&&!s.preview)fade(s);}
                 else if(c.op==Op::StopGroup){if(s.group==c.id&&c.id>0&&!s.preview)fade(s);}
-                else if(s.id==c.id && !s.release && !s.preview)s.paused=!s.paused;
+                else if(s.id==c.id && !s.release && !s.preview&&!s.fadeLeft)s.paused=!s.paused;
             }
             break;
         }
@@ -359,6 +460,8 @@ void Mixer::render(Block& b,uint64_t state)noexcept {
     const bool phones=state&Headphones;
     const bool locked=live&&silenceUntilReady.load()!=0;
     const bool fx=live&&effect.id&&settings.channel&&!locked;
+    const bool useRack=fx&&rack.running();
+    const bool strict=effect.lock&&effect.id>=21&&effect.id<=24;
     const bool center=live&&settings.center&&settings.channel;
     const bool hear=live&&phones&&settings.listen&&settings.channel;
     const float step=1.f/releaseFrames;
@@ -389,7 +492,8 @@ void Mixer::render(Block& b,uint64_t state)noexcept {
         ll+=x*x;rr+=y*y;lr+=x*y;
         float m=choose(x,y,settings.channel);
         if(locked)m=0;
-        else if(fx)m=clean(voice->process(m));
+        else if(useRack)m=rack.process(m,[&](float v)noexcept{return effect.id==25?v:voice->process(v);},strict);
+        else if(fx&&effect.id!=25)m=clean(voice->process(m));
         if(center||fx||locked)x=y=m;
         float detect=fx||center?std::abs(m):std::max(std::abs(x),std::abs(y));
         env+=(detect-env)*(detect>env?attack:decay);
@@ -407,11 +511,13 @@ void Mixer::render(Block& b,uint64_t state)noexcept {
             float leftSample,rightSample;
             if(s.stream&&s.pos>=s.residentEnd){
                 if(!s.stream->pull(leftSample,rightSample)){
-                    if(s.pos==s.start&&!s.release&&!s.stream->failed()&&++s.waiting<sr/4){
+                    if(!s.streamPrimed&&!s.release&&!s.stream->failed()&&++s.waiting<sr/4){
                         ++k;continue;
                     }
-                    ++metrics.drops;s.clear();playing[k]=playing[--n];continue;
+                    if(!s.release)++metrics.drops;
+                    s.clear();playing[k]=playing[--n];continue;
                 }
+                s.streamPrimed=true;
             }else{
                 const float* sample=s.clip->pcm.data()+size_t(s.pos-s.clip->headStart)*2;
                 leftSample=sample[0];rightSample=sample[1];
@@ -425,7 +531,10 @@ void Mixer::render(Block& b,uint64_t state)noexcept {
                 leftSample+=(head[0]-leftSample)*t;
                 rightSample+=(head[1]-rightSample)*t;
             }
-            float gain=1;
+            if(s.level!=s.targetLevel)ramp(s.level,s.targetLevel,step);
+            float gain=s.level;
+            if(s.seekAttack){gain*=1.f-float(s.seekAttack)/releaseFrames;--s.seekAttack;}
+            if(s.fadeLeft)gain*=float(s.fadeLeft)/s.fadeLength;
             if(s.fadeIn&&s.firstPass&&s.pos-s.start<s.fadeIn)gain*=float(s.pos-s.start)/s.fadeIn;
             if(s.fadeOut&&s.end-s.pos<=s.fadeOut)gain*=float(s.end-1-s.pos)/s.fadeOut;
             if(s.release)gain*=float(s.release)/releaseFrames;
@@ -444,11 +553,13 @@ void Mixer::render(Block& b,uint64_t state)noexcept {
             }
             ++s.pos;
             if(s.loop&&s.pos>=s.end){s.pos=s.start+s.crossfade;s.firstPass=!s.crossfade;}
-            if((s.release&&!--s.release)||s.pos>=s.end){s.clear();playing[k]=playing[--n];}
+            if((s.release&&!--s.release)||(s.fadeLeft&&!--s.fadeLeft)||s.pos>=s.end){s.clear();playing[k]=playing[--n];}
             else ++k;
         }
         ramp(liveLevel,settings.live,step);
-        ramp(monitorLevel,settings.monitor&&phones?settings.local:0,step);
+        const auto& cueSlot=slots[Preview];
+        const bool soloCue=cueSlot.clip&&cueSlot.solo&&!cueSlot.paused&&!cueSlot.release;
+        ramp(monitorLevel,settings.monitor&&phones&&!soloCue?settings.local:0,step);
         ramp(voiceMonitor,hear?settings.local:0,step);
         modified[i]=live&&(pad||center||fx||locked);
         if(modified[i]){
@@ -478,5 +589,6 @@ void Mixer::render(Block& b,uint64_t state)noexcept {
     metrics.tokens[count].store(0,std::memory_order_relaxed);
     bool preview=slots[Preview].clip&&!slots[Preview].release;
     metrics.preview=preview;metrics.count=count-(preview?1:0);
+    publishItems();
 }
 }

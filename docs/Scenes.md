@@ -8,7 +8,7 @@ Scenes are reusable sequences of sounds and temporary voice changes. Each one ca
 2. Enter a name and length in milliseconds. Use a length between 100 and 180,000 ms.
 3. Choose an absolute start time by typing milliseconds or clicking the timeline. Choose an action and click **Add cue**. Each scene holds up to 64 cues. Simultaneous cues run in list order.
 4. Choose **Rehearse** to hear individual sounds privately on A1 or your Windows monitor. Rehearsal skips live voice changes, simultaneous mixing and looping. A connected monitor is required.
-5. Assign an optional shortcut and choose **Save scene**. Enable live output separately before performing. **Live** starts a scene, and a second press stops it. A new live scene replaces the previous scene.
+5. Assign an optional shortcut and choose **Save scene**. Enable live output separately before performing. **Live** starts a scene, and a second press stops it. An ordinary scene replaces the current performance. Up to four different scenes marked **Hold to run** can play together.
 
 | Cue | Action |
 |---|---|
@@ -19,7 +19,7 @@ Scenes are reusable sequences of sounds and temporary voice changes. Each one ca
 
 A live scene uses the same clip edits, gain, cooldown, groups and fade settings as the board. A play cue requests a fresh start even for toggle pads. Scene end releases the sounds it started, including loop pads. Leave time for the last sound to finish. A deleted or missing source causes a validation error. Restore the sound or remove its cue.
 
-**Hold to run** applies to the assigned keyboard, MIDI or gamepad button. Releasing it cancels future cues and releases that scene’s sounds and temporary voice. Click **Controllers** to learn a hardware assignment. See [Controller setup](Controllers.md). **Stop sounds**, mute, disarm and route changes cancel pending events. Pressing Clean directly restores your baseline voice, but further programmed cues still run until you stop the scene.
+**Hold to run** applies to the assigned keyboard, MIDI or gamepad button. Releasing it cancels future cues and releases that scene’s sounds and temporary voice. Click **Controllers** to learn a hardware assignment. See [Controller setup](Controllers.md). **Stop sounds**, mute, disarm and route changes cancel pending events. Clean ends live scenes, drops upcoming cues and restores the dry voice. With two held scenes, the most recent active voice wins. Release the older scene first and the newer voice stays. Release the newer scene first and the older voice returns. A fifth simultaneous held scene is declined. Shared pad groups and the maximum copy limit still apply across scenes.
 
 The desktop dispatcher wakes for each due cue. Windows scheduling and device buffer size affect timing. A cue arriving over 250 ms late cancels the scene to avoid a burst of delayed sounds. Scenes are saved in Relay’s local settings. Packs carry sounds separately. On restart Relay restores the definitions and starts disarmed.
 

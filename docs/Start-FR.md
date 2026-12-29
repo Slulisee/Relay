@@ -2,7 +2,7 @@
 
 Relay permet de déclencher des sons et de transformer votre voix. Pour commencer, un casque suffit. Pour envoyer le résultat à une application de discussion, utilisez Voicemeeter Potato ou un câble audio virtuel.
 
-[Télécharger pour Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.2.1) · [Manuel en anglais](Handbook.md) · [Accueil](../README.md)
+[Télécharger pour Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.3.0) · [Manuel en anglais](Handbook.md) · [Accueil](../README.md)
 
 ## Installation
 
@@ -32,6 +32,10 @@ Cliquez sur **Tester le micro**. Observez deux secondes de silence, puis parlez 
 - En cas d’écho, désactivez **Retour** ou l’écoute directe de l’interface audio. L’erreur `0x8889000A` peut indiquer qu’un autre programme utilise le casque en mode exclusif.
 - Avant une mise à jour, quittez Relay depuis la zone de notification et sauvegardez votre bibliothèque. La désinstallation via Windows conserve les fichiers personnels.
 
+
+## Relay 0.3
+
+Utilise **F1 → Rechercher dans le guide** hors ligne. **Ctrl+J** ouvre la lecture en cours. Dans le menu du pad, [Clip Studio](ClipStudio.md) prépare une copie. Compare deux chaînes dans le [rack vocal](Rack.md). Les boutons 4 et 5 de la souris sont disponibles dans les raccourcis. Windows réserve F12. Après mise à jour, choisis par exemple **Ctrl+Maj+F9** pour retrouver la voix naturelle.
 
 ## Relay 0.2
 

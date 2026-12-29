@@ -194,14 +194,16 @@ namespace Relay
                 int id=i;
                 var b=Btn(VoiceName(i),()=>ActivateVoice(id));b.Padding=new Thickness(3,0,3,0);
                 b.FontSize=13;b.MinWidth=42;b.Margin=new Thickness(2);
-                all.Add(b);(i<21?bank:neural).Children.Add(b);
+                all.Add(b);(i<21||i==25?bank:neural).Children.Add(b);
             }
             var update=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromMilliseconds(55)};
             Action change=()=>{update.Stop();update.Start();};
             update.Tick+=(s,e)=>{update.Stop();app.ApplySettings();};
             panelCleanup=()=>{if(update.IsEnabled){update.Stop();app.ApplySettings();}};
-            Add(panel,Pair(Tune("Amount",0,1,S.Amount,.01,Pct,x=>{S.Amount=x;change();}),Tune("Pitch",-12,12,S.Pitch,.5,Semitones,x=>{S.Pitch=x;change();})),14);
-            Add(panel,Pair(Tune("Tone",0,1,S.Tone,.01,Pct,x=>{S.Tone=x;change();}),Tune("Room",0,1,S.Room,.01,Pct,x=>{S.Room=x;change();})));
+            var macros=Col();
+            Add(macros,Pair(Tune("Amount",0,1,S.Amount,.01,Pct,x=>{S.Amount=x;change();}),Tune("Pitch",-12,12,S.Pitch,.5,Semitones,x=>{S.Pitch=x;change();})),14);
+            Add(macros,Pair(Tune("Tone",0,1,S.Tone,.01,Pct,x=>{S.Tone=x;change();}),Tune("Room",0,1,S.Room,.01,Pct,x=>{S.Room=x;change();})));
+            Add(panel,macros,0);
             Add(panel,Pair(Btn("Reset controls",()=>{S.Amount=1;S.Pitch=0;S.Room=S.Tone=.5;S.VoiceStudio=false;S.VoiceFormant=0;app.ApplySettings();OpenStudio();}),Btn("Save preset",()=>Prompt("Save voice","Preset name","",n=>{app.SavePreset(n);OpenStudio();}),"plus")));
             if(S.Presets.Count>0)
             {
@@ -212,6 +214,7 @@ namespace Relay
                     Add(panel,Split(Btn(preset,()=>{if(CanSend()){app.LoadPreset(preset);OpenStudio();}}),Space(Btn("",()=>{if(Confirm("Remove "+preset+"?")){app.DeletePreset(preset);OpenStudio();}},"close",Tile,Muted,"Delete "+preset),6)),6);
                 }
             }
+            Add(panel,Pair(Btn("Voice rack",OpenRack,"tune",MintDim,Mint),Btn("Pin favorite voices",EditPins,"wave")));
             Section(panel,"Live effects");Add(panel,bank);
             Section(panel,"Neural color");
             var worker=Note("",Lilac);Add(panel,worker,6);Add(panel,neural);
@@ -224,6 +227,7 @@ namespace Relay
                 if(voice!=Live.Voice||wasReady!=Live.Armed)
                 {
                     voice=Live.Voice;wasReady=Live.Armed;
+                    Ui.Show(macros,voice!=25);
                     current.Text=Live.Armed?"Live voice · "+VoiceName(voice):"Select a mic channel and enable "+Send+" to perform.";
                     for(int i=0;i<all.Count;i++){all[i].Background=B(i==voice?MintDim:Tile);all[i].Foreground=B(i==voice?Mint:Ink);}
                 }

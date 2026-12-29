@@ -36,9 +36,10 @@ Streamer::~Streamer(){
     cv.notify_all();
     if(worker.joinable())worker.join();
 }
-ReadAhead* Streamer::start(const std::shared_ptr<Source>& file,int first,int end,bool loop){
+ReadAhead* Streamer::start(const std::shared_ptr<Source>& file,int first,int end,bool loop,int cursor){
     if(!file||first<0||end>file->frames()||first>=end||count.load()>=64)return nullptr;
-    auto stream=std::make_unique<ReadAhead>(file,first,end,loop);
+    if(cursor!=-1&&(cursor<first||cursor>=end))return nullptr;
+    auto stream=std::make_unique<ReadAhead>(file,first,end,loop,cursor);
     auto* out=stream.get();
     if(!worker.joinable())worker=std::thread([this]{run();});
     {std::lock_guard lock(guard);arriving.push_back(std::move(stream));++count;}

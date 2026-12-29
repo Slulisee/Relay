@@ -36,3 +36,9 @@ For a real usability study, recruit first-time users, a streamer, a keyboard-onl
 ## The 0.2 iteration
 
 The left rail now gives performance lists a dedicated shortcut. Less frequent tools such as library maintenance and OBS live inside Preferences. The scroll indicator stays narrow until the pointer reaches it. The entire track remains interactive. Screen tests include live resizing to a narrow setlist view. That transition caught a negative illustration width, now clamped while the layout settles. A screenshot test verifies geometry. A first-time operator still has to judge whether those controls feel easy to reach.
+
+## Controls under pressure
+
+[Live’s launch modes](https://www.ableton.com/en/manual/launching-clips/) and [Logic’s loop controls](https://support.apple.com/en-asia/guide/logicpro/lgcpb461e752/mac) distinguish a press from a hold and a second press. In Relay the five timing choices each show their behavior before assignment. Assigning double tap costs an extra press, so ordinary triggers never wait on it. [Windows keyboard guidance](https://learn.microsoft.com/en-us/windows/apps/develop/input/keyboard-accelerators) supports keeping keyboard access visible and preserving familiar editing controls. The five favorite voices give users a small working set, with Clean fixed at the start and the full bank in Voice studio.
+
+Try two tasks in a private rehearsal. Can someone find a single playing copy, solo it and return to the board without stopping the live original? Can someone replace a preset in the narrow voice row without activating that voice? Time each attempt, count unintended sends and ask the participant which label first confused them. Automated layout checks cannot answer those questions.

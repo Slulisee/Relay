@@ -75,6 +75,11 @@ Mic replay is opt-in. The ring stores pre-voice, pre-pad samples, with optional 
 | LOAD id path [startFrame], CACHED id, UNLOAD id | Load an .f32 clip, check current-rate availability or retire a cached clip. Active instances keep their reference. |
 | PLAY id token preview loop gain pan startFrame endFrame fadeInMs fadeOutMs group maxCopies [liveSend monitorSend duck otherPads crossfadeMs] | Positive ID and token. Preview 1 uses only A1, even when disarmed. Gain 0–4 linear. Local pan −1 to +1. End 0 means file end, otherwise exclusive. Group 0 means none. Maximum copies 1–32 within the active slot budget. The optional five fields are a single extension. Both sends use 0–2 linear, duck is 0 or 1, otherPads is 0 mix / 1 mute / 2 stop, crossfade spans 0–200 ms. Defaults are 1, 1, 1, 0, 0. |
 | RELEASE token, STOPID id, STOPGROUP group, PAUSE id | Release one token, stop live copies of a clip, stop a positive live group, or toggle pause for live copies. |
+| SEEK token frame | Jump inside this copy's current selection. The offset is measured in 48 kHz frames from the trim start, with an exclusive upper bound. The selected start, end and loop points survive the jump. |
+| PAUSETOKEN token value | Set this copy's paused state explicitly, 1 paused or 0 running. Seeking a paused copy leaves it paused. |
+| LEVEL token multiplier | Change the temporary playback multiplier, 0–2 linear. Applies to this copy's sends, independent of stored gain. The desktop enforces saved pad volume locks. |
+| FADE token milliseconds | Linear fade to stop over 10–30000 ms. A paused copy ends immediately. RELEASE and STOP can end a fade early. |
+| SOLO token privateToken | Fork a live playhead into the single private preview slot, using a distinct positive token. Requires a valid monitor, armed and unmuted route. See [Now playing](Transport.md). |
 | REPLAY seconds, SAVE seconds path | Select 0, 5, 15 or 30 seconds of mic history. Save up to the last requested 1–30 seconds to a new .wav file. |
 | CAPTURE BEGIN, CAPTURE END path, CAPTURE CANCEL | Begin a mic recording, save as a new WAV, or discard. |
 | LOCK, UNLOCK | Local session transitions. Lock invalidates live playback and history. |
@@ -90,5 +95,8 @@ STATUS reports these tab-delimited fields at zero-based positions.
 | 11–16 | Active live count, voice ID, preview active, deadline misses, last callback microseconds, comma-delimited active tokens |
 | 17–20 | Neural state 0 offline / 1 warm / 2 paused, L/R correlation, dropped instances, command overflows |
 | 21–26 | Total callbacks, peak callback microseconds, history mode (256 is recording), held speech silence, active stream rings, intersample guard gain |
+| 27 | Comma-separated playheads. Each record is `token:position:frames:flags:level:fadeMs`. Position and duration use the trimmed 48 kHz timeline. Flags sum 1 paused, 2 looping, 4 preview, 8 solo, 16 fading. Level is the target multiplier in thousandths. Fade time remaining rounds up to whole milliseconds. Empty when idle. |
+
+Playback commands use the token from PLAY or SOLO. The client must issue distinct tokens for all active and queued copies, including previews. [Commands.cpp](../native/Commands.cpp) resolves the token to its published instance sequence and original clip. A streamed seek or solo allocates a new reader on the control thread, preserving the original trim range on subsequent loops. [Mixer.cpp](../native/Mixer.cpp) checks the sequence again before applying the request. Stops and route changes invalidate queued jumps. A released or replaced item cannot receive a late edit. A successful response means queued, with the result visible on a later STATUS poll.
 
 The telemetry fields are individually atomic. An update between fields can give one snapshot mixed timing. A meter reading is not a calibrated latency measurement. The desktop should treat a failed command as uncommitted and avoid automatically resending it.

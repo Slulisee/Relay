@@ -127,6 +127,7 @@ namespace Relay
             Add(panel,Note("One button sends a sound. The separate headphones icon auditions it locally. Relay starts disarmed. A disconnected route never queues a send.",Mint),0);
             Add(panel,Pair(Btn("Audio setup",OpenRoutes,"link"),Btn("Hotkeys",OpenHotkeys,"tune")));
             Add(panel,Pair(Btn("Voice studio",OpenStudio,"wave"),Btn("Scenes",OpenScenes,"board")));
+            Add(panel,Btn("Search handbook",OpenManual,"search",Ink,Bg));
             Section(panel,"First connection");
             Add(panel,Note("Potato users can keep Voicemeeter Out B1 selected. Connect while your mic alone feeds B1, with headphones on A1. Check the mic channel before switching voices."));
             Add(panel,Note("Without Potato, select Windows audio and choose a microphone and monitor. A virtual cable playback endpoint can send the mix to its paired recording endpoint in chat. Choose no output to rehearse locally."));
@@ -136,7 +137,7 @@ namespace Relay
                 {"Space","Preview the focused pad"},{"Enter","Perform or select the focused pad"},{"F2","Edit the focused pad"},
                 {"Ctrl+O / Ctrl+V","Import files / paste copied files"},{"Ctrl+click","Select multiple pads"},
                 {"Shift+click","Select a range"},{"Ctrl+A","Select search results"},{"Ctrl+Z","Undo a library change"},
-                {"Ctrl+M","Toggle the compact board"},{"Esc","Close a panel, selection or preview"},{"F1","Open this guide"}
+                {"Ctrl+J","Now playing"},{"Ctrl+M","Toggle the compact board"},{"Esc","Close a panel, selection or preview"},{"F1","Open this guide"}
             };
             for(int i=0;i<shortcuts.GetLength(0);i++)
             {

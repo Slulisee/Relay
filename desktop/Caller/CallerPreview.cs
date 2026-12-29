@@ -85,7 +85,10 @@ namespace Relay
             string worker=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"RelayNeural.exe");
             if(!File.Exists(worker))throw new FileNotFoundException("RelayNeural.exe is missing from this installation.");
             string args="--render "+voice+" "+Wire.F(options.Amount)+" "+Wire.F(options.Pitch)+" "+Wire.F(options.Tone)+" "+Wire.F(options.Room);
-            if(voice>=21)args+=" "+(options.VoiceStudio?"1":"0")+" "+Wire.F(options.VoiceFormant)+(cuda?" cuda":" cpu");
+            string rack=RackPatch.ForVoice(options,voice);
+            if(voice>=21&&voice<=24)args+=" "+(options.VoiceStudio?"1":"0")+" "+Wire.F(options.VoiceFormant)+(cuda?" cuda":" cpu");
+            else if(rack!="-")args+=" 0 0 cpu";
+            if(rack!="-")args+=" "+rack;
             var pcm=Pipe(worker,args,Bytes(mono),mono.Length*4,cancel);
             if(pcm.Length!=mono.Length*4)throw new InvalidDataException("Unexpected voice render length.");
             Buffer.BlockCopy(pcm,0,mono,0,pcm.Length);
@@ -198,7 +201,8 @@ namespace Relay
         {
             var draft=source.Clone();
             var knobs=new Settings{Pitch=Settings.Pitch,Amount=Settings.Amount,Tone=Settings.Tone,Room=Settings.Room,
-                VoiceStudio=Settings.VoiceStudio,VoiceFormant=Settings.VoiceFormant};
+                VoiceStudio=Settings.VoiceStudio,VoiceFormant=Settings.VoiceFormant,
+                RackEnabled=Settings.RackEnabled,RackData=Settings.RackData};
             return Task.Run(()=>CallerRenderer.Render(media,draft,mode,db,voice,knobs,cancel),cancel);
         }
         internal async Task<Pad> SaveCaller(CallerResult result)

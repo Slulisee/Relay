@@ -18,7 +18,7 @@ namespace Relay
         }
         public string SupportReport(){
             return String.Join("\n",new[]{
-                "Relay 0.2.1 · Windows "+Environment.OSVersion.Version,
+                "Relay 0.3.0 · Windows "+Environment.OSVersion.Version,
                 simulated?"Simulation":Settings.Standalone?"Standalone":"Voicemeeter",
                 State.Attached?"Attached":"Disconnected",
                 State.Rate+" Hz · "+State.Frames+" frames · "+Wire.F(State.CallbackUs)+" µs",
@@ -131,28 +131,6 @@ namespace Relay
                 var f=new SaveFileDialog{FileName="Relay-"+DateTime.Now.ToString("yyyyMMdd-HHmm"),Filter="ZIP|*.zip",AddExtension=true,OverwritePrompt=true,DefaultExt=".zip"};
                 if(f.ShowDialog(this)==true)app.BackupTo(f.FileName);
             }));
-        }
-        void OpenPlaying(){
-            var panel=PanelView("Now playing");
-            var rows=Col();Add(panel,rows,0);
-            string last=null;
-            panelTick=()=>{
-                var pads=app.PlayingPads();
-                string key=String.Join(",",pads.Select(p=>p.Id+"/"+app.IsPlaying(p)+"/"+app.IsPreview(p)));
-                if(key==last)return;
-                last=key;rows.Children.Clear();
-                if(pads.Length==0)Add(rows,Note("Nothing is playing."));
-                foreach(var p in pads){
-                    Add(rows,Loc.Raw(p.Name,16,Ink,true),14);
-                    string target=app.IsPlaying(p)&&p.LiveSend>0?Loc.Text("Live"):"";
-                    if(app.IsPreview(p)||(app.IsPlaying(p)&&p.MonitorSend>0&&S.Monitor))target+="   "+Loc.Text("Monitor");
-                    Add(rows,Note(p.Board+"   "+target.Trim()),2);
-                    var stop=Btn("Stop this sound",()=>app.StopPad(p),"stop");
-                    if(!String.IsNullOrEmpty(p.Group))Add(rows,Pair(stop,Btn("Stop group",()=>app.StopGroup(p))));
-                    else Add(rows,stop);
-                }
-            };
-            panelTick();Footer(Btn("Stop sounds",app.Stop,"stop"));
         }
     }
 }

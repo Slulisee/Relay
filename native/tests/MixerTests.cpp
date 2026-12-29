@@ -216,7 +216,7 @@ void tests(){
     CHECK(!m.silenceUntilReady.load());
     std::cout<<"PASS reconstructed peak, fault teardown, anti-phase warning, pending lock and Clean\n";
 }
-void benchmark(int seconds,int n){
+void benchmark(int seconds,int n,bool endurance=false){
     Clip clip;clip.rate=48000;clip.pcm.resize(2*48000);
     for(size_t i=0;i<clip.pcm.size();i++)clip.pcm[i]=.01f*std::sin(i*.1f);
     auto holder=std::make_unique<Mixer>(n);auto& m=*holder;
@@ -226,12 +226,21 @@ void benchmark(int seconds,int n){
     CHECK(m.send(options));CHECK(m.send(v));
     for(int i=1;i<=n;++i)CHECK(m.send(pad(clip,i)));
     std::vector<double> times;
+    constexpr size_t eightHours=48000ull*3600*8/512;
+    if(endurance)times.reserve(eightHours);
     using clock=std::chrono::steady_clock;
     const auto start=clock::now();
     for(;;){
         auto t=clock::now();m.process(f.b);auto end=clock::now();
         times.push_back(std::chrono::duration<double,std::micro>(end-t).count());
-        if(end-start>=std::chrono::seconds(seconds))break;
+        if(endurance){
+            if(times.size()%1000==0){
+                CHECK(m.metrics.voice==1&&m.metrics.count==n);
+                f.preserved(true,true);
+                for(int p : {0,1,40,41})for(int i=0;i<512;++i)CHECK(std::isfinite(f.b.write[p][i]));
+            }
+            if(times.size()==eightHours)break;
+        }else if(end-start>=std::chrono::seconds(seconds))break;
     }
     CHECK(m.metrics.voice==1&&m.metrics.count==n);
     std::sort(times.begin(),times.end());
@@ -240,10 +249,12 @@ void benchmark(int seconds,int n){
         <<", microseconds p50 "<<at(.5)<<", p99 "<<at(.99)<<", p99.9 "<<at(.999)<<", max "<<times.back()
         <<", deadline misses "<<(times.end()-std::lower_bound(times.begin(),times.end(),512.0/48000*1e6))<<"\n";
 }
+#include "TransportTests.inl"
 int main(int argc,char** argv){
     try{
-        tests();padMixTests();
-        if(argc>1)benchmark(std::clamp(std::atoi(argv[1]),1,60),argc>2?32:16);
+        tests();padMixTests();transportTests();
+        if(argc>1&&std::string(argv[1])=="--eight-hour-equivalent")benchmark(0,16,true);
+        else if(argc>1)benchmark(std::clamp(std::atoi(argv[1]),1,60),argc>2?32:16);
         return 0;
     } catch(const std::exception& e){std::cerr<<"FAIL "<<e.what()<<"\n";return 1;}
 }

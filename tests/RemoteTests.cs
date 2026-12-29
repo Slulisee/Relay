@@ -103,7 +103,7 @@ namespace Relay
             await Call("/v1/up?source=%00",400);await Call("/v1/up?source=%2F",400);
             await Call("/v1/up?source="+new string('a',65),400);
             await Call("/v1/up?source=one&source=two",400);
-            await Call("/v1/voice?id=25",400);await Call("/v1/voice?id=-1",400);
+            await Call("/v1/voice?id=26",400);await Call("/v1/voice?id=-1",400);
             await Call("/v1/up?source=ok",400,client:"!");
             Check(true,"Authentication, browser origin, host, framing, method, command and source restrictions");
             string down="/v1/down?id="+pad.Id+"&source=deck%2Ekey-1_0",up="/v1/up?source=deck.key-1_0";
@@ -131,6 +131,8 @@ namespace Relay
             Check(!app.IsPlaying(pad)&&bridge.HeldCount==0&&app.State.Voice==0,"Missing client heartbeat releases the hold and paired voice");
             await Call("/v1/voice?id=7");
             await Wait(()=>app.State.Voice==7,"Voice request forwarded on armed channel");
+            await Call("/v1/voice?id=25");
+            await Wait(()=>app.State.Voice==25,"Rack only forwarded as the last available voice");
             await Call("/v1/voice?id=0");
             await Wait(()=>app.State.Voice==0,"Clean restored");
             if(args.Length>0)await Web(args[0]);else Console.WriteLine("SKIP browser client test without Node");

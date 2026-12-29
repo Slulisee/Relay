@@ -40,6 +40,24 @@ Open **Mixer & preferences → Hotkeys**. Click a shortcut field, press a chord,
 
 In **App profiles**, enter a file name ending in `.exe`, pick a board and choose **Assign**. Save shortcuts. A foreground application change can select the board. It never starts playback or unmutes the mic.
 
+## Keyboard and mouse gestures
+
+Open **Hotkeys → Gestures**. Pick a side button or click the shortcut field and press a chord. Choose a timing, action and target. Click **Add gesture** for each binding, then **Save shortcuts**. To remove an assignment, use the cross beside it and save. Assignments are local to this library. Search the board first to narrow the 64 pad choices. A saved gesture follows its pad ID when you switch boards.
+
+| Timing | What happens |
+|---|---|
+| Press | Runs immediately. A normally held pad plays once. |
+| On release | Runs once on key up. A missing release cancels the action. |
+| Double tap | The second press fires within a configurable 160–700 ms window. A single tap does nothing. |
+| While held | Keeps a voice override, private loop or gated pad until release. A live pad loops only if its mode loops. |
+| Toggle | The second press releases that override or playback. |
+
+One chord has one action. Regular presses incur no double-tap delay. Hold and toggle work on pads and voices. **Mute only** cannot unmute. The separate default mute shortcut is a toggle. A missing source, Stop, mute or disarm cancels pending gestures. With local shortcuts, leaving the window also cancels holds. Private previews use the monitor, including while disarmed. Use an isolated monitor and keep the global switch off during setup.
+
+Side buttons also reach the foreground app, which may use them to navigate back or forward. Global shortcuts are opt-in. Avoid OS and game shortcuts. Windows reserves F12. If you upgraded from an earlier release, replace that old Clean assignment with an available chord, such as Ctrl+Shift+F9. Global registration failures are reported. Key repeat never counts as a second tap.
+
+See the [gesture tests](../tests/GestureTests.cs), Windows [shortcut registration](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-registerhotkey), [mouse flags](https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-rawmouse) and [input device notifications](https://learn.microsoft.com/en-us/windows/win32/inputdev/wm-input-device-change).
+
 ## Troubleshooting
 
 - If a MIDI connection changes, recheck the selected device and apply again. Release held actions first. Two identical MIDI devices may be distinguished only by their enumeration order.

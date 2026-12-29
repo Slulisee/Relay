@@ -86,12 +86,14 @@ namespace Relay
                 Labeled("Pad size",Pick("Pad size",sizes.ToList(),sizes[Math.Max(0,Math.Min(2,S.PadDensity))],v=>{S.PadDensity=Array.IndexOf(sizes,v);RedrawPreferences();}))));
             Add(view,Switch("Show sidebar",S.Sidebar,b=>{S.Sidebar=b;RedrawPreferences();}));
             Add(view,Switch("Voice shortcuts",S.QuickVoices,b=>{S.QuickVoices=b;RedrawPreferences();}));
+            Add(view,Btn("Pin favorite voices",EditPins,"wave"),5);
             Add(view,Switch("Sound durations",S.ShowTiming,b=>{S.ShowTiming=b;RedrawPreferences();}));
             Add(view,Switch("Level meters",S.ShowMeters,b=>{S.ShowMeters=b;RedrawPreferences();}));
             Add(view,Switch("Reduce motion",S.QuietMotion,b=>{S.QuietMotion=b;RedrawPreferences();}));
             Add(view,Switch("Reopen last board",S.RememberBoard,b=>{S.RememberBoard=b;RedrawPreferences();}));
             Add(view,Btn("Reset appearance",()=>{
                 S.Theme="Paper";S.Accent="Signal";S.PadDensity=1;S.PadDesign="Print";
+                S.Pins=new Settings().Pins;RefreshPins();
                 S.ShowMeters=S.ShowTiming=S.Sidebar=S.QuickVoices=true;S.QuietMotion=false;
                 RedrawPreferences();OpenAppearance();
             },"undo"));

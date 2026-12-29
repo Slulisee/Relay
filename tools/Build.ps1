@@ -29,5 +29,16 @@ if($Harness){
 foreach($doc in 'LICENSE','README.md','NOTICE.md'){
     if(Test-Path -LiteralPath "$root\$doc"){Copy-Item -LiteralPath "$root\$doc" -Destination $dest -Force}
 }
-Copy-Item -LiteralPath "$root\docs\Handbook.md" -Destination $dest -Force
+# Keep the offline manual within the installer's existing allowlist. Only public guides go in.
+$chapters='Handbook','Start-DE','Start-FR','Start-ES','RouteCheck','SpeechLevel','PadMix','ClipStudio','Transport','Library','Voices','Rack','Caller','Speech','Discover','Controllers','Scenes','Setlists','Obs','Remote','Vst'
+$manual=foreach($chapter in $chapters){
+    $path=Join-Path $root "docs\$chapter.md"
+    if(Test-Path -LiteralPath $path){
+        $body=[IO.File]::ReadAllText($path).Trim()
+        $body=$body -replace '\]\(\.\./','](https://github.com/Slulisee/Relay/blob/v0.3.0/'
+        $body=$body -replace '\]\((?=[A-Za-z0-9-]+\.md)','](https://github.com/Slulisee/Relay/blob/v0.3.0/docs/'
+        $body
+    }elseif(!$DesktopOnly){throw "Missing offline chapter $chapter"}
+}
+[IO.File]::WriteAllText((Join-Path $dest 'Handbook.md'),($manual -join "`n`n---`n`n"),[Text.UTF8Encoding]::new($false))
 Write-Output "Built $dest\Relay.exe"

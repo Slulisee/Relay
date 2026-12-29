@@ -1,5 +1,6 @@
 #pragma once
 #include "dsp/Voice.h"
+#include "dsp/Rack.h"
 #include "Streaming.h"
 #include <algorithm>
 #include <array>
@@ -64,6 +65,7 @@ struct VoiceSettings {
     bool lock=true;
     bool studio=false;
     float formant=0;
+    RackSettings rack{};
 };
 enum OtherPads : int { Mix=0, MuteOthers=1, StopOthers=2 };
 struct Play {
@@ -81,7 +83,7 @@ struct Play {
         if(clip){clip->refs.fetch_sub(1,std::memory_order_release);clip=nullptr;}
     }
 };
-enum class Op {Trigger, StopId, StopGroup, Release, Pause, SetVoice, SetOptions};
+enum class Op {Trigger, StopId, StopGroup, Release, Pause, SetVoice, SetOptions, Seek, Level, Fade, SetPaused, Solo};
 struct Command {
     Op op=Op::Trigger;
     uint64_t generation=0, stop=0;
@@ -90,6 +92,25 @@ struct Command {
     Options options{};
     int id=0;
     uint64_t voiceSerial=0;
+    uint64_t itemOrder=0;
+    int itemValue=0;
+    float itemLevel=1;
+};
+enum ItemFlag : int { ItemPaused=1,ItemLoop=2,ItemPreview=4,ItemSolo=8,ItemFading=16 };
+struct TransportItem {
+    uint64_t order=0;
+    Clip* clip=nullptr;
+    int token=0,id=0,start=0,end=0,pos=0,residentEnd=0,flags=0,fadeLeft=0;
+    float level=1;
+};
+// Published only after a block. Never read a live Slot from another thread.
+// The raw clip address is an identity hint. Control must resolve it through the
+// cache/retired lists before dereferencing and may only do so on their owner.
+struct PublishedItem {
+    std::atomic<uint64_t> order{0};
+    std::atomic<Clip*> clip{nullptr};
+    std::atomic<int> token{0},id{0},start{0},end{0},pos{0},residentEnd{0},flags{0},fadeLeft{0};
+    std::atomic<float> level{1};
 };
 enum Flags : uint64_t {Online=1, Route=2, Headphones=4, Live=8, Mute=16, FlagMask=31};
 enum Fault : int {NoFault, FormatChanged, InvalidLayout, Ended, SignalLost};
@@ -131,6 +152,9 @@ class Mixer {
         int pos=0,release=0,waiting=0;
         bool paused=false,firstPass=true,started=false;
         float gainLeft=0, gainRight=0, gate=1, fadeStep=0;
+        bool solo=false,streamPrimed=false;
+        int fadeLeft=0,fadeLength=0,seekAttack=0;
+        float sourceGain=1,level=1,targetLevel=1;
         void clear() noexcept {
             releaseClip();
         }
@@ -138,8 +162,14 @@ class Mixer {
     static constexpr int MaxPads=32, TailCount=8;
     static constexpr int Preview=MaxPads, Tails=MaxPads+1;
     std::array<Slot,Tails+TailCount> slots{};
+    std::array<PublishedItem,Tails> published{};
+    std::atomic<uint64_t> publication{0};
+    std::atomic<int> itemCount{0};
+    void publishItems() noexcept;
+    void transport(Command& c,uint64_t state) noexcept;
     std::array<Voice,3> voices{};
     Voice* voice=nullptr;
+    VoiceRack rack;
     uint64_t playingOrder=0, lastEpoch=0, lastStop=0;
     int sr=0, releaseFrames=0, limit=16;
     float env=0,duck=1,attack=0,decay=0,duckTarget=1;
@@ -180,6 +210,8 @@ public:
     bool send(Command c, uint64_t expectedState) noexcept;
     void stopSounds() noexcept {stopRequest.store(++producerStop);}
     void process(Block& b) noexcept;
+    bool readItem(int index,TransportItem& item) const noexcept;
+    bool findItem(int token,TransportItem& item) const noexcept;
     // Run only when the callback has stopped and the pipe producer is idle.
     void cleanup() noexcept;
 };

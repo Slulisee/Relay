@@ -53,6 +53,7 @@ namespace Relay
             Settings.Voice=0;Settings.Listen=false;Settings.Replay=0;
             if(Settings.Scenes==null)Settings.Scenes=new List<Scene>();
             Settings.Scenes.RemoveAll(x=>x==null||x.Id<=0||x.Cues==null||x.Cues.Any(c=>c==null));
+            Settings.ValidateGestures();
             if(Settings.VoiceKeys==null)Settings.VoiceKeys=new string[Voices.Length];
             if(Settings.VoiceKeys.Length!=Voices.Length)Array.Resize(ref Settings.VoiceKeys,Voices.Length);
             if(db.Read("boards")!=null)Boards=Wire.Read<List<string>>(db.Read("boards"));
@@ -76,7 +77,7 @@ namespace Relay
                     WriteOrder();db.Set("seed","1");
                 });
             }
-            if(db.Read("release")!="0.2.1")db.Set("release","0.2.1");
+            if(db.Read("release")!="0.3.0")db.Set("release","0.3.0");
         }
         internal void Start(){
             if(started)return;
@@ -134,6 +135,7 @@ namespace Relay
                 Purge();Settings.Voice=0;State.Recording=false;Settings.Replay=0;replayMode=-1;
             }
             if(r.Length>16)SyncTokens(r[16]);
+            ReadTransport(r);
             if(State.Recording&&CaptureSeconds>=29.9&&!capturePending)Capture();
             if(previous!=State.Armed||was!=State.Attached)Refresh();
             Meters?.Invoke();
@@ -221,6 +223,7 @@ namespace Relay
             if(await Send("MUTE",yes?1:0))Poll();
         }
         public async void Stop(){
+            ResetGestures();
             CancelSetlist(bulkStop:true);
             CancelScene(bulkStop:true);
             revision++;entries.Clear();previewToken=0;heldPads.Clear();pendingPads.Clear();
@@ -229,6 +232,7 @@ namespace Relay
         }
         public void Voice(int id){
             if(id<0||id>=Voices.Length)return;
+            if(id==0){ResetGestures();if(!PrivateScene)CancelScene();}
             if(id!=0&&(!State.Armed||State.Muted||Settings.Channel==0)){Message("Confirm the mic channel and enable live output before changing voices.");return;}
             voiceHolds.Clear();Settings.Voice=id;UpdateVoice();Refresh();
         }
@@ -241,7 +245,7 @@ namespace Relay
         int CurrentVoice(){return voiceHolds.Count==0?Settings.Voice:voiceHolds.Last().Value;}
         async void UpdateVoice(){if(State.Attached)await SendVoice();}
         Task<bool> SendVoice(){
-            return Send("VOICE",CurrentVoice(),Wire.F(Settings.Amount),Wire.F(Settings.Pitch),Wire.F(Settings.Tone),Wire.F(Settings.Room),Settings.VoiceLock?1:0,Settings.VoiceStudio?1:0,Wire.F(Settings.VoiceFormant));
+            return Send("VOICE",CurrentVoice(),Wire.F(Settings.Amount),Wire.F(Settings.Pitch),Wire.F(Settings.Tone),Wire.F(Settings.Room),Settings.VoiceLock?1:0,Settings.VoiceStudio?1:0,Wire.F(Settings.VoiceFormant),RackWire());
         }
         async Task SendOptions(){
             if(!State.Attached)return;

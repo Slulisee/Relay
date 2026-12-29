@@ -247,7 +247,7 @@ namespace Relay
             if(value=="clean")return app.State.Voice==0&&app.State.Armed;
             if(value==null||!int.TryParse(value.Substring(value.IndexOf('/')+1),out id))return false;
             if(value.StartsWith("voice/"))return app.State.Armed&&app.State.Voice==id;
-            if(value.StartsWith("scene/"))return !app.PrivateScene&&app.RunningScene?.Id==id;
+            if(value.StartsWith("scene/"))return !app.PrivateScene&&app.HasScene(id);
             if(value.StartsWith("pad/")||value.StartsWith("preview/"))
             {
                 var p=app.Pads.FirstOrDefault(x=>x.Id==id);

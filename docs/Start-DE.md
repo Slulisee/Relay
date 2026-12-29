@@ -2,7 +2,7 @@
 
 Mit Relay kannst du Sounds über dein Mikrofon abspielen und deine Stimme verändern. Zum Ausprobieren reichen Kopfhörer. Für den Sprachchat brauchst du Voicemeeter Potato oder ein virtuelles Audiokabel.
 
-[Download für Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.2.1) · [Handbuch auf Englisch](Handbook.md) · [Zurück zur Übersicht](../README.md)
+[Download für Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.3.0) · [Handbuch auf Englisch](Handbook.md) · [Zurück zur Übersicht](../README.md)
 
 ## Installation
 
@@ -32,6 +32,10 @@ Wähle **Mikrofon prüfen**. Bleib zwei Sekunden still und sprich dann vier Seku
 - Bei doppelter Stimme deaktiviere **Mithören** oder das direkte Monitoring am Interface. Bei `0x8889000A` kann ein anderes Programm den Kopfhörer exklusiv belegen.
 - Vor einem Update Relay im Infobereich beenden und die Bibliothek sichern. Die Deinstallation über Windows lässt die persönlichen Dateien erhalten.
 
+
+## Relay 0.3
+
+Unter **F1 → Handbuch durchsuchen** findest du die Anleitungen auch offline. **Strg+J** öffnet die Wiedergabe. Über das Pad-Menü schneidest du in [Clip Studio](ClipStudio.md) eine Kopie. Im [Stimmrack](Rack.md) kannst du zwei Varianten vergleichen. In den Hotkeys lassen sich Maustaste 4 und 5 belegen. Windows reserviert F12. Verwende nach einem Update für die unveränderte Stimme etwa **Strg+Umschalt+F9**.
 
 ## Relay 0.2
 

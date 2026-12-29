@@ -2,12 +2,12 @@
 
 Start with headphones and a low monitor level. Pick **one** route below. If other people are listening, wait until you can test privately before enabling a send. Even with Relay disarmed, your existing mixer may still carry your microphone.
 
-[Download the Windows build](https://github.com/Slulisee/Relay/releases/tag/v0.2.1) · [Installation](#installation) · [Headphones only](#headphones-only) · [Voicemeeter Potato](#voicemeeter-potato) · [Windows with a virtual cable](#windows-with-a-virtual-cable) · [Troubleshooting](#troubleshooting)
+[Download the Windows build](https://github.com/Slulisee/Relay/releases/tag/v0.3.0) · [Installation](#installation) · [Headphones only](#headphones-only) · [Voicemeeter Potato](#voicemeeter-potato) · [Windows with a virtual cable](#windows-with-a-virtual-cable) · [Troubleshooting](#troubleshooting)
 
 ## Installation
 
 1. Use a Windows 11 x64 PC with desktop audio and .NET Framework 4.8 or later. Windows 10, Windows on ARM, macOS and Linux have no validated release. Windows N users may need the [Media Feature Pack](https://support.microsoft.com/en-us/windows/media-feature-pack-for-windows-n-8622b390-4ce6-43c9-9b42-549e5328e407).
-2. On the [release page](https://github.com/Slulisee/Relay/releases/tag/v0.2.1), expand **Assets** and get **RelaySetup.exe**. The GitHub source archives are for developers. The preview installer is unsigned. If Windows reports an unknown publisher, check the source and verify the download against **SHA256SUMS.txt**. Keep security controls in place.
+2. On the [release page](https://github.com/Slulisee/Relay/releases/tag/v0.3.0), expand **Assets** and get **RelaySetup.exe**. The GitHub source archives are for developers. The preview installer is unsigned. If Windows reports an unknown publisher, check the source and verify the download against **SHA256SUMS.txt**. Keep security controls in place.
 3. Double-click **RelaySetup.exe**. Choose whether to add a desktop shortcut, then **Install Relay**. It installs in `%LOCALAPPDATA%\Programs\Relay` for the current account and adds a Start menu entry. No mixer or driver is installed or reconfigured.
 4. For a portable copy, extract **Relay-Windows-x64.zip** to a writable folder and run **Relay.exe**. Keep the helper programs next to it. Both editions normally use the same local library.
 5. The first launch builds eight starter sounds locally. Press **F1** for the guide. The program opens disarmed. The upper **Connect** button opens **Audio setup**. The panel has a second **Connect** button to apply your route.
@@ -17,6 +17,10 @@ To check the downloaded file in PowerShell, open the Downloads folder in Termina
 ```powershell
 Get-FileHash .\RelaySetup.exe -Algorithm SHA256
 ```
+
+## Offline help
+
+Press **F1 → Search handbook**. Type a few words, such as **Voicemeeter Potato**, **loop** or **rack**. Select a result to open the instructions. Clearing the search shows all topics. The installer and portable ZIP include a local Handbook.md with the setup guides in four languages and the detailed chapters in English.
 
 ## Headphones only
 
@@ -98,6 +102,14 @@ Relay includes twenty fixed effects, three locally learned spectral colors and a
 
 Use **Preferences** for separate live and headphone levels, plus ducking. Ducking turns pads down while you speak. Set it to 0 dB to disable it. Save cue sequences in **Scenes** and use **Rehearse** to preview their sounds privately. A live scene requires an enabled output.
 
+## Try the new controls privately
+
+1. From a pad menu open [Clip Studio](ClipStudio.md). Click the waveform, press **S**, reorder two regions, then use **A · Original** and **B · Edit** on an isolated monitor. **Save variant** creates a second pad.
+2. In [Voice rack](Rack.md), select **Close mic**, choose a short recording and **Preview rack**. Copy A to B and move an effect. **Apply** commits the current draft. **Rack only** processes the microphone using your chain. **Clean** skips it.
+3. Press **Ctrl+J** or use the wave icon by **Stop sounds** to open [Now playing](Transport.md). Pause one copy, drag the position and confirm **Seek**. **Solo** makes a private preview of a live sound. It leaves the live original playing.
+4. Open **Preferences → Appearance & language → Pin favorite voices**. Order your five picks from left to right. Choosing a pinned voice swaps it into that position. Clean stays first.
+5. Under [Hotkeys → Gestures](Controllers.md#keyboard-and-mouse-gestures), pick **Mouse 4**, **While held** and **Preview pad**, then a sound. Choose **Add gesture → Save shortcuts**. With global keys off, hold the button inside Relay to test. Release it to end the preview.
+
 ## Keyboard and controllers
 
 | Shortcut or control | Action |
@@ -109,9 +121,10 @@ Use **Preferences** for separate live and headphone levels, plus ducking. Duckin
 | Ctrl+O / Ctrl+V | Import files / paste copied files |
 | Ctrl+A / Ctrl+Z | Select visible results / undo a library change |
 | Ctrl+M | Toggle the compact, always-on-top board |
-| Ctrl+Shift+F10 / F11 / F12 | Default global stop / mute / clean shortcuts when enabled |
+| Ctrl+J | Now playing |
+| Ctrl+Shift+F10 / F11 / F9 | Stop sounds / mute toggle / Clean on new installs |
 
-Global shortcuts start off. Enable them under **Hotkeys**, resolve any conflicts and test from another window. App profiles can select a board for a foreground game. MIDI and XInput controllers are opt-in. The [controller guide](https://github.com/Slulisee/Relay/blob/main/docs/Controllers.md) covers assignments and feedback. The [remote guide](https://github.com/Slulisee/Relay/blob/main/docs/Remote.md) covers a session-only local web controller and pairing. A remote cannot enable output or unmute.
+Upgrading preserves old bindings. Windows reserves F12, so replace an old Ctrl+Shift+F12 binding in **Hotkeys** before using global keys. Global shortcuts start off. Enable them under **Hotkeys**, resolve any conflicts and test from another window. App profiles can select a board for a foreground game. MIDI and XInput controllers are opt-in. The [controller guide](https://github.com/Slulisee/Relay/blob/main/docs/Controllers.md) covers assignments and feedback. The [remote guide](https://github.com/Slulisee/Relay/blob/main/docs/Remote.md) covers a session-only local web controller and pairing. A remote cannot enable output or unmute.
 
 ## Save, move and remove
 
