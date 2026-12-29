@@ -1,0 +1,33 @@
+# Prendre en main Relay
+
+Relay permet de déclencher des sons et de transformer votre voix. Pour commencer, un casque suffit. Pour envoyer le résultat à une application de discussion, utilisez Voicemeeter Potato ou un câble audio virtuel.
+
+[Télécharger pour Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.1.0) · [Manuel en anglais](Handbook.md) · [Accueil](../README.md)
+
+## Installation
+
+1. Dans **Assets**, téléchargez **RelaySetup.exe** et **SHA256SUMS.txt**. Cette préversion est non signée. Ouvrez PowerShell dans le dossier de téléchargement et comparez la valeur de `Get-FileHash .\RelaySetup.exe` à celle du fichier de contrôle.
+2. Lancez le programme et choisissez **Install Relay**. Pour la version portable, extrayez tout le contenu de **Relay-Windows-x64.zip**, puis ouvrez **Relay.exe**. Les deux versions utilisent la bibliothèque `%LOCALAPPDATA%\Relay`.
+3. Cliquez sur l’icône des réglages en haut à droite puis sur **Preferences → Appearance & language → Language → Français**. Dans **Préférences → Affichage et langue**, adaptez aussi les couleurs, la taille des pads et les animations.
+
+## Écouter au casque
+
+Dans **Réglages audio → Audio Windows**, sélectionnez votre micro et votre casque sous **Écoute · A1**. Laissez **Sortie de diffusion · B1** sur **Pas de sortie · local uniquement**. Cliquez sur **Connecter** en bas. Cliquez sur le casque du pad « Glass ping » pour écouter le son en privé. **Activer local** permet ensuite de jouer directement les pads.
+
+## Envoyer le son à un appel
+
+| Configuration | Dans Relay | Micro dans Discord, OBS ou le jeu |
+|---|---|---|
+| Voicemeeter Potato | Seul le micro de l’entrée matérielle 1 doit alimenter B1. Le casque est sur A1. Choisissez Potato puis **Connecter**. | **Voicemeeter Out B1** |
+| Sans Voicemeeter | Installez séparément [VB-CABLE](https://vb-audio.com/Cable/) si nécessaire. Choisissez Audio Windows, votre micro physique, votre casque et **CABLE Input** comme sortie de diffusion. | **CABLE Output** |
+
+Cliquez sur **Tester le micro**. Observez deux secondes de silence, puis parlez pendant quatre secondes. Sélectionnez **Micro gauche** ou **Micro droit** selon les niveaux, puis **Appliquer**. Pendant un essai privé, choisissez **Activer B1** ou **Diffuser**. Dans **Studio vocal**, essayez **Radio**. Cliquez sur **Naturel** pour retrouver votre voix.
+
+**Tout arrêter** interrompt les sons. Le micro peut rester audible. Pour un échange privé, coupez le micro sur le matériel ou sur le bus principal B1 de Potato. Une capture du son du bureau peut inclure les aperçus au casque.
+
+## Raccourcis et dépannage
+
+- **Ctrl+K** lance la recherche. Choisissez un pad avec les flèches. **Espace** permet une écoute privée et **Entrée** déclenche le son si la sortie est activée.
+- **F2** ouvre l’éditeur. **Ctrl+M** bascule en mode compact.
+- En cas d’écho, désactivez **Retour** ou l’écoute directe de l’interface audio. L’erreur `0x8889000A` peut indiquer qu’un autre programme utilise le casque en mode exclusif.
+- Avant une mise à jour, quittez Relay depuis la zone de notification et sauvegardez votre bibliothèque. La désinstallation via Windows conserve les fichiers personnels.

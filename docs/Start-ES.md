@@ -1,0 +1,33 @@
+# Primeros pasos con Relay
+
+Relay permite reproducir sonidos y cambiar tu voz. Para probarlo a solas basta con unos auriculares. Para enviar la mezcla al chat necesitas Voicemeeter Potato o un cable de audio virtual.
+
+[Descarga para Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.1.0) · [Manual en inglés](Handbook.md) · [Inicio](../README.md)
+
+## Instalación
+
+1. En **Assets**, descarga **RelaySetup.exe** y **SHA256SUMS.txt**. Esta versión preliminar no tiene firma digital. Abre PowerShell en la carpeta de descargas y compara el resultado de `Get-FileHash .\RelaySetup.exe` con la entrada del instalador en el archivo de comprobación.
+2. Abre el instalador y elige **Install Relay**. Si prefieres la versión portátil, extrae todo el contenido de **Relay-Windows-x64.zip** y ejecuta **Relay.exe**. Ambas versiones usan la biblioteca de `%LOCALAPPDATA%\Relay`.
+3. Pulsa el icono de ajustes arriba a la derecha y elige **Preferences → Appearance & language → Language → Español**. En **Preferencias → Diseño e idioma** también puedes ajustar el color, el tamaño de los pads y el movimiento.
+
+## Prueba con auriculares
+
+En **Ajustes de audio → Audio Windows**, selecciona tu micrófono y elige los auriculares en **Monitor · A1**. Deja **Salida de emisión · B1** en **Sin salida · solo local**. Pulsa **Conectar** abajo. El icono de auriculares del pad «Glass ping» reproduce el sonido solo en el monitor. Pulsa **Activar local** para tocar los pads directamente.
+
+## Enviar la mezcla al chat
+
+| Configuración | En Relay | Micrófono en Discord, OBS o el juego |
+|---|---|---|
+| Voicemeeter Potato | Solo el micrófono de la entrada física 1 debe ir a B1. Asigna los auriculares a A1. Selecciona Potato y pulsa **Conectar**. | **Voicemeeter Out B1** |
+| Sin Voicemeeter | Instala [VB-CABLE](https://vb-audio.com/Cable/) por separado si hace falta. Elige Audio Windows, el micrófono físico, los auriculares y **CABLE Input** como salida de emisión. | **CABLE Output** |
+
+Pulsa **Probar micrófono**. Guarda silencio durante dos segundos y habla durante cuatro. Según los niveles, elige **Micro izquierdo** o **Micro derecho** y pulsa **Aplicar ruta**. Durante una prueba privada pulsa **Activar B1** o **Emitir**. En **Estudio de voz**, prueba **Radio**. Pulsa **Natural** para recuperar tu voz.
+
+**Parar sonidos** detiene los clips. El micrófono puede seguir abierto. Para tener privacidad, silencia el micrófono físico o la salida principal B1 de Potato. Si grabas el audio del escritorio, la grabación puede incluir las escuchas privadas.
+
+## Atajos y soluciones
+
+- Usa **Ctrl+K** para buscar y las flechas para seleccionar un pad. **Espacio** permite escucharlo en privado. **Intro** lo dispara si la salida está activa.
+- **F2** abre el editor. **Ctrl+M** alterna la vista compacta.
+- Si oyes tu voz dos veces, desactiva **Oírme** o la monitorización directa de la interfaz. El error `0x8889000A` puede indicar que otra aplicación usa los auriculares en modo exclusivo.
+- Antes de actualizar, cierra Relay desde el área de notificación y guarda una copia de la biblioteca. La desinstalación desde Windows conserva los datos personales.

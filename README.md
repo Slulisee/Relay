@@ -1,5 +1,7 @@
 # Relay
 
+[English](docs/Handbook.md) · [Deutsch](docs/Start-DE.md) · [Français](docs/Start-FR.md) · [Español](docs/Start-ES.md)
+
 A free Windows soundboard and live voice changer. Preview a clip in your headphones, perform it through your chat mic, and get back to a clean voice with one key. No account, subscription or cloud processing.
 
 **[Download the Windows x64 preview](https://github.com/Slulisee/Relay/releases/tag/v0.1.0)** · [Installation and handbook](docs/Handbook.md) · [What's been tested](docs/Testing.md) · [MIT license](LICENSE)

@@ -1,0 +1,33 @@
+# Relay einrichten
+
+Mit Relay kannst du Sounds über dein Mikrofon abspielen und deine Stimme verändern. Zum Ausprobieren reichen Kopfhörer. Für den Sprachchat brauchst du Voicemeeter Potato oder ein virtuelles Audiokabel.
+
+[Download für Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.1.0) · [Handbuch auf Englisch](Handbook.md) · [Zurück zur Übersicht](../README.md)
+
+## Installation
+
+1. Lade unter **Assets** die Datei **RelaySetup.exe** und die Prüfsummen **SHA256SUMS.txt** herunter. Diese Vorabversion ist unsigniert. Öffne PowerShell im Downloadordner und vergleiche die Ausgabe von `Get-FileHash .\RelaySetup.exe` mit der Zeile für den Installer.
+2. Öffne die EXE und wähle **Install Relay**. Alternativ kannst du **Relay-Windows-x64.zip** vollständig entpacken und **Relay.exe** starten. Beide Varianten speichern deine Bibliothek unter `%LOCALAPPDATA%\Relay`.
+3. Über das Reglersymbol oben rechts gelangst du zu **Preferences → Appearance & language → Language → Deutsch**. Unter **Einstellungen → Design & Sprache** kannst du auch Farben, Pad-Größe und Bewegungen anpassen.
+
+## Erst mal nur auf dem Kopfhörer
+
+Öffne **Audio einrichten → Windows-Audio**. Wähle dein Mikrofon und bei **Monitor · A1** den Kopfhörer. Lass **Sendeausgang · B1** auf **Keine Ausgabe · nur lokal**. Klicke unten auf **Verbinden**. Das Kopfhörersymbol auf „Glass ping“ spielt den Ton lokal ab. Mit **Lokal an** kannst du die Pads direkt spielen.
+
+## Im Sprachchat
+
+| Dein Aufbau | In Relay | In Discord, OBS oder im Spiel |
+|---|---|---|
+| Voicemeeter Potato | Hardware-Eingang 1 ist das einzige Signal auf B1. A1 führt zum Kopfhörer. Wähle Potato und **Verbinden**. | Mikrofon **Voicemeeter Out B1** |
+| Ohne Voicemeeter | Installiere bei Bedarf [VB-CABLE](https://vb-audio.com/Cable/) separat. Wähle Windows-Audio, dein echtes Mikrofon, den Kopfhörer und **CABLE Input** als Sendeausgang. | Mikrofon **CABLE Output** |
+
+Wähle **Mikrofon prüfen**. Bleib zwei Sekunden still und sprich dann vier Sekunden lang. Wähle je nach Pegel **Mikro links** oder **Mikro rechts** und bestätige mit **Route anwenden**. Wenn du allein testest, klicke auf **B1 aktivieren** oder **Senden**. Probiere im **Stimmstudio** den Effekt **Funk**. **Klar** stellt die Originalstimme wieder her.
+
+**Alles stoppen** beendet die Sounds. Das Mikrofon kann weiterhin zu hören sein. Für eine sichere Stummschaltung nutze den Schalter am Mikrofon oder den B1-Master in Potato. Eine Aufnahme des Desktops kann auch die Vorschau erfassen.
+
+## Beim Spielen
+
+- Mit **Strg+K** suchen, mit den Pfeiltasten auswählen, mit der **Leertaste** vorhören und mit **Eingabe** senden.
+- **F2** öffnet den Editor. **Strg+M** schaltet die kompakte Ansicht ein oder aus.
+- Bei doppelter Stimme deaktiviere **Mithören** oder das direkte Monitoring am Interface. Bei `0x8889000A` kann ein anderes Programm den Kopfhörer exklusiv belegen.
+- Vor einem Update Relay im Infobereich beenden und die Bibliothek sichern. Die Deinstallation über Windows lässt die persönlichen Dateien erhalten.
