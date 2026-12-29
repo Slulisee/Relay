@@ -6,6 +6,8 @@ if(!$SkipBuild){& "$PSScriptRoot\Build.ps1" -Harness}
 $hostId=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 & "$root\build\Relay\Integration.exe"
 if($LASTEXITCODE){throw 'Controller integration failed'}
+& python "$root\tests\B1Levels.py"
+if($LASTEXITCODE){throw 'B1 synthetic detector tests failed'}
 & python "$root\native\tests\Smoke.py" $hostId
 if($LASTEXITCODE){throw 'Native transport smoke failed'}
 & "$root\tests\Test-DesktopUI.ps1" -WithScenes
@@ -31,6 +33,7 @@ if($LASTEXITCODE){throw 'Mix snapshot tests failed'}
 & "$root\tests\TransportTests.ps1" -Config Release
 & "$root\tests\PriorityTests.ps1" -Config Release
 & "$root\tests\StorageFaultTests.ps1"
+& "$root\tests\InputCalibrationTests.ps1"
 & "$root\tests\SpeechLevelTests.ps1"
 & "$root\tests\SetlistTests.ps1"
 & "$root\tests\PadPlaybackTests.ps1" -Config Release

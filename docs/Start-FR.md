@@ -2,7 +2,7 @@
 
 Relay permet de déclencher des sons et de transformer votre voix. Pour commencer, un casque suffit. Pour envoyer le résultat à une application de discussion, utilisez Voicemeeter Potato ou un câble audio virtuel.
 
-[Télécharger pour Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.6.0) · [Manuel en anglais](Handbook.md) · [Accueil](../README.md)
+[Télécharger pour Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.6.1) · [Manuel en anglais](Handbook.md) · [Accueil](../README.md)
 
 ## Installation
 
@@ -22,6 +22,8 @@ Dans **Réglages audio → Audio Windows**, sélectionnez votre micro et votre c
 | Sans Voicemeeter | Installez séparément [VB-CABLE](https://vb-audio.com/Cable/) si nécessaire. Choisissez Audio Windows, votre micro physique, votre casque et **CABLE Input** comme sortie de diffusion. | **CABLE Output** |
 
 Cliquez sur **Tester le micro**. Observez deux secondes de silence, puis parlez pendant quatre secondes. Sélectionnez **Micro gauche** ou **Micro droit** selon les niveaux, puis **Appliquer**. Pendant un essai privé, choisissez **Activer B1** ou **Diffuser**. Dans **Studio vocal**, essayez **Radio**. Cliquez sur **Naturel** pour retrouver votre voix.
+
+Si les deux canaux portent le même micro, choisissez le canal gauche. En cas d’opposition de phase, gardez un seul canal. Après avoir changé de micro, vérifiez le canal à nouveau. **Vérifier B1** affiche aussi le niveau d’entrée Windows.
 
 **Tout arrêter** interrompt les sons. Le micro peut rester audible. Pour un échange privé, coupez le micro sur le matériel ou sur le bus principal B1 de Potato. Une capture du son du bureau peut inclure les aperçus au casque.
 

@@ -20,6 +20,8 @@ namespace Relay
             bool windows=S.Standalone, center=S.Center;
             string mic=S.MicDevice??"", cue=S.MonitorDevice??"", output=S.OutputDevice??"";
             int channel=S.Channel;
+            bool channelSelected=false;
+            var inputRevision=app.InputRevision;
             var statusText=Note("",Mint);
             var metrics=Note("",Muted,12);
             Add(panel,Box(Col(statusText,Space(metrics,0,5)),Bg,12,10),0);
@@ -65,27 +67,31 @@ namespace Relay
             Section(panel,"Microphone channel");
             drawChannel=()=>{
                 choose.Children.Clear();
-                choose.Children.Add(Pick("Voice input",Channels.ToList(),Channels[Math.Max(0,Math.Min(3,channel))],x=>channel=Array.IndexOf(Channels,x)));
+                var choices=Channels.Take(app.MonoUnsafe?3:4).ToList();
+                choose.Children.Add(Pick("Voice input",choices,Channels[Math.Max(0,Math.Min(3,channel))],x=>{
+                    channel=Array.IndexOf(Channels,x);channelSelected=true;
+                }));
+                Add(choose,Switch("Center mic in Clean",center,v=>center=v));
             };
             drawChannel();Add(panel,choose);
-            Add(panel,Switch("Center mic in Clean",center,v=>center=v));
             var l=new LevelMeter("Left channel");
             var r=new LevelMeter("Right channel");
             var levels=Columns(18,-1,22,18,-1);Put(levels,T("L",12,Muted));Put(levels,l,1);Put(levels,T("R",12,Muted),3);Put(levels,r,4);
             Add(panel,levels,14);
-            var calText=Note("Connect first. Stay quiet for two seconds, then speak for four. Calibration uses meter levels only.");
+            var calText=Note(app.MonoUnsafe?InputCalibration.PhaseWarning:InputCalibration.Intro,app.MonoUnsafe?Gold:Muted);
             var cal=Btn("Check microphone",null,"mic");
-            var clock=new Stopwatch();double leftFloor=0,rightFloor=0;
-            int samples=0,leftFrames=0,rightFrames=0,quietFrames=0;
+            var clock=new Stopwatch();InputCalibration check=null;long lastReading=0;
             cal.Click+=(o,e)=>{
                 if(!Live.Attached){Message("Connect to your audio system first.");return;}
                 if(windows!=S.Standalone||windows&&(mic!=S.MicDevice||cue!=S.MonitorDevice||output!=S.OutputDevice))
                 {Message("Connect the new devices before checking the channel.");return;}
-                samples=leftFrames=rightFrames=quietFrames=0;leftFloor=rightFloor=0;
+                if(Live.Muted){Message(InputCalibration.Unmute);return;}
+                check=new InputCalibration();lastReading=app.InputSample;calText.Foreground=B(Muted);
                 clock.Restart();cal.IsEnabled=false;calText.Text="Stay quiet for 2 seconds…";
             };
             Add(panel,calText);Add(panel,Pair(cal,Btn("Check B1",OpenRouteCheck,"link")));
             Add(panel,Btn("Speech reference",()=>{
+                if(channel==3&&app.MonoUnsafe){Message(InputCalibration.PhaseWarning);return;}
                 if(windows!=S.Standalone||channel!=S.Channel||center!=S.Center||
                    windows&&(mic!=S.MicDevice||cue!=S.MonitorDevice||output!=S.OutputDevice)){
                     Message("Connect the new devices before checking the channel.");return;
@@ -95,13 +101,17 @@ namespace Relay
             Section(panel,"What the mute covers");
             Add(panel,Note("App mute works only while the host is attached. For privacy, use your hardware mic mute or Potato's master mute. Recording the monitor or desktop can capture local previews.",Gold));
             var apply=Btn("Connect",()=>{
+                if(clock.IsRunning){Message(InputCalibration.Busy);return;}
+                if(channel==3&&app.MonoUnsafe){Message(InputCalibration.PhaseWarning);return;}
+                if(inputRevision!=app.InputRevision){Message(InputCalibration.Changed);return;}
                 if(windows&&output!=""&&output==cue){Message("Choose different devices for monitor and broadcast to avoid double playback.");return;}
                 if(windows&&((output!=""&&!app.Outputs.ContainsKey(output))||(cue!=""&&!app.Outputs.ContainsKey(cue))||(mic!=""&&!app.Inputs.ContainsKey(mic))))
                 { Message("A selected device is unavailable. Refresh the list and choose a device.");return; }
                 bool changedRoute=windows!=S.Standalone||windows&&(mic!=S.MicDevice||cue!=S.MonitorDevice||output!=S.OutputDevice);
                 if(Live.Muted&&(changedRoute||!Live.Attached)&&!Confirm("Reconnecting can expose the original mic. Mute the physical mic or the mixer's master output before continuing."))return;
                 if(Live.Armed)app.Arm(false);
-                S.Standalone=windows;S.MicDevice=mic;S.MonitorDevice=cue;S.OutputDevice=output;S.Channel=channel;S.Center=center;
+                S.Standalone=windows;S.MicDevice=mic;S.MonitorDevice=cue;S.OutputDevice=output;
+                app.ConfirmInputChannel(channel,center,channelSelected);channelSelected=false;
                 if(changedRoute||!Live.Attached)app.Connect();else app.ApplySettings();
                 UpdateStatus(true);
             },"link",Mint,MintInk);
@@ -115,6 +125,11 @@ namespace Relay
             panelTick=()=>{
                 if(lastList!=signature())drawDevices();
                 var st=Live;
+                if(inputRevision!=app.InputRevision){
+                    inputRevision=app.InputRevision;clock.Reset();cal.IsEnabled=true;
+                    channel=S.Channel;center=S.Center;channelSelected=false;drawChannel();
+                    calText.Text=InputCalibration.Changed;calText.Foreground=B(Gold);
+                }
                 string msg=(st.Simulated?"SIMULATION  ·  ":"")+(st.Note??st.Phase);
                 if(msg!=statusBefore){statusBefore=msg;statusText.Text=msg;}
                 if(attachedBefore!=st.Attached)
@@ -127,29 +142,25 @@ namespace Relay
                 l.Sample(st.Left);r.Sample(st.Right);
                 if(!clock.IsRunning)return;
                 if(!st.Attached){clock.Reset();cal.IsEnabled=true;calText.Text="Disconnected. Reconnect and start again.";return;}
-                double t=clock.Elapsed.TotalSeconds;
-                if(t<2)
-                {
-                    leftFloor+=st.Left*st.Left;rightFloor+=st.Right*st.Right;quietFrames++;
-                    calText.Text="Stay quiet   ·   "+(2-t).ToString("0.0",Inv)+" s";
+                long ms=clock.ElapsedMilliseconds;
+                if(st.Muted||windows!=S.Standalone||windows&&(mic!=S.MicDevice||cue!=S.MonitorDevice||output!=S.OutputDevice)){
+                    clock.Reset();cal.IsEnabled=true;calText.Text=InputCalibration.Changed;return;
                 }
-                else if(t<6)
-                {
-                    calText.Text="Speak normally   ·   "+(6-t).ToString("0.0",Inv)+" s";
-                    double lf=Math.Max(.0005,Math.Sqrt(leftFloor/Math.Max(1,quietFrames)));
-                    double rf=Math.Max(.0005,Math.Sqrt(rightFloor/Math.Max(1,quietFrames)));
-                    if(st.Left>=lf*4||st.Right>=rf*4)
-                    {
-                        samples++;
-                        if(st.Left>=lf*4&&st.Left>=st.Right*4)leftFrames++;
-                        if(st.Right>=rf*4&&st.Right>=st.Left*4)rightFrames++;
+                if(ms<InputCalibration.Duration){
+                    if(lastReading!=app.InputSample){
+                        lastReading=app.InputSample;
+                        check.Add(ms,st.Left,st.Right,st.InputCorrelation);
                     }
-                }
-                else
-                {
+                    bool quiet=ms<InputCalibration.Quiet;
+                    double remaining=((quiet?InputCalibration.Quiet:InputCalibration.Duration)-ms)/1000d;
+                    calText.Text=(quiet?"Stay quiet":"Speak normally")+"   ·   "+remaining.ToString("0.0",Inv)+" s";
+                }else{
                     clock.Stop();cal.IsEnabled=true;
-                    int recommendation=quietFrames<4||samples<4?0:leftFrames>samples*.6?1:rightFrames>samples*.6?2:0;
-                    calText.Text=recommendation==0?"No single dominant input. Check your levels and pick a channel manually. Only combine matched sources.":"Suggested channel · "+Channels[recommendation]+". Choose it above and apply the route to confirm.";
+                    var verdict=check.Finish();
+                    app.RecordMicAssessment(verdict);
+                    calText.Text=app.MonoUnsafe?InputCalibration.PhaseWarning:InputCalibration.Describe(verdict);
+                    calText.Foreground=B(app.MonoUnsafe||verdict==InputVerdict.Ambiguous||verdict==InputVerdict.Insufficient?Gold:Mint);
+                    drawChannel();
                 }
             };
             panelTick();

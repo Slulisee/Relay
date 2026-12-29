@@ -95,6 +95,7 @@ struct Command {
     Options options{};
     int id=0;
     uint64_t voiceSerial=0;
+    bool adjustVoice=false;
     uint64_t itemOrder=0;
     int itemValue=0;
     float itemLevel=1;
@@ -226,6 +227,7 @@ class Mixer {
     Options settings;
     VoiceSettings effect;
     Queue<Command,1024> queue;
+    static constexpr unsigned commandBudget=64;
     std::atomic<uint64_t> stopRequest{0};
     uint64_t producerStop=0;
     std::array<std::array<float,maxFrames>,outputs> aliasScratch{};
@@ -247,6 +249,7 @@ public:
     explicit Mixer(int voices=16,bool optimized=true);
     ~Mixer();
     void changeFlags(uint64_t set,uint64_t clear,bool invalidate) noexcept;
+    bool arm(const Options& current) noexcept;
     void fail(Fault reason) noexcept;
     bool send(Command c) noexcept;
     bool send(Command c, uint64_t expectedState) noexcept;

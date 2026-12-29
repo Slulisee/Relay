@@ -21,6 +21,8 @@ struct Report {
     std::set<DWORD> clients;
     bool partial=false;
     float peak=-1; // -1 not requested, -2 unavailable
+    int muted=-1;
+    float captureDb=0;
     void session(bool active,DWORD process=0){
         if(!active)return;
         ++sessions;
@@ -29,8 +31,13 @@ struct Report {
     void addPeak(float value){
         if(value>=0&&value<=1)peak=std::max(peak,value);
     }
-    void write()const{
-        std::printf("RelayRoute1\t%s\t%d\t%zu\t%d\t%.8f\n",status,sessions,clients.size(),partial?1:0,peak);
+    void write(bool levels)const{
+        std::printf("RelayRoute%d\t%s\t%d\t%zu\t%d\t%.8f",levels?2:1,status,sessions,clients.size(),partial?1:0,peak);
+        if(levels){
+            if(muted<0)std::printf("\t-\t-");
+            else std::printf("\t%d\t%.4f",muted,captureDb);
+        }
+        std::putchar('\n');
     }
 };
 bool b1(const wchar_t* name){
@@ -41,7 +48,7 @@ bool b1(const wchar_t* name){
         !_wcsicmp(s.c_str(),L"Voicemeeter Output (VB-Audio Voicemeeter VAIO)");
 }
 void check(HRESULT hr){if(FAILED(hr))throw hr;}
-void read(Report& result,bool meter){
+void read(Report& result,bool meter,bool levels){
     ComPtr<IMMDeviceEnumerator> en;
     check(CoCreateInstance(__uuidof(MMDeviceEnumerator),nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&en)));
     ComPtr<IMMDeviceCollection> devices;
@@ -61,6 +68,16 @@ void read(Report& result,bool meter){
         target=d;
     }
     if(!target){result.status=result.partial?"unavailable":"missing";return;}
+    if(levels){
+        ComPtr<IAudioEndpointVolume> volume;
+        BOOL muted=FALSE;
+        float db=0;
+        if(SUCCEEDED(target->Activate(__uuidof(IAudioEndpointVolume),CLSCTX_INPROC_SERVER,nullptr,&volume))&&
+           SUCCEEDED(volume->GetMute(&muted))&&SUCCEEDED(volume->GetMasterVolumeLevel(&db))&&
+           std::isfinite(db)&&db>=-200.f&&db<=100.f){
+            result.muted=muted?1:0;result.captureDb=db;
+        }
+    }
     ComPtr<IAudioSessionManager2> manager;
     ComPtr<IAudioSessionEnumerator> sessions;
     check(target->Activate(__uuidof(IAudioSessionManager2),CLSCTX_INPROC_SERVER,nullptr,&manager));
@@ -94,10 +111,12 @@ bool fixture(Report& r,const std::wstring& name){
     if(name==L"missing")r.status="missing";
     else if(name==L"ambiguous")r.status="ambiguous";
     else if(name==L"unavailable")r.status="unavailable";
-    else if(name==L"idle")r.session(false,88);
+    else if(name==L"idle"){r.session(false,88);r.muted=0;}
+    else if(name==L"muted"){r.muted=1;r.captureDb=-18;}
     else if(name==L"partial"){r.session(true);r.peak=-2;}
     else if(name==L"quiet")r.addPeak(0);
     else if(name==L"active"){
+        r.muted=0;r.captureDb=-6.25f;
         r.session(true,11);r.session(true,11);r.session(true,12);r.session(false,13);
         r.addPeak(.02f);r.addPeak(.5f);r.addPeak(.13f);r.addPeak(2.f);
     }else return false;
@@ -106,13 +125,15 @@ bool fixture(Report& r,const std::wstring& name){
 }
 int wmain(int argc,wchar_t** argv){
     Report r;
-    if(argc==3&&!wcscmp(argv[1],L"--fixture")){
+    bool levels=argc>=2&&(!wcscmp(argv[1],L"--levels")||!wcscmp(argv[1],L"--levels-peak")||!wcscmp(argv[1],L"--levels-fixture"));
+    if(argc==3&&(!wcscmp(argv[1],L"--fixture")||!wcscmp(argv[1],L"--levels-fixture"))){
         if(!fixture(r,argv[2]))return 2;
-    }else if(argc==2&&(!wcscmp(argv[1],L"--status")||!wcscmp(argv[1],L"--peak"))){
+    }else if(argc==2&&(!wcscmp(argv[1],L"--status")||!wcscmp(argv[1],L"--peak")||
+             !wcscmp(argv[1],L"--levels")||!wcscmp(argv[1],L"--levels-peak"))){
         HRESULT hr=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
-        try{check(hr);read(r,!wcscmp(argv[1],L"--peak"));}
+        try{check(hr);read(r,!wcscmp(argv[1],L"--peak")||!wcscmp(argv[1],L"--levels-peak"),levels);}
         catch(...){r=Report{};r.status="unavailable";}
         if(SUCCEEDED(hr))CoUninitialize();
     }else return 2;
-    r.write();return 0;
+    r.write(levels);return 0;
 }

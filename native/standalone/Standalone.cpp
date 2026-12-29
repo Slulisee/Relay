@@ -58,7 +58,7 @@ string label(IMMDevice* d){
         auto s=x.vt==VT_LPWSTR?text(x.pwszVal):string{};PropVariantClear(&x);
         if(!s.empty())return s;
     }
-    return endpointId(d);
+    return "Unnamed audio device";
 }
 template<class T> void each(IMMDeviceEnumerator* en,EDataFlow flow,T emit){
     ComPtr<IMMDeviceCollection> all;
@@ -153,7 +153,7 @@ struct Priority {
 
 struct Standalone::Impl {
     Mixer& mixer;
-    std::string input="-",phones="-",destination="-",message="Windows audio · disconnected";
+    std::string input="-",phones="-",destination="-",message="Windows audio · disconnected",captureId;
     std::thread worker;
     Event initialized,cancel;
     std::atomic<bool> running{false};
@@ -169,6 +169,9 @@ struct Standalone::Impl {
             auto en=enumerator();
             auto local=find(en.Get(),eRender,phones);
             auto micDevice=input=="none"?ComPtr<IMMDevice>():find(en.Get(),eCapture,input);
+            // Resolve the default once and bind the actual opened input.
+            captureId=micDevice?endpointId(micDevice.Get()):"pads-only";
+            if(captureId.empty())throw std::runtime_error("Cannot identify the selected microphone.");
             Stream capture,monitor,broadcast;
             if(micDevice)capture.open(micDevice.Get(),true);
             monitor.open(local.Get(),false,true);
@@ -272,5 +275,6 @@ string Standalone::detach(){
     return "OK";
 }
 string Standalone::note(){return impl->message;}
+string Standalone::inputId()const{return impl->captureId;}
 bool Standalone::healthy(){return impl->running.load();}
 }

@@ -1,0 +1,417 @@
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.IO;
+using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using System.Windows.Automation.Peers;
+using System.Windows.Automation.Provider;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media.Imaging;
+using System.Windows.Media;
+using System.Windows.Threading;
+using System.Windows;
+using System;
+using static Relay.KeyboardTrial;
+
+namespace Relay
+{
+    internal static class KeyboardTrial
+    {
+        [DllImport("user32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
+        static extern IntPtr CreateDesktop(string name,IntPtr device,IntPtr mode,uint flags,uint access,IntPtr security);
+        [DllImport("user32.dll",SetLastError=true)]
+        static extern bool CloseDesktop(IntPtr hDesktop);
+        [DllImport("user32.dll",SetLastError=true)]
+        static extern IntPtr GetThreadDesktop(uint thread);
+        [DllImport("user32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
+        static extern bool GetUserObjectInformation(IntPtr handle,int index,StringBuilder buffer,int bytes,out int used);
+        [DllImport("kernel32.dll")]
+        static extern uint GetCurrentThreadId();
+        internal static readonly string Stage=AppDomain.CurrentDomain.BaseDirectory;
+        static readonly string DesktopName="Relay_Keyboard_"+Guid.NewGuid().ToString("N");
+        static StreamWriter report;
+        internal static int Checks,Defects;
+        internal static void Log(string message){Console.WriteLine(message);report.WriteLine(message);}
+        internal static void Check(bool success,string name){
+            Checks++;
+            if(!success)Defects++;
+            Log((success?"PASS ":"FAIL ")+name);
+        }
+        static IntPtr desktop;
+        static int result=1;
+        [StructLayout(LayoutKind.Sequential,CharSet=CharSet.Unicode)]
+        struct Startup {
+            public int Size;
+            public string Reserved,Desktop,Title;
+            public int X,Y,Width,Height,CharsX,CharsY,Fill,Flags;
+            public short Show,Unused;
+            public IntPtr Buffer,Input,Output,Error;
+        }
+        [StructLayout(LayoutKind.Sequential)]
+        struct Child { public IntPtr Process,Thread;public int Id,Tid; }
+        [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
+        static extern bool CreateProcess(string app,StringBuilder cmd,IntPtr process,IntPtr thread,bool inherit,int flags,IntPtr environment,string dir,ref Startup si,out Child child);
+        [DllImport("kernel32.dll")] static extern uint WaitForSingleObject(IntPtr handle,uint milliseconds);
+        [DllImport("kernel32.dll")] static extern bool GetExitCodeProcess(IntPtr process,out int exit);
+        [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
+        [STAThread] public static int Main(string[] args){
+            var output=Path.Combine(Stage,"results.txt");
+            if(args.Length==1&&System.Text.RegularExpressions.Regex.IsMatch(args[0],"^Relay_Keyboard_[0-9a-f]{32}$")){
+                using(report=new StreamWriter(output,false,new UTF8Encoding(false)){AutoFlush=true})Run(args[0]);
+                return result;
+            }
+            // Never bind a thread that has created windows on another desktop.
+            // Start the whole test worker on a private noninteractive desktop.
+            desktop=CreateDesktop(DesktopName,IntPtr.Zero,IntPtr.Zero,0,0x87,IntPtr.Zero);
+            if(desktop==IntPtr.Zero){Console.Error.WriteLine(new Win32Exception(Marshal.GetLastWin32Error()));return 1;}
+            Child child=new Child();
+            try{
+                var startup=new Startup{Size=Marshal.SizeOf(typeof(Startup)),Desktop=DesktopName};
+                string exe=typeof(KeyboardTrial).Assembly.Location;
+                if(!CreateProcess(exe,new StringBuilder("\""+exe+"\" "+DesktopName),IntPtr.Zero,IntPtr.Zero,false,0x08000000,IntPtr.Zero,Stage,ref startup,out child))
+                    throw new Win32Exception(Marshal.GetLastWin32Error());
+                if(WaitForSingleObject(child.Process,90000)!=0)throw new TimeoutException("Private UI timed out.");
+                if(!GetExitCodeProcess(child.Process,out result))throw new Win32Exception(Marshal.GetLastWin32Error());
+                if(File.Exists(output))Console.Write(File.ReadAllText(output));
+                return result;
+            }catch(Exception e){Console.Error.WriteLine(e);return 1;}
+            finally{
+                if(child.Thread!=IntPtr.Zero)CloseHandle(child.Thread);
+                if(child.Process!=IntPtr.Zero)CloseHandle(child.Process);
+                CloseDesktop(desktop);
+            }
+        }
+        static void Run(string expected){
+            try{
+                var actual=new StringBuilder(160);int used;
+                if(!GetUserObjectInformation(GetThreadDesktop(GetCurrentThreadId()),2,actual,actual.Capacity*2,out used)||actual.ToString()!=expected)
+                    throw new InvalidOperationException("Desktop isolation not verified, no UI shown.");
+                Log("Verified private desktop. No display switch or input injection.");
+                Exercise();
+                Log("Checks "+Checks+", defects "+Defects);
+                result=Defects==0?0:2;
+            }catch(Exception e){Log(e.ToString());result=1;}
+        }
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void Exercise(){
+            var root=Path.Combine(Stage,"library-"+Guid.NewGuid().ToString("N"));
+            Environment.SetEnvironmentVariable("RELAY_DATA",root);
+            var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
+            SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
+            var engine=new Controller();
+            MainWindow window=null;
+            try{
+                engine.Initialize(root,true);engine.Settings.Language="en";engine.Settings.GlobalKeys=false;
+                engine.State.Note="Keyboard test fixture · no audio service";
+                engine.Settings.MidiInput=engine.Settings.MidiLights="";engine.Settings.GamepadSlot=-1;
+                window=new MainWindow(engine){
+                    ShowInTaskbar=false,WindowStartupLocation=WindowStartupLocation.Manual,Left=0,Top=0,
+                    Width=1152,Height=768,Topmost=false
+                };
+                window.Show();window.VerifyKeyboard();
+                window.Close();window=null;
+                foreach(int scale in new[]{1,2}){
+                    window=new MainWindow(engine){ShowInTaskbar=false,Width=960,Height=540};
+                    window.VerifyScale(scale);
+                    window.Close();window=null;
+                }
+            }finally{
+                window?.Close();engine.Shutdown();app.Shutdown();
+            }
+        }
+    }
+
+    public sealed partial class MainWindow
+    {
+        static void Pump(){
+            var frame=new DispatcherFrame();
+            Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,(Action)(()=>frame.Continue=false));
+            Dispatcher.PushFrame(frame);
+        }
+    }
+}
+
+namespace Relay
+{
+    // Test-only visual position. No loader, engine process or device connection.
+    public partial class Controller
+    {
+        internal void PaintPosition(Pad p,int n){
+            if(n<0){entries.Remove(-9);return;}
+            entries[-9]=new Instance{Pad=p,Started=true,Token=-9,
+                Transport=new TransportRow{Pad=p,Token=-9,Frames=1000,Position=n}};
+        }
+        internal bool Disconnected()=>!started&&engine==null&&loader==null&&audio==null&&!State.Attached&&
+            !State.Armed&&!State.Preview&&entries.Count==0&&launching.Count==0;
+    }
+    public sealed partial class MainWindow
+    {
+        static IEnumerable<T> Descend<T>(DependencyObject root) where T:DependencyObject{
+            if(root==null)yield break;
+            for(int i=0;i<VisualTreeHelper.GetChildrenCount(root);i++){
+                var child=VisualTreeHelper.GetChild(root,i);
+                if(child is T)yield return (T)child;
+                foreach(var e in Descend<T>(child))yield return e;
+            }
+        }
+        static AutomationPeer Peer(UIElement item)=>UIElementAutomationPeer.CreatePeerForElement(item);
+        static string ReadName(UIElement item)=>item==null?"(no focus)":Peer(item)?.GetName()??"";
+        static string Current()=>ReadName(Keyboard.FocusedElement as UIElement);
+        static void Settle(){Pump();Pump();}
+        bool Press(Key key){
+            var focused=Keyboard.FocusedElement as UIElement;
+            if(focused==null)throw new InvalidOperationException("No keyboard focus for "+key);
+            var target=PresentationSource.FromVisual(focused);
+            if(target==null||Window.GetWindow(focused)!=this)throw new InvalidOperationException("Focus outside the private test window");
+            bool handled=false;
+            foreach(var pair in new[]{new[]{Keyboard.PreviewKeyDownEvent,Keyboard.KeyDownEvent},new[]{Keyboard.PreviewKeyUpEvent,Keyboard.KeyUpEvent}}){
+                var ev=new KeyEventArgs(Keyboard.PrimaryDevice,target,Environment.TickCount,key){RoutedEvent=pair[0]};
+                focused.RaiseEvent(ev);
+                if(!ev.Handled){ev.RoutedEvent=pair[1];focused.RaiseEvent(ev);}
+                if(pair[0]==Keyboard.PreviewKeyDownEvent)handled=ev.Handled;
+            }
+            Settle();
+            return handled;
+        }
+        static void Invoke(Button button){
+            var invoke=Peer(button)?.GetPattern(PatternInterface.Invoke) as IInvokeProvider;
+            if(invoke==null)throw new InvalidOperationException("No Invoke pattern for "+ReadName(button));
+            invoke.Invoke();Settle();
+        }
+        void Audit(DependencyObject root,string area){
+            var actions=Descend<Control>(root).Where(c=>c.IsVisible&&c.IsEnabled&&c.IsTabStop&&c.Focusable&&
+                (c is Button||c is TextBox||c is Slider||c is ComboBox||c is CheckBox)).ToList();
+            var unnamed=actions.Where(c=>String.IsNullOrWhiteSpace(ReadName(c))).ToArray();
+            Log("UIA "+area+" · "+actions.Count+" actions");
+            foreach(var item in unnamed){
+                Log("  Unnamed "+item.GetType().Name+" text="+String.Join("/",Descend<TextBlock>(item).Select(t=>t.Text))+" tip="+item.ToolTip);
+            }
+            Check(actions.Count>0&&unnamed.Length==0,area+" actionable controls expose names");
+            Check(actions.OfType<Button>().All(b=>Peer(b)?.GetPattern(PatternInterface.Invoke) is IInvokeProvider),
+                area+" button peers expose Invoke");
+            Check(actions.OfType<TextBox>().All(t=>Peer(t)?.GetPattern(PatternInterface.Value) is IValueProvider),
+                area+" text fields expose Value");
+            Check(actions.OfType<Slider>().All(t=>Peer(t)?.GetPattern(PatternInterface.RangeValue) is IRangeValueProvider),
+                area+" sliders expose RangeValue");
+        }
+        List<UIElement> Traverse(FocusNavigationDirection direction){
+            if(!find.Focus())throw new InvalidOperationException("Search refused focus");
+            var list=new List<UIElement>();
+            for(int i=0;i<200;i++){
+                var current=Keyboard.FocusedElement as FrameworkElement;
+                if(current==null||list.Contains(current)||Window.GetWindow(current)!=this)break;
+                list.Add(current);
+                bool moved=current.MoveFocus(new TraversalRequest(direction));
+                Settle();if(!moved)break;
+            }
+            Log(direction+" traversal "+list.Count+" elements. Ends at "+Current());
+            File.WriteAllLines(System.IO.Path.Combine(Stage,"focus-"+direction+".txt"),list.Select((item,index)=>
+                (index+1)+"  "+item.GetType().Name+"  "+ReadName(item)),new UTF8Encoding(false));
+            return list;
+        }
+        void CheckTraversal(){
+            Audit(chrome,"Main board");
+            var first=cells[0];
+            Check(Peer(first.Body).GetAutomationControlType()==AutomationControlType.Button&&
+                ReadName(first.Body).Contains(first.Pad.Name)&&ReadName(first.Cue).Contains("Private preview")&&
+                ReadName(first.Edit)=="Edit "+first.Pad.Name,"Distinct play, private cue and edit names");
+            var forward=Traverse(FocusNavigationDirection.Next);
+            var back=Traverse(FocusNavigationDirection.Previous);
+            foreach(var ctrl in new UIElement[]{find,add,settingsBtn,setup,arm,mute,stop,monitor,first.Body,first.Cue,first.Edit}){
+                if(!ctrl.IsVisible||!ctrl.IsEnabled){Log("Unavailable offline · "+ReadName(ctrl));continue;}
+                Check(forward.Contains(ctrl)&&back.Contains(ctrl),"Next and Previous both reach "+ReadName(ctrl));
+            }
+            Check(forward.Contains(first.Body)&&forward.IndexOf(first.Body)<forward.IndexOf(first.Cue)&&
+                forward.IndexOf(first.Cue)<forward.IndexOf(first.Edit),"Pad order is play, private cue and edit");
+            bool before=S.Monitor;
+            monitor.Focus();Press(Key.Return);
+            Check(S.Monitor!=before,"Return activates focused monitor button");
+            if(S.Monitor!=before)Invoke(monitor);
+            Check(S.Monitor==before,"UIA Invoke restores monitor preference");
+        }
+        void CheckResults(){
+            var findValue=(IValueProvider)Peer(find).GetPattern(PatternInterface.Value);
+            find.Focus();findValue.SetValue("Airlock");Settle();
+            Check(hits.Count==1&&hits[0].Name=="Airlock"&&ReadName(cells[0].Body).Contains("Airlock"),"UIA search and recycled card name");
+            find.Focus();bool jump=Press(Key.Down);
+            Check(jump&&selected==0&&cells[0].Body.IsKeyboardFocused,"Down moves search focus to the result");
+            bool cue=Press(Key.Space);
+            Check(cue&&messages.Count>0&&messages[0].Contains("Connect an audio route first")&&app.Disconnected(),"Space routes to private preview guard");
+            bool send=Press(Key.Enter);
+            Check(send&&messages.Count>0&&messages[0].Contains("Open Audio setup")&&app.Disconnected(),"Enter routes to disarmed send guard");
+            Press(Key.Escape);
+            Check(find.Text==""&&hits.Count==8,"Escape clears the active search");
+            find.Focus();Press(Key.Enter);Press(Key.Right);
+            Check(selected==1&&cells[1].Body.IsKeyboardFocused,"Right arrow moves to next pad");
+            Press(Key.Down);
+            Check(selected==1+columns&&cells[1+columns].Body.IsKeyboardFocused,"Down arrow moves one grid row");
+            Press(Key.Up);Press(Key.Left);
+            Check(selected==0&&cells[0].Body.IsKeyboardFocused,"Up and Left return to the first pad");
+            bool f2=Press(Key.F2);
+            Check(f2&&openPanel!=null,"F2 opens editor");
+            if(openPanel!=null){
+                Audit(openPanel,"Editor");
+                Log("Focus after F2 · "+Current());
+                Check(openPanel.IsKeyboardFocusWithin,"Opening editor puts keyboard focus inside it");
+                int before=messages.Count;
+                Press(Key.Enter);Press(Key.Space);
+                Check(messages.Count==before&&openPanel!=null&&openPanel.IsKeyboardFocusWithin,"Enter and Space after F2 avoid underlying play and preview");
+                bool moved=((FrameworkElement)Keyboard.FocusedElement).MoveFocus(new TraversalRequest(FocusNavigationDirection.Next));
+                Check(moved&&openPanel.IsKeyboardFocusWithin,"Tab from editor heading reaches a panel control");
+                var name=Descend<TextBox>(openPanel).First(t=>ReadName(t)=="Pad name");
+                name.Focus();name.SelectAll();name.SelectedText="Keyboard proof";
+                var save=Descend<Button>(openPanel).First(b=>ReadName(b)=="Save");
+                save.Focus();Press(Key.Enter);
+                Check(openPanel==null&&app.Pads[0].Name=="Keyboard proof","Keyboard editor save updates an isolated pad");
+                Check(cells[0].Body.IsKeyboardFocused,"Save returns focus to the same pad after card recreation");
+                if(openPanel!=null)ClosePanel();
+                if(app.Pads[0].Name=="Keyboard proof")app.Undo();
+                RefreshBoard(true);Settle();
+            }
+            cells[0].Edit.Focus();Press(Key.Enter);Settle();
+            Check(openPanel!=null,"Return activates pad edit button");
+            if(openPanel!=null){
+                var name=Descend<TextBox>(openPanel).First(t=>ReadName(t)=="Pad name");
+                name.Focus();Press(Key.Escape);
+                Check(openPanel==null,"Escape dismisses editor from its text field");
+                Log("Focus after editor closes · "+Current());
+                Check(cells[0].Edit.IsKeyboardFocused||cells[0].Body.IsKeyboardFocused,"Dismissal restores the invoking pad or edit button");
+            }
+        }
+        void CheckTransitions(){
+            cells[1].Body.Focus();Press(Key.F2);
+            var listenAsCaller=Descend<Button>(openPanel).First(b=>ReadName(b)=="Listen as caller");
+            listenAsCaller.Focus();Press(Key.Enter);
+            Check(openPanel.IsKeyboardFocusWithin&&Current()=="Listen as caller","Edit to caller, replacement panel receives focus");
+            var back=Descend<Button>(openPanel).First(b=>ReadName(b)=="Back to edit");
+            back.Focus();Press(Key.Enter);
+            Check(openPanel.IsKeyboardFocusWithin&&Current()=="Edit sound","Caller back to Edit keeps panel focus");
+            Press(Key.Escape);
+            Check(cells[1].Body.IsKeyboardFocused,"Nested panels restore the original pad action");
+            settingsBtn.Focus();Press(Key.Return);
+            Check(openPanel.IsKeyboardFocusWithin&&Current()=="Mixer & preferences","Preferences gets initial focus");
+            var appearance=Descend<Button>(openPanel).First(b=>ReadName(b)=="Appearance & language");
+            appearance.Focus();Press(Key.Return);
+            Check(openPanel.IsKeyboardFocusWithin&&Current()=="Appearance & language","Preferences to Appearance keeps panel focus");
+            Press(Key.Escape);
+            Check(settingsBtn.IsKeyboardFocused,"Escape from Appearance restores the header action");
+            cells[0].Body.Focus();FocusIndex(1);OpenRoutes();Settle();
+            Check(Current()=="Audio setup"&&openPanel.IsKeyboardFocusWithin,"Pending arrow navigation cannot steal route panel focus");
+            Audit(openPanel,"Audio setup");
+            Press(Key.Escape);
+            Check(cells[0].Body.IsKeyboardFocused,"Route panel restores active board action");
+            Width=900;Settle();
+            cells[0].Edit.Focus();Press(Key.Return);
+            Check(!viewport.IsVisible&&openPanel.IsKeyboardFocusWithin,"Narrow drawer replaces board and receives focus");
+            Press(Key.Escape);
+            Check(viewport.IsVisible&&cells[0].Edit.IsKeyboardFocused,"Narrow drawer restores board and edit focus");
+            Width=1152;Settle();
+            cells[0].Body.Focus();OpenPad(hits[0]);ClosePanel();OpenSettings();Settle();
+            Check(Current()=="Mixer & preferences"&&openPanel.IsKeyboardFocusWithin,"Immediate replacement cancels old focus return");
+            Press(Key.Escape);
+            Check(cells[0].Body.IsKeyboardFocused,"Immediate replacement still remembers original pad");
+        }
+        void CheckQuiet(){
+            OpenAppearance();Settle();
+            Audit(openPanel,"Appearance");
+            var quiet=Descend<Button>(openPanel).First(b=>ReadName(b).StartsWith("Reduce motion"));
+            Check(!S.QuietMotion&&ReadName(quiet).EndsWith("Off"),"Reduced motion default exposed");
+            Invoke(quiet);
+            Check(S.QuietMotion&&ReadName(quiet).EndsWith("On"),"Reduced motion state exposed after UIA Invoke");
+            ClosePanel();Settle();
+            var c=cells[0];
+            try{
+                app.PaintPosition(c.Pad,650);S.QuietMotion=false;UpdateTiles();
+                double moving=c.Position.Width;
+                S.QuietMotion=true;UpdateTiles();
+                Check(moving>0&&c.Position.Width==0&&c.Name.Text.Contains("▶"),"Reduced motion hides the progress bar and retains the play symbol");
+            }finally{app.PaintPosition(c.Pad,-1);UpdateTiles();}
+        }
+        internal void VerifyKeyboard(){
+            Settle();
+            Log("Board size "+chrome.ActualWidth+" x "+chrome.ActualHeight);
+            Check(app.Disconnected()&&hits.Count==8,"Starter library, no audio links or processes");
+            CheckTraversal();CheckResults();CheckTransitions();CheckQuiet();
+            Check(app.Disconnected()&&!S.GlobalKeys,"No connections, hotkeys or queued playback");
+        }
+    }
+}
+
+namespace Relay
+{
+    public sealed partial class MainWindow
+    {
+        const int W=960,H=540;
+        static readonly Dictionary<string,Rect> referenceLayout=new Dictionary<string,Rect>();
+        void LayoutTree(){
+            for(int i=0;i<4;i++){
+                chrome.Measure(new Size(W,H));chrome.Arrange(new Rect(0,0,W,H));chrome.UpdateLayout();
+                Layout();UpdateStatus(false);Pump();
+            }
+        }
+        void VerifyBounds(int scale,string panel,string id,FrameworkElement visual){
+            string key=panel+"."+id;
+            var bounds=visual.TransformToAncestor(chrome).TransformBounds(new Rect(0,0,visual.ActualWidth,visual.ActualHeight));
+            if(scale==1)referenceLayout[key]=bounds;
+            else{
+                var old=referenceLayout[key];
+                double delta=new[]{old.Left-bounds.Left,old.Top-bounds.Top,old.Right-bounds.Right,old.Bottom-bounds.Bottom}.Max(d=>Math.Abs(d));
+                if(delta>2)Log("  Measured DIP change "+key+" "+delta.ToString("0.0"));
+            }
+            bool fits=visual.Visibility==Visibility.Visible&&bounds.Left>=-1&&bounds.Top>=-1&&bounds.Right<=W+1&&bounds.Bottom<=H+1&&
+                bounds.Width>8&&bounds.Height>8;
+            Check(fits,scale+"x "+key+" in bounds · "+Math.Round(bounds.X)+","+Math.Round(bounds.Y)+" "+Math.Round(bounds.Width)+"x"+Math.Round(bounds.Height));
+        }
+        void Snapshot(int scale,string panel){
+            var bitmap=new RenderTargetBitmap(W*scale,H*scale,96*scale,96*scale,PixelFormats.Pbgra32);
+            bitmap.Render(chrome);
+            var file=System.IO.Path.Combine(Stage,panel+"-"+(100*scale)+".png");
+            var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(bitmap));
+            using(var f=File.Create(file))encoder.Save(f);
+            using(var f=File.OpenRead(file)){
+                var image=BitmapFrame.Create(f,BitmapCreateOptions.PreservePixelFormat,BitmapCacheOption.OnLoad);
+                Check(image.PixelWidth==W*scale&&image.PixelHeight==H*scale&&Math.Abs(image.DpiX-96*scale)<.25,scale+"x "+panel+" PNG dimensions and DPI");
+            }
+        }
+        internal void VerifyScale(int scale){
+            // A detached visual root can be assigned a real WPF layout DPI.
+            // No display configuration, registry preferences or OS scaling changed.
+            Content=null;
+            VisualTreeHelper.SetRootDpi(chrome,new DpiScale(scale,scale));
+            Layout();UpdateStatus(true);RefreshBoard(true);LayoutTree();
+            Check(Math.Abs(VisualTreeHelper.GetDpi(chrome).PixelsPerInchX-96*scale)<.01&&
+                  Math.Abs(VisualTreeHelper.GetDpi(find).PixelsPerInchY-96*scale)<.01,
+                  scale+"x DPI on root and search textbox");
+            Check(chrome.ActualWidth==W&&chrome.ActualHeight==H&&hits.Count==8,scale+"x 960 by 540 DIP board");
+            VerifyBounds(scale,"board","route",setup);
+            VerifyBounds(scale,"board","connect",arm);
+            VerifyBounds(scale,"board","mute",mute);
+            VerifyBounds(scale,"board","stop",stop);
+            VerifyBounds(scale,"board","import",add);
+            VerifyBounds(scale,"board","search",find);
+            VerifyBounds(scale,"board","pad",cells[0].Body);
+            VerifyBounds(scale,"board","cue",cells[0].Cue);
+            VerifyBounds(scale,"board","edit",cells[0].Edit);
+            Check(cells.Values.Where(c=>c.Pad!=null).All(c=>
+                c.Name.ActualHeight>0&&c.Name.TransformToAncestor(c.Root).Transform(new Point(0,c.Name.ActualHeight)).Y<=c.Root.ActualHeight+1),
+                scale+"x pad labels fit vertically");
+            Snapshot(scale,"board");
+            OpenRoutes();LayoutTree();
+            VerifyBounds(scale,"route","close",Descend<Button>(openPanel).First(b=>ReadName(b).StartsWith("Close panel")));
+            VerifyBounds(scale,"route","stop",stop);
+            Snapshot(scale,"route");
+            OpenPad(hits[0]);LayoutTree();
+            VerifyBounds(scale,"editor","save",Descend<Button>(openPanel).First(b=>ReadName(b)=="Save"));
+            VerifyBounds(scale,"editor","stop",stop);
+            Check(panelScroll.ScrollableHeight>0,scale+"x editor can scroll to additional controls");
+            Snapshot(scale,"editor");
+            ClosePanel();
+            Check(app.Disconnected(),scale+"x no engine activity");
+        }
+    }
+}

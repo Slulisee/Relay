@@ -8,10 +8,10 @@ import wave, argparse, array, math, sys, pathlib, os, subprocess, tempfile, time
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[1]/'native'/'tests'))
 from Smoke import Pipe, check
 root=pathlib.Path(__file__).resolve().parents[1]
-def marker(where):
+def marker(where, frequency=997):
     pcm=array.array('f')
     for i in range(48000):
-        x=math.sin(2*math.pi*i*997/48000)*0.00056
+        x=math.sin(2*math.pi*i*frequency/48000)*0.00056
         pcm.extend((x,x))
     with where.open('wb') as f: pcm.tofile(f)
 
@@ -90,22 +90,12 @@ def exercise(p,a,tmp):
         if meter('B1','clients').wait(timeout=4)!=0:
             print("SKIP B1 is in use, no signal sent")
             return
-        p.send('BACKEND','VM')
-        p.send('INSPECT');p.send('ATTACH');p.send("OPTIONS",0,0,0,1,.25,0,0);p.send("LOAD",1,path)
-        measure=meter('B1',1700)
-        try:
-            check(measure.stdout.readline().strip()=='otherActive 0' and measure.stdout.readline().strip()=='READY','B1 measurement unavailable')
-            p.send('ARM',1)
-            p.send('PLAY',1,4,0,0,1,0,0,0,4,8,0,1)
-            s=p.status(.22);check(s[11]=='1','missing live playback')
-            time.sleep(.86)
-        finally:
-            p.send('ARM',0);p.send('DETACH')
-        out=measure.communicate(timeout=4)[0]
-        check(measure.returncode==0 and 'markerDb' in out,out)
-        db=float(out.split('markerDb ')[1])
-        check(-68<db<-60,'Marker outside expected level '+out)
-        print("PASS isolated B1 endpoint marker",db,"dBFS")
+        from B1Levels import checked_tone, PRIVATE
+        preview_path = tmp/'headphone.f32' if a.with_private_cue else None
+        if preview_path:
+            marker(preview_path, PRIVATE)
+        checked_tone(p, a.exe, path, preview_path)
+
 if __name__=="__main__":
     cli=argparse.ArgumentParser()
     cli.add_argument('sid')
@@ -116,7 +106,10 @@ if __name__=="__main__":
     cli.add_argument('--capture-test',action='store_true')
     cli.add_argument('--private-preview',action='store_true')
     cli.add_argument('--isolated-b1',action='store_true')
+    cli.add_argument('--with-private-cue',action='store_true',help='Also audition a quiet headphone marker across arming')
     a=cli.parse_args()
+    if a.with_private_cue and not a.isolated_b1:
+        cli.error('--with-private-cue requires --isolated-b1')
     with tempfile.TemporaryDirectory(prefix='RelayDeviceTest-') as scratch:
         process=subprocess.Popen([str(a.exe)],stderr=subprocess.PIPE,creationflags=subprocess.CREATE_NO_WINDOW,env={**os.environ,'RELAY_DATA':scratch})
         try:

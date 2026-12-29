@@ -55,6 +55,7 @@ namespace Relay
         public string Phase="offline", Note="Starting audio engine", Activity="";
         public int Rate, Frames, Playing, Voice, Misses, Neural;
         public double Left, Right, B1, A1, CallbackUs;
+        public double InputCorrelation=double.NaN;
         public bool Armed, Muted, Preview, Recording, Loopback, Busy, Attached, Simulated;
     }
     public partial class Controller

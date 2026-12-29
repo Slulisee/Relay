@@ -15,6 +15,8 @@ namespace Relay
         public int Sessions,Clients;
         public bool Partial;
         public double Peak;
+        public double? InputDb;
+        public bool InputMuted;
         internal bool NearFullScale {get{return Peak>=Math.Pow(10,-0.1/20);}}
         internal static B1Report Parse(string line)
         {
@@ -22,20 +24,29 @@ namespace Relay
             int sessions,clients;
             double peak;
             var inv=CultureInfo.InvariantCulture;
-            if(fields.Length!=6||fields[0]!="RelayRoute1"||
+            bool extended=fields.Length==8&&fields[0]=="RelayRoute2";
+            if(!(extended||fields.Length==6&&fields[0]=="RelayRoute1")||
                 (fields[1]!="ok"&&fields[1]!="missing"&&fields[1]!="ambiguous"&&fields[1]!="unavailable")||
                 !int.TryParse(fields[2],NumberStyles.None,inv,out sessions)||
                 !int.TryParse(fields[3],NumberStyles.None,inv,out clients)||clients>sessions||
                 (fields[4]!="0"&&fields[4]!="1")||
                 !double.TryParse(fields[5],NumberStyles.Float,inv,out peak)||
                 !(peak==-1||peak==-2||peak>=0&&peak<=1))throw new InvalidDataException();
-            return new B1Report{Status=fields[1],Sessions=sessions,Clients=clients,Partial=fields[4]=="1",Peak=peak};
+            var report=new B1Report{Status=fields[1],Sessions=sessions,Clients=clients,Partial=fields[4]=="1",Peak=peak};
+            if(extended&&(fields[6]!="-"||fields[7]!="-")){
+                double volume;
+                if(report.Status!="ok"||(fields[6]!="0"&&fields[6]!="1")||
+                    !double.TryParse(fields[7],NumberStyles.Float,inv,out volume)||!(volume>=-200&&volume<=100))
+                    throw new InvalidDataException();
+                report.InputDb=volume;report.InputMuted=fields[6]=="1";
+            }
+            return report;
         }
         internal static B1Report Query(bool meter,bool simulated,CancellationToken cancel)
         {
             cancel.ThrowIfCancellationRequested();
             string exe=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"RelayRouteCheck.exe");
-            string args=simulated?(meter?"--fixture active":"--fixture idle"):(meter?"--peak":"--status");
+            string args=simulated?(meter?"--levels-fixture active":"--levels-fixture idle"):(meter?"--levels-peak":"--levels");
             using(var child=new Process()){
                 child.StartInfo=new ProcessStartInfo(exe,args){
                     UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,
@@ -98,6 +109,16 @@ namespace Relay
                     state.Foreground=B(r.Partial?Gold:Mint);
                     Add(results,Pair(Labeled("Client processes",T(r.Clients.ToString(Inv),23,Ink,true)),
                         Labeled("Active sessions",T(r.Sessions.ToString(Inv),23,Ink,true))),3);
+                    Add(results,T("Windows input level",14,Ink,true));
+                    if(!r.InputDb.HasValue)Add(results,Note("Windows did not report the input level.",Muted,12),2);
+                    else if(r.InputMuted)Add(results,Note("Windows has muted B1. Check the input device in Sound settings.",Gold),2);
+                    else {
+                        double db=r.InputDb.Value;
+                        Add(results,T(db.ToString("+0.##;-0.##;0",Inv)+" dB",20,db>0?Gold:Ink,true),2);
+                        if(Math.Abs(db)>=.05)Add(results,Note(db<0?
+                            "Windows lowers the B1 signal after Potato. Compare this with the receiver level before raising a pad.":
+                            "Windows boosts B1 after Potato. Check the receiver for clipping.",Muted,12),2);
+                    }
                     if(meter){
                         Add(results,T("Peak · 1 s",14,Ink,true));
                         if(r.Peak>0){
@@ -122,7 +143,12 @@ namespace Relay
     {
         static IEnumerable<string> RouteCheckTables()
         {
-            yield return @"Check B1|B1 prüfen|Vérifier B1|Comprobar B1
+            yield return @"Windows input level|Windows-Eingangspegel|Niveau d’entrée Windows|Nivel de entrada de Windows
+Windows did not report the input level.|Windows meldet keinen Eingangspegel.|Windows n’a pas indiqué le niveau d’entrée.|Windows no indicó el nivel de entrada.
+Windows has muted B1. Check the input device in Sound settings.|Windows hat B1 stummgeschaltet. Prüfe das Eingabegerät in den Soundeinstellungen.|Windows a coupé B1. Vérifiez le périphérique d’entrée dans les paramètres audio.|Windows ha silenciado B1. Comprueba el dispositivo de entrada en la configuración de sonido.
+Windows lowers the B1 signal after Potato. Compare this with the receiver level before raising a pad.|Windows senkt den B1-Pegel hinter Potato. Vergleiche ihn mit dem Empfangspegel, bevor du ein Pad lauter stellst.|Windows atténue B1 après Potato. Comparez au niveau reçu avant de monter le volume du pad.|Windows atenúa B1 después de Potato. Compara el nivel recibido antes de subir el volumen del pad.
+Windows boosts B1 after Potato. Check the receiver for clipping.|Windows verstärkt B1 hinter Potato. Prüfe das Signal beim Empfänger auf Übersteuerung.|Windows amplifie B1 après Potato. Vérifiez si le signal reçu sature.|Windows amplifica B1 después de Potato. Comprueba si hay saturación en el receptor.
+Check B1|B1 prüfen|Vérifier B1|Comprobar B1
 Windows capture endpoint · read only|Windows-Aufnahmegerät · nur lesen|Entrée Windows · lecture seule|Entrada de Windows · solo lectura
 Simulation · example results|Simulation · Beispielwerte|Simulation · exemples|Simulación · ejemplos
 Checking B1…|Prüfe B1…|Vérification de B1…|Comprobando B1…

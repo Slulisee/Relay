@@ -18,7 +18,7 @@ namespace Relay
         internal string Root;
         Media media;
         Storage db;
-        Link engine,loader,emergency;
+        Link engine,loader,emergency,voicePrep;
         Process audio;
         bool polling,closing,connecting,started,attached,simulated,loadingDevices;
         int revision,session,replayMode=-1;
@@ -27,8 +27,13 @@ namespace Relay
         readonly SemaphoreSlim jobs=new SemaphoreSlim(1);
         readonly HashSet<int> recentChanges=new HashSet<int>();
         internal bool Fake { get{return simulated;} }
-        readonly string testTag=Guid.NewGuid().ToString("N");
-        string EngineArgs(){return simulated?"--fake-test "+testTag:"";}
+        string testTag=Guid.NewGuid().ToString("N");
+        FileStream engineLease;
+        bool retainedMute;
+        string EngineArgs(){
+            using(var owner=Process.GetCurrentProcess())
+                return (simulated?"--fake-test "+testTag+" ":"")+"--owner "+owner.Id.ToString(CultureInfo.InvariantCulture);
+        }
         internal event Action HotkeysChanged;
         internal bool Hidden;
         public Controller(){}
@@ -50,6 +55,7 @@ namespace Relay
             }
             if(opts!=null)Settings=Wire.Read<Settings>(opts)??throw new InvalidDataException("Invalid Relay settings. Restore a known-good library backup.");
             else Settings.Standalone=!fake&&!File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),"VB","Voicemeeter","VoicemeeterRemote64.dll"));
+            legacyInput=String.IsNullOrEmpty(Settings.InputBinding)&&(Settings.Channel!=0||Settings.Center||Settings.SpeechLevel!=null);
             if(fake)Settings.Standalone=false;
             Settings.Voice=0;Settings.Listen=false;Settings.Replay=0;
             if(Settings.Scenes==null)Settings.Scenes=new List<Scene>();
@@ -94,14 +100,12 @@ namespace Relay
                     WriteOrder();db.Set("seed","1");
                 });
             }
-            if(db.Read("release")!="0.6.0")db.Set("release","0.6.0");
+            if(db.Read("release")!="0.6.1")db.Set("release","0.6.1");
             PrimeSearch();
         }
         internal void Start(){
             if(started)return;
             started=true;
-            var suffix=simulated?"-test-"+testTag:"";
-            engine=new Link(suffix);loader=new Link(suffix);emergency=new Link(suffix);
             saveTimer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(450)};
             saveTimer.Tick+=(s,e)=>{saveTimer.Stop();SaveSettings();};
             clock=new DispatcherTimer(DispatcherPriority.Background){Interval=TimeSpan.FromMilliseconds(38)};
@@ -115,26 +119,90 @@ namespace Relay
                 Refresh();
             }catch(Exception e){Message("Windows speech unavailable · "+e.Message);}
         }
+        string EnginePath {get{return Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"RelayEngine.exe");}}
+        void SetEngine(Process process){
+            engine?.Dispose();loader?.Dispose();emergency?.Dispose();voicePrep?.Dispose();audio?.Dispose();
+            audio=process;
+            string suffix=simulated?"-test-"+testTag:"";
+            engine=new Link(suffix,audio);loader=new Link(suffix,audio);emergency=new Link(suffix,audio);
+            voicePrep=new Link(suffix,audio);
+        }
+        void StartChild(){
+            var exe=EnginePath;
+            SetEngine(Process.Start(new ProcessStartInfo(exe,EngineArgs()){
+                UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=Path.GetDirectoryName(exe)
+            })??throw new IOException("Could not start the audio engine."));
+            // Same library, same executable, same process lifetime. A stale
+            // record is never enough to grant access by the pipe name alone.
+            engineLease.Position=0;
+            using(var record=new BinaryWriter(engineLease,System.Text.Encoding.UTF8,true)){
+                record.Write(audio.Id);record.Write(audio.StartTime.ToUniversalTime().Ticks);
+                record.Write(Guid.ParseExact(testTag,"N").ToByteArray());
+            }
+            engineLease.SetLength(28);engineLease.Flush(true);
+            attached=false;connectedRoute="";interruptionCounter=-1;
+        }
+        async Task<bool> FindRetainedMute(){
+            engineLease=new FileStream(Path.Combine(Root,simulated?"Simulation.engine":"Relay.engine"),
+                                       FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
+            if(engineLease.Length!=28)return false;
+            Process previous=null;
+            try{
+                using(var record=new BinaryReader(engineLease,System.Text.Encoding.UTF8,true)){
+                    try{
+                        previous=Process.GetProcessById(record.ReadInt32());
+                        if(previous.HasExited||previous.StartTime.ToUniversalTime().Ticks!=record.ReadInt64()||
+                           !String.Equals(previous.MainModule.FileName,EnginePath,StringComparison.OrdinalIgnoreCase))return false;
+                    }catch(ArgumentException){return false;}
+                    catch(InvalidOperationException){return false;}
+                    catch(System.ComponentModel.Win32Exception){return false;}
+                    if(simulated)testTag=new Guid(record.ReadBytes(16)).ToString("N");
+                }
+                // Normal unmuted helpers exit on owner loss. A muted insert
+                // deliberately survives to avoid exposing the original mic.
+                if(await Task.Run(()=>previous.WaitForExit(250))||closing)return false;
+                using(var probe=new Link(simulated?"-test-"+testTag:"",previous)){
+                    string[] state;
+                    try{state=await probe.Send("STATUS");}
+                    catch(IOException){
+                        // The old engine can exit during the handshake when
+                        // it was still finishing an in-flight command.
+                        if(await Task.Run(()=>previous.WaitForExit(1500)))return false;
+                        throw;
+                    }
+                    if(closing)return false;
+                    if(state.Length<32||state[31]!="1"||state[1]!="fault"||state[6]!="1"||state[5]!="0")
+                        throw new IOException("Another audio session is active. Close it before reconnecting.");
+                    retainedMute=true;
+                    SetEngine(previous);previous=null;
+                    ApplyState(state);Refresh();
+                    return true;
+                }
+            }finally{previous?.Dispose();}
+        }
+        async Task RestartAfterMute(){
+            if(!State.Muted)throw new IOException("Check the previous mute before reconnecting.");
+            await engine.Send("QUIT");
+            var previous=audio;
+            if(!await Task.Run(()=>previous.WaitForExit(2500)))throw new IOException("The previous audio engine is still closing.");
+            if(closing)throw new OperationCanceledException();
+            retainedMute=false;
+            StartChild();
+        }
         async void BeginEngine(){
             try{
-                var exe=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"RelayEngine.exe");
-                audio=Process.Start(new ProcessStartInfo(exe,EngineArgs()){UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=Path.GetDirectoryName(exe)});
-                var r=await engine.Send("STATUS");
-                if(simulated!=r[2].Contains("SIMULATION") && (simulated||r[2].Contains("SIMULATION"))){
-                    // Probe also returns a tagged route on the simulator.
-                    try{await engine.Send("INSPECT");}catch(InvalidOperationException){}
-                    r=await engine.Send("STATUS");
-                    if(simulated!=r[2].Contains("SIMULATION"))throw new IOException("Another engine mode is active. Close that Relay instance first.");
-                }
+                if(await FindRetainedMute()){if(!closing)clock.Start();return;}
                 if(closing)return;
+                StartChild();
+                var r=await engine.Send("STATUS");
+                if(closing)return;
+                if(simulated!=r[2].Contains("SIMULATION"))throw new IOException("Unexpected audio engine mode.");
                 ApplyState(r);
-                if(!State.Attached){
-                    if(!simulated)await engine.Send("BACKEND",Settings.Standalone?"WASAPI":"VM");
-                    try{await engine.Send("INSPECT");}catch(InvalidOperationException e){Message(e.Message);}
-                }else{attached=true;Message("Reconnected to the existing engine. Check its active route.");}
+                if(!simulated)await engine.Send("BACKEND",Settings.Standalone?"WASAPI":"VM");
+                try{await engine.Send("INSPECT");}catch(InvalidOperationException e){Message(e.Message);}
                 RefreshDevices();
                 clock.Start();Poll();Refresh();
-            }catch(Exception e){Fail(e);clock.Start();}
+            }catch(Exception e){Fail(e);if(!closing&&engine!=null)clock.Start();}
         }
         static int I(string v){int x;int.TryParse(v,NumberStyles.Integer,CultureInfo.InvariantCulture,out x);return x;}
         static double D(string v){double x;double.TryParse(v,NumberStyles.Float,CultureInfo.InvariantCulture,out x);return x;}
@@ -144,6 +212,7 @@ namespace Relay
             State.Phase=r[1];State.Note=r[2];State.Rate=I(r[3]);State.Frames=I(r[4]);
             State.Armed=r[5]=="1";State.Muted=r[6]=="1";
             State.Left=D(r[7]);State.Right=D(r[8]);State.B1=D(r[9]);State.A1=D(r[10]);
+            ReadInputMeters(r);
             State.Playing=I(r[11]);State.Voice=I(r[12]);State.Preview=r[13]=="1";State.Misses=I(r[14]);State.CallbackUs=D(r[15]);
             State.Attached=State.Phase=="attached";
             if(r.Length>=18)State.Neural=I(r[17]);
@@ -161,11 +230,12 @@ namespace Relay
         async void Poll(){
             if(polling||closing)return;
             polling=true;
+            var source=engine;
             try{
                 clock.Interval=TimeSpan.FromMilliseconds(Hidden?230:State.Attached?35:210);
-                var r=await engine.Send("STATUS");
-                if(!closing)ApplyState(r);
-            }catch(Exception e){Fail(e);}
+                var r=await source.Send("STATUS");
+                if(!closing&&source==engine)ApplyState(r);
+            }catch(Exception e){if(source==engine)Fail(e);}
             finally{polling=false;}
         }
         void Fail(Exception e){
@@ -196,26 +266,61 @@ namespace Relay
             }catch(Exception e){if(Settings.Standalone)Message(e.Message);}
             finally{loadingDevices=false;}
         }
+        bool legacyInput;
+        internal int InputRevision {get;private set;}
+        internal void ConfirmInputChannel(int channel,bool center,bool selected){
+            if(connecting||channel<0||channel>3)return;
+            if(Settings.Standalone&&Settings.MicDevice=="none"){
+                Settings.Channel=0;Settings.Center=false;Settings.SpeechLevel=null;
+                return;
+            }
+            if(selected){
+                if(channel==3&&MonoUnsafe){Message(InputCalibration.PhaseWarning);return;}
+                if(channel!=Settings.Channel)Settings.SpeechLevel=null;
+                Settings.Channel=channel;
+            }
+            Settings.Center=Settings.Channel!=0&&center;
+        }
+        bool BindInput(string[] response){
+            if(response.Length!=2||response[1].Length!=64||
+               response[1].Any(c=>!(c>='0'&&c<='9'||c>='a'&&c<='f')))
+                throw new IOException("Microphone identity unavailable. Reconnect before arming.");
+            string prior=Settings.InputBinding;
+            bool changed=prior!=response[1];
+            bool stale=legacyInput||(changed&&!String.IsNullOrEmpty(prior));
+            bool noInput=Settings.Standalone&&Settings.MicDevice=="none";
+            if(stale||noInput&&(changed||Settings.Channel!=0||Settings.Center))InputRevision++;
+            if(stale||noInput){
+                Settings.Channel=0;Settings.Center=false;Settings.Listen=false;
+                Settings.Voice=0;Settings.SpeechLevel=null;
+            }
+            Settings.InputBinding=response[1];legacyInput=false;
+            return stale&&!noInput;
+        }
         public async void Connect(){await ConnectAsync();}
         internal async Task<bool> ConnectAsync(){
             if(connecting||engine==null)return false;
             connecting=true;CancelCheck(true);ClearCaptureSession();Settings.Listen=false;
             try {
-                if(audio!=null&&audio.HasExited){
-                    var exe=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"RelayEngine.exe");
-                    audio=Process.Start(new ProcessStartInfo(exe,EngineArgs()){UseShellExecute=false,CreateNoWindow=true});
-                }
+                if(audio!=null&&audio.HasExited){retainedMute=false;StartChild();}
+                else if(retainedMute)await RestartAfterMute();
                 if(attached||State.Attached||State.Phase=="fault")await engine.Send("DETACH");
-                connectedRoute=RouteKey();
+                var requestedRoute=RouteKey();
+                connectedRoute="";
                 if(!simulated)await engine.Send("BACKEND",Settings.Standalone?"WASAPI":"VM");
                 if(Settings.Standalone&&!simulated)
                     await engine.Send("WASAPI","CONFIG",Device(Settings.MicDevice),Device(Settings.MonitorDevice),Device(Settings.OutputDevice));
                 await engine.Send("ATTACH");
                 attached=true;replayMode=-1;
+                var proof=await engine.Send("INPUTID");
+                if(closing||requestedRoute!=RouteKey())throw new IOException("Audio devices changed. Reconnect before arming.");
+                bool chooseAgain=BindInput(proof);
+                connectedRoute=requestedRoute;
                 ApplyState(await engine.Send("STATUS"));
                 await SendOptions();
                 if(State.Attached){
-                    Message(Settings.Standalone&&String.IsNullOrEmpty(Settings.OutputDevice)?"Headphone mode connected · no live output device selected.":"Connected · pads disarmed. The headphone button previews privately.");
+                    Message(chooseAgain?"Microphone changed. Choose the channel again in Audio setup.":
+                        Settings.Standalone&&String.IsNullOrEmpty(Settings.OutputDevice)?"Headphone mode connected · no live output device selected.":"Connected · pads disarmed. The headphone button previews privately.");
                     SaveSettings();Preload();
                 }
                 return State.Attached;
@@ -225,10 +330,17 @@ namespace Relay
         public async void Disconnect(){
             if(connecting)return;
             connecting=true;CancelCheck(true);ClearCaptureSession();
-            try{await Send("DETACH");attached=false;Poll();}finally{connecting=false;}
+            try{
+                if(retainedMute)await RestartAfterMute();
+                else await Send("DETACH");
+                attached=false;Poll();
+            }catch(Exception e){Message(e.Message);}
+            finally{connecting=false;}
         }
         public async void Arm(bool yes){await ArmAsync(yes);}
         internal async Task<bool> ArmAsync(bool yes){
+            if(yes&&connecting){Message("Wait for the connection to finish.");return false;}
+            if(yes&&Settings.Channel==3&&MonoUnsafe){Message(InputCalibration.PhaseWarning);return false;}
             if(yes&&!State.Attached){Message("Connect your audio first.");return false;}
             if(yes&&State.Muted){Message("Unmute before enabling live pads.");return false;}
             if(yes&&RouteKey()!=connectedRoute){Message("Audio devices changed. Reconnect before arming.");return false;}
@@ -255,6 +367,7 @@ namespace Relay
         }
         public async void Mute(bool yes){
             if(closing||emergency==null)return;
+            if(retainedMute){Message(State.Note);return;}
             // Keep mute and explicit unmute ordered on a dedicated pipe. A
             // worker cold start, decoder, or status query must not stall mute.
             Task<string[]> pending=null;
@@ -275,7 +388,10 @@ namespace Relay
             CancelSetlist(bulkStop:true);
             CancelScene(bulkStop:true);
             revision++;entries.Clear();previewToken=0;heldPads.Clear();pendingPads.Clear();
-            if(voiceHolds.Count>0){voiceHolds.Clear();UpdateVoice();}
+            if(voiceHolds.Count>0){
+                int previous=CurrentVoice();voiceHolds.Clear();
+                if(previous!=CurrentVoice())UpdateVoice();
+            }
             await Send("STOP");Meters?.Invoke();
         }
         public void Voice(int id){
@@ -286,14 +402,39 @@ namespace Relay
         }
         readonly List<KeyValuePair<string,int>> voiceHolds=new List<KeyValuePair<string,int>>();
         internal void HoldVoice(string source,int id,bool down){
+            int previous=CurrentVoice();
             voiceHolds.RemoveAll(x=>x.Key==source);
             if(down){if(!State.Armed||Settings.Channel==0||State.Muted)return;voiceHolds.Add(new KeyValuePair<string,int>(source,id));}
+            // An unmatched or out-of-order release isn't a request to retry a paused worker.
+            if(!down&&previous==CurrentVoice())return;
             UpdateVoice();
         }
         int CurrentVoice(){return voiceHolds.Count==0?Settings.Voice:voiceHolds.Last().Value;}
         async void UpdateVoice(){if(State.Attached)await SendVoice();}
-        Task<bool> SendVoice(){
-            return Send("VOICE",CurrentVoice(),Wire.F(Settings.Amount),Wire.F(Settings.Pitch),Wire.F(Settings.Tone),Wire.F(Settings.Room),Settings.VoiceLock?1:0,Settings.VoiceStudio?1:0,Wire.F(Settings.VoiceFormant),RackWire());
+        int voiceRequest;
+        async Task<bool> SendVoice(bool select=true){
+            int id=CurrentVoice();
+            // The audio thread owns the pause latch. The polled status can be stale.
+            // An adjustment never warms a worker or loads a replacement profile.
+            string op=id>=21&&id<=24?(select?"VSTAGE":"VADJUST"):"VOICE";
+            object[] command={op,id,Wire.F(Settings.Amount),Wire.F(Settings.Pitch),Wire.F(Settings.Tone),Wire.F(Settings.Room),Settings.VoiceLock?1:0,Settings.VoiceStudio?1:0,Wire.F(Settings.VoiceFormant),RackWire()};
+            int request=op=="VADJUST"?voiceRequest:++voiceRequest;
+            if(op!="VSTAGE")return await Send(command);
+            var preparation=voicePrep;
+            int epoch=session;
+            if(closing||preparation==null||engine==null)return false;
+            try{
+                // Reserve in the same FIFO as Clean/disarm. Only the potentially
+                // blocking worker startup travels on the preparation connection.
+                var stage=await engine.Send(command);
+                if(closing||request!=voiceRequest||epoch!=session||preparation!=voicePrep)return false;
+                if(stage.Length!=2)throw new IOException("Incompatible Relay engine. Install matching files.");
+                await preparation.Send("VCOMMIT",stage[1]);
+                return true;
+            }catch(Exception e){
+                if(!closing&&request==voiceRequest&&epoch==session&&preparation==voicePrep)Message(e.Message);
+                return false;
+            }
         }
         async Task SendOptions(){
             if(!State.Attached)return;
@@ -304,7 +445,7 @@ namespace Relay
                 int s=Settings.Replay;
                 if(await Send("REPLAY",s))replayMode=s;
             }
-            if(State.Armed)await SendVoice();
+            if(State.Armed)await SendVoice(select:false);
         }
         bool optionsDirty,updating;
         public async void ApplySettings(){
@@ -353,11 +494,15 @@ namespace Relay
             CancelLoopback();
             SaveSettings();
             if(engine!=null){
-                if(audio!=null&&!audio.HasExited)try{engine.Send("STOP");engine.Send("QUIT").Wait(3000);}catch(Exception){}
-                engine.Dispose();loader.Dispose();emergency?.Dispose();
+                if(audio!=null&&!audio.HasExited&&(!retainedMute||State.Muted))try{
+                    if(!retainedMute)engine.Send("STOP");
+                    if(engine.Send("QUIT").Wait(3000)&&audio.WaitForExit(1500))engineLease?.SetLength(0);
+                }catch(Exception){}
+                engine.Dispose();loader.Dispose();emergency?.Dispose();voicePrep?.Dispose();
             }
             db?.Dispose();db=null;
             audio?.Dispose();audio=null;
+            engineLease?.Dispose();engineLease=null;
         }
     }
 }

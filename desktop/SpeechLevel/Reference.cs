@@ -10,7 +10,10 @@ namespace Relay
         public double PeakDb;
         public int Channel;
         public string Input;
-        internal static string InputOf(Settings s){return s.Standalone?"Windows/"+(s.MicDevice??""):"Voicemeeter";}
+        internal static string InputOf(Settings s){
+            if(!String.IsNullOrEmpty(s.InputBinding))return (s.Standalone?"Windows/":"Voicemeeter/")+s.InputBinding;
+            return s.Standalone?"Windows/"+(s.MicDevice??""):"Voicemeeter";
+        }
         internal bool Matches(Settings s){
             return s!=null&&Channel>=1&&Channel<=3&&Channel==s.Channel&&Input==InputOf(s)
                 &&(!s.Standalone||s.MicDevice!="none")&&PeakDb>=-46&&PeakDb<=-6;
@@ -20,6 +23,7 @@ namespace Relay
     public sealed partial class Settings
     {
         public SpeechReference SpeechLevel;
+        public string InputBinding;
     }
 
     // Existing UI meter readings only. Each 250 ms window receives equal weight

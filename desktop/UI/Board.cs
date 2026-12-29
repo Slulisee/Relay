@@ -484,7 +484,9 @@ namespace Relay
             var start=i/columns*cellHeight;
             if(start<viewport.VerticalOffset)viewport.ScrollToVerticalOffset(start);
             else if(start+cellHeight>viewport.VerticalOffset+viewport.ViewportHeight)viewport.ScrollToVerticalOffset(start+cellHeight-viewport.ViewportHeight);
+            int version=panelGeneration;
             Dispatcher.BeginInvoke(DispatcherPriority.Loaded,(Action)(()=>{
+                if(version!=panelGeneration)return;
                 Card c;if(cells.TryGetValue(i,out c))c.Body.Focus();
             }));
         }

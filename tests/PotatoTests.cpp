@@ -14,9 +14,12 @@ using namespace std;
 namespace fixture{
 #define REQUIRE(x) do{if(!(x))throw runtime_error("line "+to_string(__LINE__)+" " #x);}while(false)
 enum Case {Normal,Extra,StripLost,Solo,Direct,StripMono,StripMute,B1Mute,A1Mute,Mode,Return,Unreadable,BadFlag,
-    Virtual,Missing,Identity,Disconnected,CallbackBusy,StartFailed,Format,End,ClockStopped,StopFailed,Boost,EQ,SwappedA1};
+    Virtual,Missing,Identity,Disconnected,CallbackBusy,StartFailed,Format,End,ClockStopped,StopFailed,Boost,EQ,SwappedA1,Moved};
 atomic<int> state{Normal},registrations{0},starts{0},stops{0},releases{0},logouts{0},actions{0};
 atomic<bool> running{false},silenced{false},identityOK{true},dry{false};
+atomic<bool> betweenBlocks{false};
+atomic<int> selected{0};
+atomic<int> nonzeroBlocks{0};
 using Fn=long(__stdcall*)(void*,long,void*,long);
 Fn fn=nullptr;void* target=nullptr;
 thread audio;
@@ -33,6 +36,7 @@ void fakeAudio(){
         const int condition=state.load();
         if(condition!=last&&(condition==Format||condition==End))fn(target,condition==Format?3:2,nullptr,0);
         last=condition;
+        betweenBlocks=condition==ClockStopped;
         if(condition!=ClockStopped){
             fn(target,11,&b,1);
             bool muted=true;
@@ -40,6 +44,9 @@ void fakeAudio(){
                 if(p>=40&&p<48)muted&=all_of(b.write[p],b.write[p]+512,[](float x){return x==0;});
                 else if(p>1&&memcmp(b.read[p],b.write[p],512*sizeof(float)))identityOK=false;
             }
+            selected=b.write[40][0]==b.write[41][0]?
+                (b.write[40][0]==b.read[40][0]?1:b.write[40][0]==b.read[41][0]?2:0):0;
+            if(!muted)++nonzeroBlocks;
             silenced=muted;dry=in==out;++actions;
         }
         Sleep(5);
@@ -54,8 +61,8 @@ long __stdcall fakeVersion(long* p){*p=0x0301;return 0;}
 long __stdcall fakeRead(const char* parameter,float* data){
     const int c=state.load();const string key=parameter;
     *data=(key=="Strip[0].B1"||key=="Bus[5].mode.normal"||key=="Bus[0].mode.normal")?1.f:0.f;
-    if(key=="Strip[6].B1"&&c==Extra)*data=1;
-    if(key=="Strip[0].B1"&&c==StripLost)*data=0;
+    if(key=="Strip[6].B1"&&(c==Extra||c==Moved))*data=1;
+    if(key=="Strip[0].B1"&&(c==StripLost||c==Moved))*data=0;
     if(key=="Strip[7].Solo"&&c==Solo)*data=1;
     if(key=="Strip[0].A1"&&c==Direct)*data=1;
     if(key=="Strip[0].Mono"&&c==StripMono)*data=1;
@@ -104,7 +111,8 @@ bool Vm::load(){
 }
 std::string Vm::inspectEndpoints(const std::wstring&,const std::wstring&,std::wstring& keys){
     if(fixture::state==fixture::Missing)return "Physical strip 1 input missing in Windows";
-    keys=fixture::state==fixture::Identity?L"new-id|b|a":L"old-id|b|a";return {};
+    captureId=fixture::state==fixture::Identity?"new-id":"old-id";
+    keys=wide(captureId)+L"|b|"+(fixture::state==fixture::SwappedA1?L"other":L"a");return {};
 }
 }
 namespace fixture{
@@ -134,14 +142,43 @@ void tests(){
     state=StartFailed;send("ATTACH",false);REQUIRE(releases==1&&!running);
     send("DETACH");
     cout<<"PASS occupied callback and failed start never unregister someone else's slot"<<endl;
-    for(auto condition:{Virtual,Unreadable,Missing,StripLost,Direct,Solo,StripMono,Return,BadFlag}){
+    for(auto condition:{Virtual,Unreadable,Missing,StripLost,Direct,Solo,StripMono,Return,BadFlag,Moved,Extra}){
         int n=registrations;state=condition;
         auto rejected=send("ATTACH",false);
+        REQUIRE(rejected.find(" > B1")==string::npos);
+        if(condition==StripLost)REQUIRE(rejected.find("B1 strip assignments none")!=string::npos);
+        if(condition==Moved)REQUIRE(rejected.find("B1 strip assignments 7")!=string::npos);
+        if(condition==Extra)REQUIRE(rejected.find("B1 strip assignments 1, 7")!=string::npos);
+        if(condition==BadFlag||condition==Unreadable)REQUIRE(rejected.find("B1 strip assignments unknown")!=string::npos);
         if(condition==BadFlag)REQUIRE(rejected.find("Cannot verify Strip[2].B1")!=string::npos);
         REQUIRE(n==registrations);
     }
-    cout<<"PASS nine invalid, ambiguous or unreadable inputs rejected before subscription"<<endl;
+    cout<<"PASS eleven invalid or ambiguous routes rejected before subscription, with actual B1 assignments"<<endl;
+    state=Normal;send("INPUTID",false);send("ATTACH");
+    auto key=fields(send("INPUTID"));
+    REQUIRE(key.size()==2&&key[1].size()==64&&key[1].find_first_not_of("0123456789abcdef")==string::npos);
+    REQUIRE(status().size()==31);
+    state=Identity;send("INPUTID",false);REQUIRE(status()[1]=="fault");send("DETACH");
+    send("ATTACH");REQUIRE(fields(send("INPUTID"))[1]!=key[1]);send("DETACH");
+    state=SwappedA1;send("ATTACH");REQUIRE(fields(send("INPUTID"))[1]==key[1]);send("DETACH");
+    cout<<"PASS opaque input binding changes only for the selected capture endpoint and rejects stale routes"<<endl;
     state=Normal;send("ATTACH");until([]{return dry.load();});send("OPTIONS\t1\t1\t0\t1\t.2\t0\t0");
+    REQUIRE(status()[2].find("Test microphone > B1")!=string::npos);
+    auto pauseClock=[](){state=ClockStopped;until([]{return betweenBlocks.load();},500);};
+    send("OPTIONS\t1\t1\t0\t1\t.2\t0\t1");send("ARM\t1");
+    until([]{return selected==1;});
+    pauseClock();
+    send("OPTIONS\t2\t1\t0\t1\t.2\t0\t1");send("MUTE\t1");send("MUTE\t0");send("ARM\t1");
+    state=Normal;until([]{return selected==2;});
+    pauseClock();
+    send("OPTIONS\t1\t1\t0\t1\t.2\t0\t1");send("ARM\t0");send("ARM\t1");
+    state=Normal;until([]{return selected==1;});
+    pauseClock();
+    for(int i=0;i<64;i++)send("OPTIONS\t2\t1\t0\t1\t.2\t0\t1");
+    send("ARM\t0");send("ARM\t1",false);REQUIRE(status()[5]=="0");
+    state=Normal;until([]{return !betweenBlocks&&dry;});send("ARM\t1");until([]{return selected==2;});
+    send("ARM\t0");send("OPTIONS\t1\t1\t0\t1\t.2\t0\t0");
+    cout<<"PASS latest mic channel retained across rapid mute/disarm and re-arm, busy first block rejected"<<endl;
     auto stats=fields(send("HEALTH"));REQUIRE(stats.size()==15&&stoi(stats[2])>=2&&stats[13]=="48000");
     for(auto condition:{Boost,EQ}){
         state=condition;until([&]{auto r=fields(send("HEALTH"));return condition==Boost?r[10]=="6":r[11]=="1";});
@@ -171,6 +208,38 @@ void tests(){
     REQUIRE(failure.starts_with("ERR")&&running);
     send("DETACH");REQUIRE(!running&&identityOK&&actions>40);
     cout<<"PASS retained callback resources through failed unregister, successful retry, unrelated planes exact"<<endl;
+    for(bool latch:{false,true}){
+        c=make_unique<Controller>(false);
+        send("ATTACH");send("ARM\t1");send("REPLAY\t5");
+        if(latch){send("MUTE\t1");until([]{return silenced.load();});}
+        const auto before=nonzeroBlocks.load();
+        atomic<int> active{0};
+        vector<future<void>> clients;
+        for(const auto op:{"STATUS","HEALTH","OPTIONS\t2\t1\t0\t1\t.2\t0\t1"}){
+            clients.emplace_back(async(launch::async,[&c,&active,op]{
+                for(int i=0;i<800;i++){
+                    c->execute(op);
+                    if(i==3)++active;
+                }
+            }));
+        }
+        until([&]{return active==3;});
+        auto ended=async(launch::async,[&]{return c->ownerExited();});
+        REQUIRE(ended.wait_for(chrono::seconds(3))==future_status::ready&&ended.get()!=latch);
+        for(auto& task:clients)task.get();
+        if(latch){
+            auto n=actions.load();
+            until([&]{return actions>=n+12;});
+            auto held=status();
+            REQUIRE(held[1]=="fault"&&held[5]=="0"&&held[6]=="1"&&held[23]=="0"&&held.at(31)=="1");
+            REQUIRE(silenced&&running&&identityOK&&nonzeroBlocks==before);
+            send("ARM\t1",false);send("MUTE\t0",false);send("DETACH",false);
+            REQUIRE(silenced);
+            send("QUIT");
+        }
+        REQUIRE(!running);
+    }
+    cout<<"PASS owner loss under 3 concurrent control clients, ordinary teardown and retained eight-plane mute"<<endl;
 }
 }
 int main(){

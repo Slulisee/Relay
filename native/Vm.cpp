@@ -133,6 +133,7 @@ std::string Vm::inspectEndpoints(const std::wstring& source,const std::wstring& 
     if(micId.empty())return "Physical strip 1 input missing in Windows";
     if(b1.empty())return "Voicemeeter Out B1 endpoint missing in Windows";
     if(a1.empty())return "A1 headphones missing in Windows";
+    captureId=utf8(micId);
     keys=micId+L"|"+b1+L"|"+a1;return {};
 }
 #endif
@@ -148,10 +149,13 @@ RouteCheck Vm::poll(bool force){
     auto input=readText("Strip[0].device.name"),dest=readText("Bus[0].device.name");
     std::string issue;
     auto problem=[&](std::string why){if(issue.empty())issue=why;};
-    auto get=[&](const std::string& name){
+    auto get=[&](const std::string& name,bool* known=nullptr){
         float v=0;
         if(number(name.c_str(),&v)!=0||!std::isfinite(v)||
-           (name.find(".Return")==std::string::npos&&v!=0.f&&v!=1.f))problem("Cannot verify "+name);
+           (name.find(".Return")==std::string::npos&&v!=0.f&&v!=1.f)){
+            if(known)*known=false;
+            problem("Cannot verify "+name);
+        }
         return v;
     };
     auto virtualDevice=[](const std::wstring& label) {
@@ -161,9 +165,16 @@ RouteCheck Vm::poll(bool force){
     };
     if(input.empty()||virtualDevice(input))problem("Select a physical microphone on strip 1");
     if(dest.empty()||virtualDevice(dest))problem("Select physical headphones on A1");
+    std::string assignments;
+    bool assignmentsKnown=true;
     for(int i=0;i<8;i++){
         auto strip="Strip["+std::to_string(i)+"].";
-        if((get(strip+"B1")>.5f)!=(i==0))problem(i==0?"Strip 1 is no longer assigned to B1":
+        const bool sent=get(strip+"B1",&assignmentsKnown)>.5f;
+        if(sent){
+            if(!assignments.empty())assignments+=", ";
+            assignments+=std::to_string(i+1);
+        }
+        if(sent!=(i==0))problem(i==0?"Strip 1 is no longer assigned to B1":
             "Strip "+std::to_string(i+1)+" also feeds B1");
         if(get(strip+"Solo")>.5f)problem("A soloed strip can change the B1 mix");
     }
@@ -184,7 +195,7 @@ RouteCheck Vm::poll(bool force){
         check.masterDb=gain;check.equalizer=eq>.5f?1:0;
     }
     if(force||now-devicesChecked>1000||input!=cachedMic||dest!=cachedA1){
-        deviceKeys.clear();
+        deviceKeys.clear();captureId.clear();
         endpointIssue=inspectEndpoints(input,dest,deviceKeys);
         cachedMic=input;cachedA1=dest;devicesChecked=now;
     }
@@ -192,8 +203,13 @@ RouteCheck Vm::poll(bool force){
     check.identities=deviceKeys+L"|"+input+L"|"+dest;
     check.verified=issue.empty();
     check.phones=check.verified;
-    if(!issue.empty())check.note=issue+" - ";
-    check.note+=field(utf8(input))+" > B1 | A1 "+field(utf8(dest));
+    if(check.verified)check.note=field(utf8(input))+" > B1 | A1 "+field(utf8(dest));
+    else {
+        check.note=issue+" | B1 strip assignments ";
+        check.note+=!assignmentsKnown?"unknown":assignments.empty()?"none":assignments;
+        if(!input.empty())check.note+=" | Strip 1 input "+field(utf8(input));
+        if(!dest.empty())check.note+=" | A1 "+field(utf8(dest));
+    }
     last=check;return check;
 }
 long __stdcall Vm::callback(void* user,long action,void* data,long)noexcept{

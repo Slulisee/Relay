@@ -189,6 +189,18 @@ void Mixer::changeFlags(uint64_t set,uint64_t clear,bool invalidate)noexcept {
 void Mixer::fail(Fault reason)noexcept {
     if(fault.exchange(reason)==NoFault)changeFlags(0,Online|Route|Live|Headphones,true);
 }
+bool Mixer::arm(const Options& current)noexcept {
+    auto expected=status.load();
+    if(!has(expected,Online|Route)||expected&Mute||fault.load())return false;
+    if(expected&Live)return true;
+    // Disarm and mute discard queued commands, including a channel selection
+    // accepted since the last block. Re-publish the latest settings in this
+    // generation before opening Live. They must fit in one consume() pass.
+    if(queue.head.load()-queue.tail.load()>=commandBudget)return false;
+    Command options;options.op=Op::SetOptions;options.options=current;
+    if(!send(options,expected))return false;
+    return status.compare_exchange_strong(expected,expected|Live);
+}
 bool Mixer::send(Command c)noexcept {return send(c,status.load());}
 bool Mixer::send(Command c,uint64_t expectedState)noexcept {
     const auto flags=status.load();
@@ -386,7 +398,7 @@ void Mixer::consume(uint64_t state)noexcept {
         lastStop=stop;
     }
     Command c;
-    for(int i=0;i<64&&queue.pop(c);i++){
+    for(unsigned i=0;i<commandBudget&&queue.pop(c);i++){
         if(c.generation!=lastEpoch){
             if(c.op==Op::Trigger||c.op==Op::Seek||c.op==Op::Solo)c.play.releaseClip();
             continue;
@@ -399,6 +411,7 @@ void Mixer::consume(uint64_t state)noexcept {
             break;
         case Op::SetVoice:
             if(c.voiceSerial!=voiceSerial.load())break;
+            if(c.adjustVoice&&(effect.id!=c.voice.id||silenceUntilReady.load()))break;
             if(!c.voice.id || (state&Live&&settings.channel)){
                 if(c.voice.id)rack.set(c.voice.rack,sr,c.voice.id!=effect.id||c.voice.lock!=effect.lock);
                 else rack.reset();
@@ -406,7 +419,8 @@ void Mixer::consume(uint64_t state)noexcept {
                 voice->setNeuralLock(effect.lock);
                 voice->setStudio(effect.studio,effect.formant);
                 if(!effect.id||effect.id==25)voice->reset();
-                else voice->set(effect.id,effect.amount,effect.pitch,effect.tone,effect.room);
+                else voice->set(effect.id,effect.amount,effect.pitch,effect.tone,effect.room,!c.adjustVoice);
+                if(c.adjustVoice)break;
                 auto serial=silenceUntilReady.load();
                 if(serial<=c.voiceSerial)silenceUntilReady.compare_exchange_strong(serial,0);
             }

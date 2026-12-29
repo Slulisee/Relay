@@ -1,6 +1,8 @@
 #include "Commands.h"
 #include "dsp/Neural.h"
 #include <objbase.h>
+#include <bcrypt.h>
+#pragma comment(lib,"bcrypt.lib")
 #include <charconv>
 #include <chrono>
 #include <filesystem>
@@ -19,6 +21,17 @@ namespace {
 using std::string;
 constexpr size_t MaxCache=128ULL*1024*1024;
 void require(bool b,const char* why){if(!b)throw std::runtime_error(why);}
+std::string inputBinding(std::string key,bool windows){
+    require(!key.empty(),"No verified microphone identity");
+    key.insert(0,windows?"Relay/Input/WASAPI/1/":"Relay/Input/Potato/1/");
+    UCHAR digest[32]{};
+    require(BCryptHash(BCRYPT_SHA256_ALG_HANDLE,nullptr,0,reinterpret_cast<PUCHAR>(key.data()),ULONG(key.size()),
+                       digest,sizeof digest)>=0,"Microphone identity unavailable");
+    static constexpr char hex[]="0123456789abcdef";
+    std::string token;
+    for(auto byte:digest){token+=hex[byte>>4];token+=hex[byte&15];}
+    return token;
+}
 template<typename T> T num(const string& s,T low,T high){
     T v{};
     auto end=s.data()+s.size();
@@ -211,6 +224,23 @@ std::string Controller::onControl(std::packaged_task<std::string()> task){
     waiting.notify_one();
     return result.get();
 }
+bool Controller::ownerExited(){
+    // Serialize the decision with mute and attachment changes. A retained
+    // muted insert serves status and explicit shutdown only.
+    return onControl(std::packaged_task<std::string()>([this]() -> std::string {
+        ownerGone=true;
+        mixer.changeFlags(0,Online|Route|Live|Headphones,true);
+        mixer.stopSounds();
+        if(attached&&(mixer.status.load()&Mute)){
+            phase="fault";
+            note="The previous Relay session is muted. Reconnect after muting your hardware microphone.";
+            return "hold";
+        }
+        quitting=true;
+        close();
+        return "exit";
+    }))=="exit";
+}
 std::string Controller::endMix(const std::string& path,uint64_t flags){
     std::unique_lock lock(mixExport,std::try_to_lock);
     require(lock.owns_lock(),"A mix export is already in progress");
@@ -258,7 +288,33 @@ std::string Controller::execute(std::string line){
             incoming=loadPcm(args[2],supported(rate)?rate:48000,args.size()==4?num(args[3],0,691200000):0);
         }
         uint64_t serial=0;
-        if(op=="VOICE"){
+        if(op=="VCOMMIT"){
+            require(args.size()==2,"Expected a voice selection ticket");
+            const auto ticket=num<uint64_t>(args[1],1,UINT64_MAX);
+            std::lock_guard lock(workerGuard);
+            int voice=0;
+            auto check=[&]{
+                require(ticket==stagedSerial&&ticket==mixer.voiceSerial.load()&&
+                    epoch(snapshot)==epoch(mixer.status.load()),"Voice request superseded");
+            };
+            onControl(std::packaged_task<string()>([&]{
+                check();
+                voice=num(stagedVoice[1],21,24);
+                return "OK";
+            }));
+            // This wait runs only on the requesting preparation connection.
+            // The control owner can still dispatch PLAY, RELEASE, STOP and Clean.
+            bool ok=ensureNeuralWorker(mixer.metrics.rate,mixer.metrics.frames,voice);
+            return onControl(std::packaged_task<string()>([&]{
+                check();
+                stagedSerial=0;
+                Args selection=std::move(stagedVoice);
+                if(!ok&&(selection.size()==6||flag(selection[6])))mixer.silenceUntilReady=ticket;
+                require(ok,voice==24?"Train or restore a valid local voice profile first":"Neural worker unavailable");
+                return dispatch(selection,incoming,ticket);
+            }));
+        }
+        if(op=="VOICE"||op=="VADJUST"||op=="VSTAGE"){
             require(args.size()==6||args.size()==7||args.size()==9||args.size()==10,"Expected ID, amount, pitch, tone, room and optional lock, studio, formant, rack");
             auto voice=num(args[1],0,25);
             num(args[2],0.f,1.f);num(args[3],-12.f,12.f);num(args[4],0.f,1.f);num(args[5],0.f,1.f);
@@ -268,8 +324,12 @@ std::string Controller::execute(std::string line){
             if(args.size()==10)require(RackSettings::decode(args[9],mixer.metrics.rate,checked),"Invalid voice rack");
             require(!voice||(has(snapshot,Live|Route|Online)&&!(snapshot&Mute)),"Arm B1 before selecting a voice");
             require(!voice||selectedChannel.load()!=0,"Confirm a microphone channel first");
-            serial=++mixer.voiceSerial;
-            if(voice>=21&&voice<=24){
+            const bool adjust=op=="VADJUST";
+            if(adjust||op=="VSTAGE")require(voice>=21&&voice<=24,"Select a neural voice first");
+            // Parameter edits follow the last selection in FIFO order. They
+            // cannot supersede a selection, read a profile, or restart a worker.
+            serial=adjust?mixer.voiceSerial.load():++mixer.voiceSerial;
+            if(op=="VOICE"&&voice>=21&&voice<=24){
                 std::lock_guard lock(workerGuard);
                 require(serial==mixer.voiceSerial.load(),"Voice request superseded");
                 if(failQuiet&&(mixer.metrics.voice.load()!=voice||neuralStatus()!=1))mixer.silenceUntilReady=serial;
@@ -297,6 +357,15 @@ std::string Controller::execute(std::string line){
         }
         std::packaged_task<std::string()> task([&]{
             require(!serial||serial==mixer.voiceSerial.load(),"Voice request superseded");
+            if(op=="VSTAGE"||(op=="VADJUST"&&serial&&serial==stagedSerial)){
+                if(op=="VADJUST"&&args[1]!=stagedVoice[1])return string("OK");
+                require(epoch(snapshot)==epoch(mixer.status.load()),"Route changed while preparing voice");
+                stagedVoice=args;stagedVoice[0]="VOICE";stagedSerial=serial;
+                if((args.size()==6||flag(args[6]))&&
+                   (mixer.metrics.voice.load()!=num(args[1],21,24)||neuralStatus()!=1))
+                    mixer.silenceUntilReady=serial;
+                return op=="VSTAGE"?"OK\t"+std::to_string(serial):string("OK");
+            }
             return dispatch(args,incoming,serial);
         });
         return onControl(std::move(task));
@@ -327,6 +396,7 @@ std::string Controller::status()const{
         }
     }
     result<<'\t'<<m.rejected.load()<<'\t'<<interruptions<<'\t'<<locked;
+    if(ownerGone)result<<"\t1";
     return result.str();
 }
 std::string Controller::health()const{
@@ -456,6 +526,7 @@ std::string Controller::dispatch(const Args& a,std::unique_ptr<Clip>& incoming,u
     if(op=="STATUS"){arity(1);return status();}
     if(op=="HEALTH"){arity(1);return health();}
     if(op=="QUIT"){arity(1);auto r=close();if(r=="OK")quitting=true;return r;}
+    require(!ownerGone,"The previous Relay session is muted. Reconnect to continue.");
     require(!quitting,"Engine closing");
     if(op=="LOCK"||op=="UNLOCK"||op=="SUSPEND"){
         arity(1);
@@ -464,6 +535,17 @@ std::string Controller::dispatch(const Args& a,std::unique_ptr<Clip>& incoming,u
         return "OK";
     }
     if(op=="INSPECT"){arity(1);return inspect();}
+    if(op=="INPUTID"){
+        arity(1);poll(true);
+        require(attached&&phase=="attached"&&!locked&&!mixer.fault&&has(mixer.status,Online|Route),
+                "Connect a verified input before checking its identity");
+        auto source=
+#ifdef RELAY_STANDALONE
+            windowsMode?windowsAudio.inputId():
+#endif
+            vm.inputId();
+        return "OK\t"+inputBinding(std::move(source),windowsMode);
+    }
     if(op=="ATTACH"){arity(1);return open();}
     if(op=="DETACH"){arity(1);return close();}
 #ifdef RELAY_STANDALONE
@@ -521,7 +603,8 @@ std::string Controller::dispatch(const Args& a,std::unique_ptr<Clip>& incoming,u
         poll(true);
         require(attached&&phase=="attached"&&!locked&&!mixer.fault,"Check the route first");
         require(!(mixer.status.load()&Mute),"Unmute B1 first");
-        mixer.changeFlags(Live,0,false);return "OK";
+        require(mixer.arm(settings),"Route changed or controls busy. Check the route and enable output again.");
+        return "OK";
     }
     if(op=="LOAD"){require(a.size()==3||a.size()==4,"Expected clip ID, .f32 path and optional start frame");return add(id(a[1]),std::move(incoming));}
     if(op=="UNLOAD"){arity(2);discard(id(a[1]));return "OK";}
@@ -562,8 +645,8 @@ std::string Controller::dispatch(const Args& a,std::unique_ptr<Clip>& incoming,u
         }
         return "OK";
     }
-    if(op=="VOICE"){
-        c.op=Op::SetVoice;c.voiceSerial=serial;
+    if(op=="VOICE"||op=="VADJUST"){
+        c.op=Op::SetVoice;c.voiceSerial=serial;c.adjustVoice=op=="VADJUST";
         c.voice={num(a[1],0,25),num(a[2],0.f,1.f),num(a[3],-12.f,12.f),num(a[4],0.f,1.f),num(a[5],0.f,1.f)};
         c.voice.lock=a.size()==6||flag(a[6]);
         if(a.size()==10)require(RackSettings::decode(a[9],mixer.metrics.rate,c.voice.rack),"Invalid voice rack");

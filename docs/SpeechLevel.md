@@ -7,10 +7,10 @@ Use a ten-second level check to choose a starting gain for an individual pad. Th
 1. Open **Audio setup**, connect the intended route and confirm the mic channel. Leave the board disarmed and unmuted. Stop previews, playback and recording. **A disarmed board can still pass a live microphone to other programs.** Use a private test.
 2. Open **Speech reference**. Select **Measure · 10 s** and keep Relay visible.
 3. Stay quiet for the first 1.5 seconds. At **Speak normally**, say several short phrases at your usual distance. Pause briefly between phrases.
-4. Review the typical active peak. Select **Use reference** to store it. **Cancel** or closing the panel discards the candidate. A previous saved reference stays intact until you explicitly replace or clear it.
+4. Review the typical active peak. Select **Use reference** to store it. **Cancel** or closing the panel discards the candidate and leaves any existing reference intact.
 5. Repeat after changing microphones, preamp gain, Voicemeeter input processing or your Windows default capture device. Use **Clear reference** to remove the saved estimate.
 
-Changing the route or channel, muting, arming, previewing, recording or losing the connection during measurement invalidates the run. The saved setting contains the reference level, channel number and input selection. No time series is written to the library. Relay distinguishes the selected Windows input from Voicemeeter and checks the chosen channel. Changes behind the same Voicemeeter input or Windows default device can require a new measurement.
+Changing the route or channel, muting, arming, previewing, recording or losing the connection during measurement invalidates the run. The saved setting contains the reference level, channel number and a token for the verified input. No time series is written to the library. Relay clears a previous reference when you change the selected channel or reconnect with a different capture endpoint, including a changed Windows default. A reference from before input verification must be measured again. Changing gain or processing on the same endpoint can also require a new measurement.
 
 ## Match a pad
 

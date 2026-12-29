@@ -2,12 +2,12 @@
 
 Start with headphones and a low monitor level. Pick **one** route below. If other people are listening, wait until you can test privately before enabling a send. Even with Relay disarmed, your existing mixer may still carry your microphone.
 
-[Download the Windows build](https://github.com/Slulisee/Relay/releases/tag/v0.6.0) · [Installation](#installation) · [Headphones only](#headphones-only) · [Voicemeeter Potato](#voicemeeter-potato) · [Windows with a virtual cable](#windows-with-a-virtual-cable) · [Troubleshooting](#troubleshooting)
+[Download the Windows build](https://github.com/Slulisee/Relay/releases/tag/v0.6.1) · [Installation](#installation) · [Headphones only](#headphones-only) · [Voicemeeter Potato](#voicemeeter-potato) · [Windows with a virtual cable](#windows-with-a-virtual-cable) · [Troubleshooting](#troubleshooting)
 
 ## Installation
 
 1. Use a Windows 11 x64 PC with desktop audio and .NET Framework 4.8 or later. Windows 10, Windows on ARM, macOS and Linux have no validated release. Windows N users may need the [Media Feature Pack](https://support.microsoft.com/en-us/windows/media-feature-pack-for-windows-n-8622b390-4ce6-43c9-9b42-549e5328e407).
-2. On the [release page](https://github.com/Slulisee/Relay/releases/tag/v0.6.0), expand **Assets** and get **RelaySetup.exe**. The GitHub source archives are for developers. The preview installer is unsigned. If Windows reports an unknown publisher, check the source and verify the download against **SHA256SUMS.txt**. Keep security controls in place.
+2. On the [release page](https://github.com/Slulisee/Relay/releases/tag/v0.6.1), expand **Assets** and get **RelaySetup.exe**. The GitHub source archives are for developers. The preview installer is unsigned. If Windows reports an unknown publisher, check the source and verify the download against **SHA256SUMS.txt**. Keep security controls in place.
 3. Double-click **RelaySetup.exe**. Choose whether to add a desktop shortcut, then **Install Relay**. It installs in `%LOCALAPPDATA%\Programs\Relay` for the current account and adds a Start menu entry. No mixer or driver is installed or reconfigured.
 4. For a portable copy, extract **Relay-Windows-x64.zip** to a writable folder and run **Relay.exe**. Keep the helper programs next to it. Both editions normally use the same local library.
 5. The first launch builds eight starter sounds locally. Press **F1** for the guide. The program opens disarmed. The upper **Connect** button opens **Audio setup**. The panel has a second **Connect** button to apply your route.
@@ -62,9 +62,9 @@ physical mic → Relay → CABLE Input (playback) → CABLE Output (recording) �
 
 ## Check your microphone
 
-**[Check B1](https://github.com/Slulisee/Relay/blob/main/docs/RouteCheck.md)** under **Audio setup** shows how many Windows recording sessions are using B1. **Peak · 1 s** reads the endpoint level without opening a stream or sending a tone. A zero count cannot guarantee that nobody is listening.
+**[Check B1](https://github.com/Slulisee/Relay/blob/main/docs/RouteCheck.md)** under **Audio setup** shows how many Windows recording sessions are using B1, plus the Windows recording level and mute state when available. If your pads sound quieter than expected, compare this gain with the Potato master before turning anything up. **Peak · 1 s** reads the endpoint level without opening a stream or sending a tone. A zero count cannot guarantee that nobody is listening.
 
-Open **Audio setup → Check microphone** after connecting. Stay quiet for two seconds and speak normally for four. The L and R meters show the two channels. Select **Left mic** or **Right mic** if that is where the voice is. Use **Both channels** only for matched audio. **Original stereo** preserves the input without enabling effects. **Center mic in Clean** is useful for a mono mic wired to one side. Choose **Apply route**. Applying a route while active returns you to disarmed.
+Open **Audio setup → Check microphone** after connecting. Stay quiet for two seconds and speak normally for four. The L and R meters show the two channels. Select **Left mic** or **Right mic** if that is where the voice is. If the two meters mirror each other and you know only one microphone is connected, choose **Left mic** and confirm the result in headphones. Use **Both channels** only for matched audio. An opposite-polarity warning means adding the two channels can cancel your voice. Select one channel or correct the routing and repeat the check. After changing microphones or upgrading from a version that did not identify your input, confirm the channel again before using effects. A mono warning blocks selecting or rearming a sum for that input in this session. It does not interrupt an active stream. **Original stereo** preserves the input without enabling effects. **Center mic in Clean** is useful for a mono mic wired to one side. Choose **Apply route**. Applying a route while active returns you to disarmed.
 
 **[Speech reference](https://github.com/Slulisee/Relay/blob/main/docs/SpeechLevel.md)** is optional. First apply the channel and leave live output off. Choose **Measure · 10 s**. Stay quiet for 1.5 seconds and then speak in short phrases. Choose **Use reference** if the reading looks reasonable. Open a pad with **F2**, choose **Match speech level**, adjust **Below speech**, then **Set draft gain**. Audition and save. This estimates peaks, so recheck with headphones. A disarmed board can still pass a dry mic through Potato. Measure in private.
 
@@ -148,6 +148,13 @@ Upgrading preserves old bindings. Windows reserves F12, so replace an old Ctrl+S
 2. Use **Import pack**. Review the proposed name, transcripts and voice actions. Click OK to make a separate board. Reassign hotkeys. Before a major change, close Relay and back up the entire `%LOCALAPPDATA%\Relay` folder. Restore that folder while the app is closed. Keep your copy private.
 3. To update, quit Relay from the tray, save a backup and run the newer installer. Keep all portable files from the same version. To go back, use an earlier package with its matching data backup.
 4. To remove an installed copy, close Relay and use **Settings → Apps → Installed apps → Relay → Uninstall**. For portable use, remove the extracted program folder. Both leave the local library in place. Restore the original input inside your chat app. Manage external drivers separately.
+
+## Recover after a desktop crash
+
+1. Mute the hardware microphone or the Potato B1 master before reconnecting. The original microphone may still reach chat while Relay is closed.
+2. Reopen Relay. If app mute was on and the original audio process is still holding the route, Relay reports the retained mute. Confirm that the hardware mute is in place, then choose **Connect** in **Audio setup**. This releases the previous insert.
+3. Check the mic and audition privately before enabling output. Old loops stay stopped. A stopped engine, an unplugged interface or a restarted mixer can restore the ordinary microphone route.
+4. If a studio voice paused, choose the voice again to retry. Changing a window preference or editing a parameter leaves the pause in place. Check Voice lock before returning to the call.
 
 ## Troubleshooting
 

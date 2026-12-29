@@ -4,13 +4,13 @@
 
 A free Windows soundboard and live voice changer. Preview a clip in your headphones, perform it through your chat mic, and get back to a clean voice with one key. No account, subscription or cloud processing.
 
-**[Download the Windows x64 preview](https://github.com/Slulisee/Relay/releases/tag/v0.6.0)** · [Installation and handbook](docs/Handbook.md) · [What's been tested](docs/Testing.md) · [MIT license](LICENSE)
+**[Download the Windows x64 preview](https://github.com/Slulisee/Relay/releases/tag/v0.6.1)** · [Installation and handbook](docs/Handbook.md) · [What's been tested](docs/Testing.md) · [MIT license](LICENSE)
 
 ![Relay's eight starter pads in the Paper theme, rendered in the offline test harness](docs/images/board.png)
 
 ## First sound in headphones
 
-1. Get **RelaySetup.exe** from [Releases](https://github.com/Slulisee/Relay/releases/tag/v0.6.0) and choose **Install Relay**. The installer follows Windows and has a four-language selector. The preview is unsigned. Checksums and a portable ZIP are included with the release.
+1. Get **RelaySetup.exe** from [Releases](https://github.com/Slulisee/Relay/releases/tag/v0.6.1) and choose **Install Relay**. The installer follows Windows and has a four-language selector. The preview is unsigned. Checksums and a portable ZIP are included with the release.
 2. Open **Audio setup → Windows audio**. Choose headphones for the monitor and leave the broadcast output empty. Click **Connect** in the panel.
 3. Click the **headphones** on Glass ping. You should hear a short cue locally. Use **Enable Local** to play the board without a broadcast device.
 
@@ -26,7 +26,13 @@ A free Windows soundboard and live voice changer. Preview a clip in your headpho
 
 Run **Check microphone**, select the correct voice channel and apply the route. Enable the output only when ready. An ordinary pad press now sends audio. The headphones button remains local. **Stop sounds** stops clips, **Clean** removes voice processing. Use a hardware or mixer master mute for privacy because the original Potato mic can return on disconnect.
 
-## New in 0.6
+## New in 0.6.1
+
+**Find a quiet microphone.** Open **Audio setup → [Check B1](docs/RouteCheck.md)** to see the Windows input level and mute state. A Windows setting can lower what reaches chat even when the Potato master reads 0 dB. **Check microphone** now identifies a mirrored pair and warns about inputs that cancel each other.
+
+**Keep control during a session.** F2 puts the keyboard inside the editor. Escape returns to the pad. A paused voice worker stays paused when you change unrelated settings. After a desktop crash Relay stops the board and preserves an existing app mute while the audio engine and valid route survive. [Recovery instructions](docs/Handbook.md#recover-after-a-desktop-crash).
+
+## Level matching and voice timing
 
 **[Match levels](docs/Matching.md)** balances a board without editing the audio files. Select pads, open **Edit batch → Match levels** and scan. Compare A and B in headphones, exclude sounds you want to keep and undo the batch with Ctrl+Z. Use a loudness target, a reference sound or your saved speech level.
 

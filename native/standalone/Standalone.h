@@ -14,6 +14,7 @@ public:
     std::string attach();
     std::string detach();
     std::string note();
+    std::string inputId()const;
     bool healthy();
 };
 }

@@ -78,7 +78,7 @@ LRESULT CALLBACK events(HWND window,UINT msg,WPARAM wp,LPARAM lp){
     if(msg==WM_ENDSESSION&&wp&&app)app->execute("DETACH");
     return DefWindowProcW(window,msg,wp,lp);
 }
-int service(bool fake,const std::wstring& sid,const std::wstring& suffix){
+int service(bool fake,const std::wstring& sid,const std::wstring& suffix,HANDLE owner){
     auto app=std::make_unique<Controller>(fake);
     auto name=L"\\\\.\\pipe\\RelayB1-"+sid+suffix;
     auto dacl=L"D:P(A;;GA;;;"+sid+L")";
@@ -104,7 +104,16 @@ int service(bool fake,const std::wstring& sid,const std::wstring& suffix){
         WTSRegisterSessionNotification(window,NOTIFY_FOR_THIS_SESSION);
     }
     for(auto& pipe:pipes)sessions.emplace_back(serve,pipe.value,done.value,std::ref(*app));
-    while(MsgWaitForMultipleObjects(1,&done.value,FALSE,INFINITE,QS_ALLINPUT)==WAIT_OBJECT_0+1){
+    HANDLE handles[]={done.value,owner};
+    DWORD count=owner?2:1;
+    for(;;){
+        const auto wake=MsgWaitForMultipleObjects(count,handles,FALSE,INFINITE,QS_ALLINPUT);
+        if(count==2&&wake==WAIT_OBJECT_0+1){
+            if(app->ownerExited())break;
+            count=1;
+            continue;
+        }
+        if(wake!=WAIT_OBJECT_0+count)break;
         MSG message{};
         while(PeekMessageW(&message,nullptr,0,0,PM_REMOVE)){
             TranslateMessage(&message);DispatchMessageW(&message);
@@ -146,11 +155,24 @@ int diagnostics(int seconds){
 }
 int wmain(int argc,wchar_t** argv){
     try{
+        // CLI hosts keep their original independent lifetime. The desktop
+        // opts in with an OS process handle, immune to subsequent PID reuse.
+        Owned owner;
+        if(argc>=3&&!wcscmp(argv[argc-2],L"--owner")){
+            wchar_t* end=nullptr;
+            const DWORD pid=wcstoul(argv[argc-1],&end,10);
+            DWORD mine=0,theirs=0;
+            if(!pid||*end||pid==GetCurrentProcessId()||
+               !ProcessIdToSessionId(pid,&theirs)||!ProcessIdToSessionId(GetCurrentProcessId(),&mine)||mine!=theirs)return 2;
+            owner.value=OpenProcess(SYNCHRONIZE,FALSE,pid);
+            if(!owner.value||WaitForSingleObject(owner.value,0)!=WAIT_TIMEOUT)return 2;
+            argc-=2;
+        }
         const bool test=argc==3&&std::wstring(argv[1])==L"--fake-test";
         const bool fake=test||(argc==2&&std::wstring(argv[1])==L"--fake");
         bool probe=argc==2&&std::wstring(argv[1])==L"--probe";
         bool pass=argc==3&&std::wstring(argv[1])==L"--pass-test";
-        if(argc>1&&!fake&&!probe&&!pass){
+        if((argc>1&&!fake&&!probe&&!pass)||(owner.value&&(probe||pass))){
             std::cerr<<"RelayEngine.exe [--fake | --probe | --pass-test <1..600>]\n";
             return 2;
         }
@@ -171,6 +193,6 @@ int wmain(int argc,wchar_t** argv){
             if(pass&&(sec<1||sec>600))return 2;
             return diagnostics(sec);
         }
-        return service(fake,sid,suffix);
+        return service(fake,sid,suffix,owner.value);
     }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
 }

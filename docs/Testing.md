@@ -1,6 +1,6 @@
 # Build, tests and remaining work
 
-Relay 0.6.0 is a **Windows x64 preview**. Use these results as examples from specific runs. It has separate simulated-host and hardware tests. No test in the default build opens a real audio callback or arms a real microphone.
+Relay 0.6.1 is a **Windows x64 preview**. Use these results as examples from specific runs. It has separate simulated-host and hardware tests. No test in the default build opens a real audio callback or arms a real microphone.
 
 ## Build from a checkout
 
@@ -24,6 +24,24 @@ The last command opens a separate simulation library and synthetic host. Exit th
 The extensions suite runs 50 [OBS checks](../tests/ObsTests.cs) against a fake WebSocket server on loopback. It requires Node.js 22+ and free loopback port 47632. The VST3 build and packaging retrieve pinned interface headers on first use and check a fixed SHA-256 digest. The Stream Deck packaging command installs a pinned Elgato CLI under build. For the optional Windows ML comparison see [voice test requirements](Voices.md). FFmpeg with libopus and a Windows desktop speech recognizer enable the optional codec and dictation checks.
 
 Packaging creates `dist\RelaySetup.exe`, a portable ZIP and SHA256SUMS.txt. The Stream Deck plugin is separate and included in the hashes if built first. Build the installer from a clean checkout. The installer refuses a staging payload whose file list disagrees with its allowlist.
+
+## 0.6.1 microphone, focus and recovery
+
+A private Windows B1 receiver test found a false failure in the old fixed-level assertion. The device had its own recording attenuation. The [replacement](../tests/B1Levels.py) predicts the receiver level from the generated pad and the measured Windows gain. It requires a flat, unmuted Potato master, checks both channels, rejects incorrect duration or a missing quiet interval and checks the private cue separately. It never writes a recording. The detector's default run is synthetic.
+
+In one isolated pre-release trial the one-second cue arrived on both B1 channels within 0.01 dB of the prediction. During the transition from preview to armed playback a different headphone-only frequency stayed more than 50 dB below the live cue on both channels. A separate supervised trial confirmed speech at the Windows receiver during Clean and Dispatch, including an overlapping pad. The first attempt lacked enough speech in the second interval and was repeated with an explicit Start button. These are local receiver observations. They do not measure intelligibility at a remote listener, game latency or suppression inside a calling app.
+
+~~~powershell
+.\tests\EngineLifetimeTests.ps1 -UseBuiltEngine -Config Release
+.\tests\NeuralLatchTests.ps1
+.\tests\KeyboardTests.ps1
+.\tests\InputCalibrationTests.ps1
+.\tests\StabilityTests.ps1 -Seconds 300
+~~~
+
+Keyboard tests require permission to create a private Windows desktop. They use synthetic keyboard events, automation peers and WPF rendering at 96 and 192 DPI. The program never switches the visible desktop. The worker and lifetime tests interrupt only their own test processes.
+
+The [stability harness](../tests/StabilityTests.ps1) runs two hidden synthetic sessions in a unique build directory. One is idle. The second runs Dispatch with 16 stereo loops, ducking and monitoring. Each logs total machine CPU percentage, private memory, callback counts, timing bounds and overruns. The active session also checks emergency mute. A full unattended run uses **-EightHours** after building the release. Use **-Build** to compile first. Keep Windows awake. Interrupted runs fail. The simulator does not open the microphone or replace a separate test under an actual game workload.
 
 ## 0.6.0 levels, voices and rapid search
 
@@ -77,7 +95,7 @@ A development run during other build and test work took 252.4 seconds. It measur
 
 The 0.3.0 UI run rendered 70 offscreen WPF views with 2,720 checks. A separate layout sweep across 176 cases found no clipped critical controls in 2,000 checks. The Clip Studio suite ran 123 checks and 20 offscreen views. The installer was exercised in a disposable directory. An isolated upgrade test opened the same simulated library in 0.1.0, 0.2.0, 0.2.1, 0.3.0 and again in 0.3.0, preserving eight media hashes.
 
-The development system’s disarmed 0.3.0 Potato run returned 940 callbacks at 48 kHz / 512, mean 33 µs, peak 355 µs, zero reported misses and successful detach. A1 private playback and Windows local monitor checks passed. The Windows application render contained the expected −65 dBFS test signal and returned to baseline on mute. This establishes process output only. Live B1 delivery remains unverified.
+The development system’s disarmed 0.3.0 Potato run returned 940 callbacks at 48 kHz / 512, mean 33 µs, peak 355 µs, zero reported misses and successful detach. A1 private playback and Windows local monitor checks passed. The Windows application render contained the expected −65 dBFS test signal and returned to baseline on mute. This establishes process output only. That trial did not cover live B1 delivery. See the 0.6.1 trial above.
 
 ## Earlier preview evidence
 
@@ -90,7 +108,7 @@ The development system’s disarmed 0.3.0 Potato run returned 940 callbacks at 4
 | [Controller](../tests/Integration.cs) and [scene worker](../tests/SceneTests.cs) | Real SQLite, synthetic pipes, edit and restart, long WAV export, path rejection, local TTS and scene cancellation | Private test libraries |
 | [Voice DSP](Voices.md), [caller](Caller.md), [discovery](Discover.md) | Offline pitch, profile and worker tests, Opus path, 7/7 words in one generated English phrase, assisted slicing, mid/side and phase fixtures | Generated fixtures do not establish listener preference or general recognition accuracy |
 | [VST3](Vst.md) and [remotes](Remote.md) | Generated plugin delay, crash, timeout and cleanup. Actual loopback API, simulated browser DOM and Stream Deck events. | Third-party effects, physical phone and Stream Deck still need field tests |
-| Potato | A disarmed ten-second pass-through at 48 kHz/512 recorded 941 callbacks with no reported deadline misses. Private A1 playback ran with B1 disarmed. | Active clients prevented isolated live delivery verification |
+| Potato | A disarmed ten-second pass-through at 48 kHz/512 recorded 941 callbacks with no reported deadline misses. Private A1 playback ran with B1 disarmed. | During that earlier run, active clients prevented live delivery verification |
 | Windows | Separate 48 kHz/480 local-only run, selected app capture recovered the private test marker, identical output devices rejected | No independent confirmation from a second chat client |
 | Installer | 12 offscreen layouts across four languages. Isolated install, reinstall, shortcut, uninstall and unrelated-file retention | No clean-VM certification or code signing |
 
@@ -98,7 +116,7 @@ Additional 0.2 checks include [watcher and backup tests](../tests/LibraryTests.c
 
 ## Hardware test boundaries
 
-The optional [equipment harness](../tests/WindowsAudio.py) requires a closed Relay app. Its default invocation enumerates devices. Only use the live signal option in a private, isolated session with receiving applications closed. It sends a one-second test marker to B1 if the client checks pass. Never run this in continuous integration.
+The optional [equipment harness](../tests/WindowsAudio.py) requires a closed Relay app. Its default invocation enumerates devices. Only use the live signal option in a private, isolated session with receiving applications closed. The explicit **--isolated-b1** option sends one quiet second at 997 Hz if all checks pass. Adding **--with-private-cue** also plays a 1997 Hz headphone cue before and during arming. Check that A1 reaches private headphones. The shipping receiver monitors sessions during the three-second test. A new client can appear before detection. Only test in a private environment. Never run this in continuous integration.
 
 Compile the client meter in a Visual Studio x64 developer PowerShell at the repository root.
 
@@ -116,6 +134,6 @@ python .\tests\WindowsAudio.py ([Security.Principal.WindowsIdentity]::GetCurrent
 
 ## What still needs field evidence
 
-The most important checks are real B1 delivery, mute recovery with an independent receiver, a matched speech comparison, a long gaming soak, driver changes, physical controllers, screen readers and first-time user trials. The device period shown in the UI is **not** end-to-end delay. No claim is made that Relay has beaten other products.
+The most important checks are remote call delivery, hardware mute recovery with an independent receiver, a matched speech comparison, a long gaming soak, driver changes, physical controllers, screen readers and first-time user trials. The device period shown in the UI is **not** end-to-end delay. No claim is made that Relay has beaten other products.
 
 The current version uses CPU spectral timbre conversion and an offline VST3 helper. It lacks a bundled virtual mic driver, real-time third-party plugin graph, arbitrary live neural voice model hosting and a bundled neural separation model. CUDA is optional for offline comparison of the built-in timbre models. Watched folders import new content one way. The [handbook](Handbook.md) describes the available routes and controls.

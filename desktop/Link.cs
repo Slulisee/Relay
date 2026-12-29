@@ -8,6 +8,8 @@ using System.Threading.Tasks;
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
 
 namespace Relay
 {
@@ -23,8 +25,12 @@ namespace Relay
         readonly Thread worker;
         volatile bool closed;
         readonly string suffix;
-        public Link(string suffix=""){
+        readonly Process owner;
+        [DllImport("kernel32.dll",SetLastError=true)]
+        static extern bool GetNamedPipeServerProcessId(SafePipeHandle pipe,out uint process);
+        public Link(string suffix="",Process owner=null){
             this.suffix=suffix;
+            this.owner=owner;
             worker=new Thread(Run){IsBackground=true,Name="Relay IPC"};
             worker.Start();
         }
@@ -45,8 +51,15 @@ namespace Relay
                 foreach(var req in pending.GetConsumingEnumerable()){
                     try{
                         if(pipe==null){
+                            if(owner!=null&&owner.HasExited)throw new IOException("The audio engine stopped. Reconnect to retry.");
                             pipe=new NamedPipeClientStream(".",name,PipeDirection.InOut,PipeOptions.None,TokenImpersonationLevel.Identification);
                             pipe.Connect(3200);
+                            // An older helper or a separately launched CLI can
+                            // hold the same name. Check every new connection
+                            // before writing even the first status request.
+                            if(owner!=null&&(!GetNamedPipeServerProcessId(pipe.SafePipeHandle,out uint pid)||
+                                pid!=(uint)owner.Id||owner.HasExited))
+                                throw new IOException("Another engine owns this audio session. Close it before reconnecting.");
                             var utf=new UTF8Encoding(false);
                             reader=new StreamReader(pipe,utf,false,8192,true);
                             writer=new StreamWriter(pipe,utf,8192,true){NewLine="\n",AutoFlush=true};

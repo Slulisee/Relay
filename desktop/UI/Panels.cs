@@ -8,6 +8,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Markup;
 using System.Windows.Media;
+using System.Windows.Threading;
 using Microsoft.Win32;
 using static Relay.Ui;
 
@@ -16,6 +17,8 @@ namespace Relay
     public sealed partial class MainWindow
     {
         Border openPanel;
+        UIElement panelOpener;
+        int openerPad,openerPart,panelGeneration;
         bool keyGrab;
         Action panelTick,panelCleanup;
         TextBlock panelTitle;
@@ -100,20 +103,64 @@ namespace Relay
             keyGrab=false;panelTick=null;
             var cleanup=panelCleanup;panelCleanup=null;cleanup?.Invoke();
         }
-        void ClosePanel()
+        void RememberPanelOpener()
         {
+            // A replacement panel (for example Edit -> Listen as caller)
+            // returns to the original board action, never to a detached child.
+            if(openPanel!=null&&openPanel.IsKeyboardFocusWithin)return;
+            var origin=Keyboard.FocusedElement as UIElement;
+            if(origin==null||origin==this||Window.GetWindow(origin)!=this)return;
+            panelOpener=origin;openerPad=openerPart=0;
+            foreach(var c in cells.Values){
+                if(c.Pad==null||!c.Root.IsKeyboardFocusWithin)continue;
+                openerPad=c.Pad.Id;
+                openerPart=c.Edit.IsKeyboardFocusWithin?2:c.Cue.IsKeyboardFocusWithin?1:0;
+                break;
+            }
+        }
+        void ReturnPanelFocus(int version)
+        {
+            if(version!=panelGeneration||openPanel!=null)return;
+            var target=panelOpener;
+            panelOpener=null;
+            // Saving, sorting or resizing may have recycled the old control.
+            // Resolve by pad identity to avoid focusing another sound.
+            if(openerPad!=0){
+                var c=cells.Values.FirstOrDefault(x=>x.Pad?.Id==openerPad);
+                target=openerPart==2?c?.Edit:openerPart==1?c?.Cue:c?.Body;
+                openerPad=openerPart=0;
+            }
+            if(!IsActive||!IsVisible||compact)return;
+            var current=Keyboard.FocusedElement as UIElement;
+            if(current!=null&&current!=this&&current.IsVisible)return;
+            if(target==null||!target.IsVisible||!target.IsEnabled||!target.Focus())find.Focus();
+        }
+        void ClosePanel(){RemovePanel(true);}
+        void RemovePanel(bool restore)
+        {
+            bool returnFocus=restore&&openPanel!=null&&openPanel.IsKeyboardFocusWithin;
+            int version=++panelGeneration;
             CleanupPanel();
             if(openPanel!=null)body.Children.Remove(openPanel);
             openPanel=null;panelFrame=null;panelScroll=null;
             body.ColumnDefinitions[0].Width=new GridLength(1,GridUnitType.Star);
             LayoutPanel();
+            if(returnFocus)Dispatcher.BeginInvoke(DispatcherPriority.Loaded,(Action)(()=>ReturnPanelFocus(version)));
+            else if(restore){panelOpener=null;openerPad=openerPart=0;}
         }
         StackPanel PanelView(string title)
         {
+            RememberPanelOpener();
             if(compact)ToggleCompact();
-            ClosePanel();
+            RemovePanel(false);
+            int version=panelGeneration;
             panelFrame=new DockPanel();
             panelTitle=T(title,20,Ink,true);
+            // Give the new panel a named, non-actionable keyboard landing
+            // point. Return and Space must not activate a pad behind the editor.
+            panelTitle.Focusable=true;
+            KeyboardNavigation.SetIsTabStop(panelTitle,false);
+            Ui.Name(panelTitle,title);
             var close=Btn("",ClosePanel,"close",Clear,Muted,"Close panel  ·  Escape");
             Ui.Dock(panelFrame,Space(Split(panelTitle,close),16,6,6,6));
             var content=Space(Col(),16,0,16,14);
@@ -121,7 +168,14 @@ namespace Relay
             panelFrame.Children.Add(panelScroll);
             openPanel=Box(panelFrame,Sheet,0,14,Line);openPanel.Margin=new Thickness(3,0,23,4);
             Put(body,openPanel,1);LayoutPanel();
-            Dispatcher.BeginInvoke((Action)(()=>{if(panelScroll!=null)panelScroll.ScrollToTop();}));
+            if(IsActive&&IsVisible)panelTitle.Focus();
+            Dispatcher.BeginInvoke((Action)(()=>{
+                if(version!=panelGeneration||openPanel==null)return;
+                panelScroll.ScrollToTop();
+                if(IsActive&&IsVisible&&!openPanel.IsKeyboardFocusWithin&&
+                    (Keyboard.FocusedElement==null||Keyboard.FocusedElement==this||Keyboard.FocusedElement==panelOpener))
+                    panelTitle.Focus();
+            }));
             return content;
         }
         void Footer(UIElement controls)

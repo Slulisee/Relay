@@ -21,9 +21,9 @@ namespace Relay
             if(!ok)throw new Exception(name);
             Console.WriteLine("PASS "+name);
         }
-        static B1Report Read(string fixture)
+        static B1Report Read(string fixture,bool levels=false)
         {
-            using(var child=Process.Start(new ProcessStartInfo(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"RelayRouteCheck.exe"),"--fixture "+fixture){
+            using(var child=Process.Start(new ProcessStartInfo(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"RelayRouteCheck.exe"),(levels?"--levels-fixture ":"--fixture ")+fixture){
                 UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true
             })){
                 if(!child.WaitForExit(3000)||child.ExitCode!=0)throw new Exception("Fixture failed");
@@ -41,6 +41,13 @@ namespace Relay
                     new B1Report{Peak=.989}.NearFullScale&&!new B1Report{Peak=.988}.NearFullScale,
                     "warning at minus 0.1 dBFS with adjacent levels");
                 var idle=B1Report.Query(false,true,CancellationToken.None);
+                Check(idle.InputDb==0&&!idle.InputMuted&&active.InputDb==-6.25&&!active.InputMuted,"Windows gain in dB, invariant decimal, unmuted");
+                Check(Read("muted",true).InputMuted&&Read("muted",true).InputDb==-18,"endpoint mute distinct from gain");
+                Check(!Read("partial",true).InputDb.HasValue&&!Read("idle").InputDb.HasValue,"unavailable gain and old reports never imply unity");
+                foreach(string suffix in new[]{"1","1\tNaN","-\t0","1\t-","2\t0","0\t-201","0\t101","1\t0\t0"}){
+                    try{B1Report.Parse("RelayRoute2\tok\t0\t0\t0\t-1\t"+suffix);throw new Exception("Invalid endpoint level accepted");}
+                    catch(InvalidDataException){}
+                }
                 Check(idle.Status=="ok"&&idle.Sessions==0&&idle.Clients==0&&idle.Peak==-1,"fixture no active sessions, meter skipped");
                 Check(Read("quiet").Peak==0,"quiet meter distinct from unavailable");
                 var partial=Read("partial");
@@ -100,7 +107,7 @@ namespace Relay
             };
             wait("No active sessions reported");
             RouteChildren<Button>(openPanel).First(b=>AutomationProperties.GetName(b)=="Peak · 1 s").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            wait("-6.02 dBFS");pump();
+            wait("-6.02 dBFS");wait("-6.25 dB");pump();
             RouteCheckTests.Check(!Live.Attached&&!Live.Armed&&!Live.Recording,"simulated peak display leaves route disconnected");
             var bmp=new RenderTargetBitmap(1150,830,96,96,PixelFormats.Pbgra32);
             bmp.Render(chrome);
@@ -109,7 +116,7 @@ namespace Relay
             ClosePanel();
             foreach(var language in new[]{"de","fr","es"}){
                 Loc.Init(this,language);
-                RouteCheckTests.Check(Loc.Text("Check B1")!="Check B1"&&Loc.Text("Active sessions")!="Active sessions","route translations "+language);
+                RouteCheckTests.Check(Loc.Text("Check B1")!="Check B1"&&Loc.Text("Active sessions")!="Active sessions"&&Loc.Text("Windows input level")!="Windows input level","route translations "+language);
             }
         }
     }

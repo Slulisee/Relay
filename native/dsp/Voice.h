@@ -178,8 +178,8 @@ class Voice final {
         const unsigned p=unsigned(pos);
         return lerp(buffer->sine[p],buffer->sine[p+1],pos-float(p));
     }
-    void install() noexcept {
-        neuralColor.reset();
+    void install(bool keepPause=false) noexcept {
+        if(!keepPause)neuralColor.reset();
         rack=Rack{};
         rack.quiet=int(framesMs*40.f);
         buffer->speech.reset();
@@ -440,13 +440,13 @@ public:
         envGate=1.f;
         install();
     }
-    void set(int presetId,float amount,float pitchSemitones,float tone,float room) noexcept {
+    void set(int presetId,float amount,float pitchSemitones,float tone,float room,bool select=true) noexcept {
         if (presetId<0 || presetId>=presetCount) presetId=0;
         amount=clamp(clean(amount),0.f,1.f);
         pitchSemitones=clamp(clean(pitchSemitones),-12.f,12.f);
         tone=clamp(clean(tone,.5f),0.f,1.f);
         room=clamp(clean(room,.5f),0.f,1.f);
-        const bool reload=neuralColor.stalled() || (presetId==24&&neuralColor.changed());
+        const bool reload=select&&(neuralColor.stalled() || (presetId==24&&neuralColor.changed()));
         if (presetId==target.id && amount==target.amount && pitchSemitones==target.pitch &&
             tone==target.tone && room==target.room && !reload) return;
         target={presetId,amount,pitchSemitones,tone,room};
@@ -472,7 +472,13 @@ public:
         started=true;
         if (phase==Phase::FadeOut) {
             envGate-=fadeStep;
-            if (envGate<=0.f) { install(); phase=Phase::FadeIn; envGate=0.f; }
+            if (envGate<=0.f) {
+                // A zero/nonzero pitch transition rebuilds DSP history. The
+                // worker can have paused during this fade. Only a deliberate
+                // selection may clear that latch, including for the same ID.
+                install(active.id==target.id&&neuralColor.stalled());
+                phase=Phase::FadeIn; envGate=0.f;
+            }
         } else if (phase==Phase::FadeIn) {
             envGate+=fadeStep;
             if (envGate>=1.f) { envGate=1.f; phase=Phase::Steady; }

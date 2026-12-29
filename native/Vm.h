@@ -38,11 +38,13 @@ class Vm {
     RouteCheck last;
     ULONGLONG refreshed=0,devicesChecked=0;
     std::wstring deviceKeys, cachedMic, cachedA1;
+    std::string captureId;
     std::string endpointIssue;
 public:
     explicit Vm(Mixer&,bool simulated=false);
     ~Vm();
     bool isOpen()const {return owned||started;}
+    std::string inputId() const {return simulated?"synthetic-mic-v1":captureId;}
     std::string inspect();
     RouteCheck poll(bool force=false);
     std::string attach();
