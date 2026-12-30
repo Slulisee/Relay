@@ -156,7 +156,9 @@ namespace Relay
                     Frame("talk",T("Hold talk")," ms",T("Dispatch"),T("B1 active"));
                     Frame("scene",T("Scene"),"Save · Preview");
                     Frame("setlist",T("Setlist"),"Save · Preview");
-                    Live.Voice=24;Live.Neural=2;S.VoiceLock=true;
+                    Live.Voice=0;Live.VoiceWaiting=true;
+                    Frame("waiting",T("Speech muted"),T("Voice lock"),T("B1 active"));
+                    Live.VoiceWaiting=false;Live.Voice=24;Live.Neural=2;S.VoiceLock=true;
                     Frame("paused",T("My timbre"),T("Voice paused"),T("reselect to retry"));
                     S.VoiceLock=false;
                     Frame("fallback",T("My timbre"),T("Radio fallback"),T("reselect to retry"));

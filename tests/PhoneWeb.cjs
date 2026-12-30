@@ -7,6 +7,54 @@ const assert=require('node:assert/strict');
 const {chromium}=require('playwright');
 const code=fs.readFileSync(0,'utf8').trim();
 const base='https://127.0.0.1:47633';
+async function interruptedVoice(test,muted,radio){
+  // Use the served renderer with synthetic state while unpaired. No worker or live commands.
+  await test.setViewportSize({width:320,height:568});
+  await test.evaluate(()=>document.getElementById('error').textContent='');
+  const calls=[];
+  await test.route(base+'/v1/**',r=>{
+    const request=r.request(),url=new URL(request.url());
+    calls.push([request.method(),url.pathname+url.search]);
+    return r.fulfill({json:{ok:true}});
+  });
+  const displayState=(voice,voiceState)=>test.evaluate(state=>display(state),{
+    armed:true,muted:false,channel:1,voice,...(voiceState?{voiceState}:{}),
+    pins:[0,1],voices:[{id:0,name:'Clean'},{id:1,name:'Giant'}],
+    pads:[{id:'7',name:'Bell',seconds:1,art:2,playing:false}]
+  });
+  const select=test.locator('#voice'),current=test.locator('#current');
+  await displayState(0);
+  assert.equal(await current.textContent(),'Clean');
+  assert.equal(await select.inputValue(),'0');
+  await select.focus();
+  for(const [state,id,name] of [['waiting',0,muted],['paused',1,muted],['fallback',1,radio]]){
+    await displayState(id,state);
+    assert.equal(await current.textContent(),name);
+    assert.equal(await select.inputValue(),'');
+    assert.equal(await select.getAttribute('aria-describedby'),'voiceStatus');
+    assert.equal(await test.locator('#voiceStatus').getAttribute('role'),'status');
+    assert(await test.locator('#voiceHint').isVisible());
+    assert(await test.locator('#pads button').isEnabled());
+    assert.equal(await test.locator('#shortcuts [aria-pressed=true]').count(),0);
+    assert(await select.evaluate(el=>document.activeElement===el&&!el.disabled));
+    assert(await test.evaluate(()=>document.documentElement.scrollWidth<=innerWidth&&
+      ['current','voiceHint'].every(id=>{
+        const el=document.getElementById(id);
+        return el.scrollWidth<=el.clientWidth&&el.scrollHeight<=el.clientHeight;
+      })),state+' at 320px');
+    const sent=test.waitForRequest(base+'/v1/voice?id='+id);
+    await select.selectOption(String(id));
+    await sent;
+    assert.equal(await select.inputValue(),'');
+  }
+  await displayState(1,'ready');
+  assert.equal(await current.textContent(),'Giant');
+  assert.equal(await select.inputValue(),'1');
+  assert(await select.evaluate(el=>document.activeElement===el));
+  assert(await test.locator('#voiceHint').isHidden());
+  assert.equal(await test.locator('#shortcuts [aria-pressed=true]').textContent(),'Giant');
+  assert.deepEqual(calls,['0','1','1'].map(id=>['POST','/v1/voice?id='+id]));
+}
 async function run(){
   const browser=await chromium.launch({executablePath:process.env.RELAY_TEST_BROWSER,headless:true,
     args:['--disable-background-networking','--disable-sync','--disable-component-update','--no-default-browser-check']});
@@ -24,15 +72,23 @@ async function run(){
         [...document.querySelectorAll('button,input,select')].filter(el=>el.offsetWidth&&el.offsetHeight<44).map(el=>el.id||el.textContent)}));
       assert(stats.width<=stats.inner,'content overflow '+name);assert.deepEqual(stats.small,[]);
     };
-    for(const [lang,prefix] of [['de','Zu viele Anfragen.'],['es','Demasiadas solicitudes.'],['fr','Trop de demandes.']]){
+    for(const [lang,prefix,muted,radio] of [
+      ['de','Zu viele Anfragen.','Sprache stumm','Funkersatz'],
+      ['es','Demasiadas solicitudes.','Voz silenciada','Voz de radio'],
+      ['fr','Trop de demandes.','Micro coupé','Secours radio'],
+      ['en','Too many requests.','Speech muted','Radio fallback']
+    ]){
       const test=await c.newPage();
+      test.on('pageerror',e=>errors.push(e.message));
       await test.addInitScript(locale=>Object.defineProperty(navigator,'language',{get:()=>locale}),lang);
       await test.goto(base);assert.equal(await test.locator('html').getAttribute('lang'),lang);
       await test.route(base+'/v1/pair',r=>r.fulfill({status:429,body:'{}'}));
       await test.fill('#token','12345678');await test.tap('#join');
       await test.waitForFunction(text=>document.querySelector('#error').textContent.startsWith(text),prefix);
+      await interruptedVoice(test,muted,radio);
       await test.close();
     }
+    console.log('PASS Four locales at 320px, legacy voice, waiting, paused, radio fallback, focus, retry and recovery');
     await p.goto(base);
     await capture('pair');
     assert.equal(await p.locator('#token').getAttribute('inputmode'),'numeric');

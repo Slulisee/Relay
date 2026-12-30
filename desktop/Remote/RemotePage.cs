@@ -37,6 +37,8 @@ p,small{color:var(--sub);line-height:1.45}p{margin:10px 0 22px}small{display:blo
 [data-theme=dark] .voice{background:#30322e}
 .voice>div{flex:1;min-width:0}
 #current{font-size:25px;font-weight:600;letter-spacing:-.55px;display:block;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+#voiceStatus[data-interrupted=true] #current{font-size:clamp(18px,5vw,23px);line-height:1.25;color:#ffb99b;white-space:normal;overflow-wrap:anywhere}
+#voiceHint:not(:empty){display:block;font-size:14px;line-height:1.3;margin-top:3px;overflow-wrap:anywhere}
 #vlabel{color:#cfcec6;font:600 11px/1.4 ui-monospace,monospace;text-transform:uppercase;letter-spacing:1.4px}
 #voice{cursor:pointer;position:absolute;inset:0;height:100%;opacity:0}
 #shortcuts{display:flex;gap:7px;margin:10px 0 4px;overflow-x:auto;padding:3px 1px;scrollbar-width:thin}
@@ -86,9 +88,9 @@ footer{position:fixed;bottom:0;left:0;right:0;background:var(--panel);border-top
 <button id='join'>Connect</button><small id='privacy'></small></section>
 <main id='controls' hidden><div class='voice'>
 <svg width='42' height='42' viewBox='0 0 42 42' aria-hidden='true' stroke='#ff7542' fill='none' stroke-linecap='round' stroke-width='4'><path d='M3 19v4M10 11v20M17 4v34M24 13v16M31 8v26M38 18v6'/></svg>
-<div><label id='vlabel' for='voice'>Mic voice</label><span aria-hidden='true' id='current'></span></div>
+<div><label id='vlabel' for='voice'>Mic voice</label><span id='voiceStatus' role='status' aria-atomic='true'><span id='current'></span><span id='voiceHint'></span></span></div>
 <svg width='20' height='12' viewBox='0 0 20 12' aria-hidden='true'><path d='M2 2l8 8 8-8' fill='none' stroke='currentColor' stroke-width='2.4'/></svg>
-<select id='voice'></select></div>
+<select id='voice' aria-describedby='voiceStatus'></select></div>
 <div id='shortcuts'></div>
 <div class='row bar'><h2 id='board'>Soundboard</h2><span id='count'></span><button class='tool' id='find' aria-label='Find a sound' aria-controls='filter' aria-expanded='false'><svg viewBox='0 0 24 24' aria-hidden='true'><circle cx='10' cy='10' r='7'/><path d='M15 15l6 6'/></svg></button></div>
 <input type='search' id='filter' hidden maxlength='64' placeholder='Find a sound' aria-label='Find a sound'><div id='pads'></div>
@@ -275,7 +277,23 @@ function filter(){
   }
   by('count').textContent=String(n);
 }
-function voiceChange(id){if(!by('voice').disabled)action('voice?id='+encodeURIComponent(id));}
+function voiceChange(id){if(id!==''&&!by('voice').disabled)action('voice?id='+encodeURIComponent(id));}
+function showVoice(s,voice){
+  const region=by('voiceStatus'),current=by('current'),hint=by('voiceHint');
+  const waiting=s.voiceState==='waiting',radio=s.voiceState==='fallback';
+  const interrupted=waiting||radio||s.voiceState==='paused';
+  const name=interrupted?(radio?t('Radio fallback|Funkersatz|Secours radio|Voz de radio'):
+    t('Speech muted|Sprache stumm|Micro coupé|Voz silenciada')):s.voices[s.voice]?.name||'—';
+  const note=!interrupted?'':waiting?t('Voice lock. Reselect to retry.|Stimmsperre. Erneut auswählen.|Voix verrouillée. Resélectionnez pour réessayer.|Voz bloqueada. Vuelve a seleccionar.'):
+    t('Reselect a voice to retry.|Wähle die Stimme erneut.|Resélectionnez la voix pour réessayer.|Vuelve a elegir la voz para reintentar.');
+  // Keep the focused native control in place. An empty selection makes the same voice selectable again.
+  if(interrupted)voice.value='';
+  else if(region.dataset.interrupted==='true'||document.activeElement!==voice)voice.value=String(s.voice);
+  region.dataset.interrupted=String(interrupted);
+  if(current.textContent!==name)current.textContent=name;
+  if(hint.textContent!==note)hint.textContent=note;
+  return interrupted;
+}
 function display(s){
   const status=by('status');
   live=s.armed&&!s.muted;
@@ -285,8 +303,7 @@ function display(s){
   status.dataset.live=String(live);
   const voice=by('voice');
   if(!voice.options.length)for(const v of s.voices)voice.add(new Option(v.name,v.id));
-  if(document.activeElement!==voice)voice.value=String(s.voice);
-  by('current').textContent=s.voices[s.voice]?.name||'—';
+  const interrupted=showVoice(s,voice);
   voice.disabled=!live||!!s.stripMuted||s.channel===0;
   by('mute').disabled=s.muted||s.attached===false;by('clean').disabled=voice.disabled;
   by('mute').setAttribute('aria-pressed',String(s.muted));
@@ -299,7 +316,7 @@ function display(s){
     }
   }
   for(const [i,b] of Array.from(by('shortcuts').children).entries()){
-    b.disabled=voice.disabled;b.setAttribute('aria-pressed',String(order[i]===s.voice));
+    b.disabled=voice.disabled;b.setAttribute('aria-pressed',String(!interrupted&&order[i]===s.voice));
   }
   const ids=new Set();
   for(const [i,p] of s.pads.entries()){
@@ -383,7 +400,10 @@ by('find').onclick=()=>{
 by('prev').onclick=()=>navigate(page-1);by('next').onclick=()=>navigate(page+1);
 by('stop').onclick=()=>{releaseAll();action('stop');};by('mute').onclick=()=>{releaseAll();action('mute');};
 by('clean').onclick=()=>voiceChange(0);
-by('voice').onchange=e=>voiceChange(e.target.value);
+by('voice').onchange=e=>{
+  voiceChange(e.target.value);
+  if(by('voiceStatus').dataset.interrupted==='true')e.target.value='';
+};
 document.addEventListener('visibilitychange',()=>document.hidden?releaseAll():refresh());
 window.addEventListener('blur',releaseAll);window.addEventListener('pagehide',disconnect);";
     }

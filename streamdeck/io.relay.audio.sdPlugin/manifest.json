@@ -3,7 +3,7 @@
   "UUID": "io.relay.audio",
   "Name": "Relay",
   "Author": "Relay",
-  "Version": "1.0.0.0",
+  "Version": "1.0.1.0",
   "SDKVersion": 2,
   "Description": "Trigger Relay sounds, switch voices, stop sounds and mute live output on your Stream Deck.",
   "Icon": "icons/relay",

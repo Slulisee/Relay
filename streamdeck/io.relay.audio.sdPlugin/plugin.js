@@ -4,6 +4,12 @@ const {randomUUID} = require('node:crypto');
 const target = 'http://127.0.0.1:47632/v1/';
 const action = 'io.relay.audio.control';
 const modes = new Set(['pad','voice','stop','mute']);
+const notices={
+    en:{muted:'Speech muted',radio:'Radio fallback',lock:'Voice lock',retry:'Reselect to retry'},
+    de:{muted:'Sprache stumm',radio:'Funkersatz',lock:'Stimmsperre',retry:'Erneut auswählen'},
+    fr:{muted:'Micro coupé',radio:'Secours radio',lock:'Voix verrouillée',retry:'Resélectionnez pour réessayer'},
+    es:{muted:'Voz silenciada',radio:'Voz de radio',lock:'Voz bloqueada',retry:'Vuelve a seleccionar'}
+};
 
 function binding(input = {}) {
     const mode = modes.has(input.mode) ? input.mode : 'pad';
@@ -15,8 +21,9 @@ function title(value){
     return text.length<=10?text:text.slice(0,9)+'…';
 }
 class Bridge {
-    constructor(uuid,emit){
+    constructor(uuid,emit,language='en'){
         this.uuid=uuid;
+        this.notices=notices[String(language).slice(0,2).toLowerCase()]||notices.en;
         this.client='deck.'+randomUUID();
         this.emit=emit;
         this.keys=new Map();
@@ -84,6 +91,13 @@ class Bridge {
         if(mode==='voice')return data?.voices.find(p=>String(p.id)===id);
         return {name:mode==='stop'?'Stop':'Mute'};
     }
+    interruption(){
+        const status=this.state?.voiceState;
+        if(status==='fallback')return this.notices.radio;
+        if(status==='waiting')return this.notices.muted+' · '+this.notices.lock;
+        if(status==='paused')return this.notices.muted;
+        return '';
+    }
     draw(ctx){
         const key=this.keys.get(ctx);
         if(!key)return;
@@ -94,7 +108,8 @@ class Bridge {
         if(state){
             label=item?title(item.name):cfg.id?'Missing':'Assign';
             if(mode==='pad')lit=!!item?.playing||down;
-            if(mode==='voice')lit=!!item&&String(state.voice)===cfg.id;
+            // The key still selects its assigned voice, including Clean. Only suppress the active light.
+            if(mode==='voice')lit=!!item&&String(state.voice)===cfg.id&&!this.interruption();
             if(mode==='mute'){lit=!!state.muted;label=lit?'Muted':'Mute';}
             if(mode==='stop')lit=down;
         }
@@ -112,7 +127,10 @@ class Bridge {
         if(!key?.inspecting)return;
         const summarize=rows=>(rows||[]).filter(row=>String(row.name).toLowerCase().includes(key.search))
             .slice(0,180).map(row=>({id:String(row.id),name:String(row.name).slice(0,100)}));
-        const payload={kind:'data',status:this.issue||(this.state?.muted?'Muted':this.state?.armed?'Live output enabled':'Output disarmed'),
+        const notice=this.interruption();
+        const status=this.issue||(this.state?.muted?'Muted':!this.state?.armed?'Output disarmed':notice?
+            notice+' · '+this.notices.retry:'Live output enabled');
+        const payload={kind:'data',status,
             paired:Boolean(this.token),settings:key.settings,pads:summarize(this.state?.pads),
             voices:summarize(this.state?.voices)};
         const serialized=JSON.stringify(payload);
@@ -219,7 +237,9 @@ function start(argv){
     const port=Number(arg('port')),uuid=arg('pluginUUID'),event=arg('registerEvent');
     if(!Number.isInteger(port)||port<1||port>65535||!uuid||!event)throw new Error('Start through Stream Deck');
     const ws=new WebSocket('ws://127.0.0.1:'+port);
-    const bridge=new Bridge(uuid,msg=>{if(ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify(msg));});
+    let language;
+    try{language=JSON.parse(arg('info')||'{}').application?.language;}catch{/* Older hosts may omit locale information. */}
+    const bridge=new Bridge(uuid,msg=>{if(ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify(msg));},language);
     let timer;
     function tick(){
         if(bridge.stopped)return;

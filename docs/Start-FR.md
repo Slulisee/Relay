@@ -2,7 +2,7 @@
 
 Relay permet de déclencher des sons et de transformer votre voix. Pour commencer, un casque suffit. Pour envoyer le résultat à une application de discussion, utilisez Voicemeeter Potato ou un câble audio virtuel.
 
-[Télécharger pour Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.9.3) · [Manuel en anglais](Handbook.md) · [Accueil](../README.md)
+[Télécharger pour Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.9.4) · [Manuel en anglais](Handbook.md) · [Accueil](../README.md)
 
 ## Installation
 
@@ -30,6 +30,10 @@ Quittez les appels et arrêtez les diffusions. Laissez la sortie désactivée et
 Si les deux canaux portent le même micro, choisissez le canal gauche. En cas d’opposition de phase, gardez un seul canal. Après avoir changé de micro, vérifiez le canal à nouveau. **Vérifier B1** affiche aussi le niveau d’entrée Windows.
 
 **Tout arrêter** interrompt les sons. Le micro peut rester audible. Pour un échange privé, coupez le micro sur le matériel ou sur le bus principal B1 de Potato. Une capture du son du bureau peut inclure les aperçus au casque.
+
+## Relay 0.9.4 · Relancer la voix
+
+**Micro coupé** signifie que Relay retient votre voix. Les sons peuvent rester audibles. Patientez un instant. Si la voix ne revient pas, choisissez **Relancer la voix** dans le studio vocal ou sélectionnez à nouveau la voix sur le téléphone. Choisissez **Clean** uniquement pour diffuser votre voix naturelle.
 
 ## Relay 0.9.3 · Test audio
 

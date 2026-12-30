@@ -6,9 +6,9 @@ const {Bridge}=require('./io.relay.audio.sdPlugin/plugin.js');
 const token='9A'.repeat(16);
 const pause=()=>new Promise(resolve=>setImmediate(resolve));
 
-function setup(t){
+function setup(t,locale){
     const events=[], requests=[];
-    const b=new Bridge('mock',event=>events.push(event));
+    const b=new Bridge('mock',event=>events.push(event),locale);
     const state={armed:true,muted:false,voice:0,pads:[{id:'12',name:'Bell',playing:false}],
         voices:[{id:0,name:'Clean'},{id:5,name:'Broken link'}]};
     const cfg={mode:'pad',id:'12'};
@@ -131,4 +131,49 @@ test('voice, safety keys, LED updates and output disarm',async t=>{
     global.fetch=async()=>({ok:false,status:401});
     await b.refresh();
     assert.equal(last('setTitle').title,'Pair Relay');
+});
+
+test('interrupted voice keeps its assigned key name, stays unlit and remains retryable',async t=>{
+    const {open,pair,send,posts,state,b,last}=setup(t);
+    open();pair();await pause();
+    const bind=id=>send('didReceiveSettings',{settings:{mode:'voice',id}});
+    bind(0);
+    assert.equal(last('setTitle').title,'Clean');
+    assert.equal(last('setState').state,1); // Older bridges omit voiceState.
+    for(const [status,id,notice] of [
+        ['waiting',0,'Speech muted · Voice lock'],
+        ['paused',5,'Speech muted'],
+        ['fallback',5,'Radio fallback']
+    ]){
+        state.voice=id;state.voiceState=status;
+        await b.refresh();bind(id);
+        assert.equal(last('setTitle').title,id===0?'Clean':'Broken li…');
+        assert.equal(last('setState').state,0);
+        assert.equal(last('sendToPropertyInspector').status,notice+' · Reselect to retry');
+        send('keyDown');send('keyUp');await pause();
+        assert.equal(last('setState').state,0);
+        bind(id===0?5:0);
+        assert.equal(last('setState').state,0);
+        assert.equal(last('setTitle').title,id===0?'Broken li…':'Clean');
+        bind(id);
+    }
+    assert.deepEqual(posts().map(p=>[p.path,p.query]),['0','5','5'].map(id=>['voice',{id}]));
+    state.voiceState='ready';await b.refresh();
+    assert.equal(last('setState').state,1);
+    assert.equal(last('setTitle').title,'Broken li…');
+});
+
+for(const [locale,muted,radio,retry] of [
+    ['de-DE','Sprache stumm','Funkersatz','Erneut auswählen'],
+    ['fr','Micro coupé','Secours radio','Resélectionnez pour réessayer'],
+    ['es-MX','Voz silenciada','Voz de radio','Vuelve a seleccionar'],
+    ['unknown','Speech muted','Radio fallback','Reselect to retry']
+])test('localized interruption status in the inspector for '+locale,async t=>{
+    const {open,pair,state,b,last}=setup(t,locale);
+    state.voiceState='paused';open();pair();await pause();
+    assert.equal(last('sendToPropertyInspector').status,muted+' · '+retry);
+    state.voiceState='fallback';await b.refresh();
+    assert.equal(last('sendToPropertyInspector').status,radio+' · '+retry);
+    state.muted=true;await b.refresh();
+    assert.equal(last('sendToPropertyInspector').status,'Muted');
 });

@@ -654,7 +654,7 @@ void Mixer::consume(uint64_t state)noexcept {
                 // A failed selection can freeze the previous rack and packets.
                 // A retry can reuse the same ID. The worker's global status may
                 // already say ready, so use the audio client's own pause latch.
-                const bool resume=!c.adjustVoice&&(silenceUntilReady.load()||voice->neuralPaused());
+                const bool resume=!c.adjustVoice&&(silenceUntilReady.load()||voice->neuralResetNeeded());
                 rack.set(c.voice.rack,sr,resume||c.voice.id!=effect.id||c.voice.lock!=effect.lock);
                 effect=c.voice;
                 voice->setNeuralLock(effect.lock);

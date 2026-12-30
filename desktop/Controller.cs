@@ -124,7 +124,7 @@ namespace Relay
                     WriteOrder();db.Set("seed","1");
                 });
             }
-            if(db.Read("release")!="0.9.3")db.Set("release","0.9.3");
+            if(db.Read("release")!="0.9.4")db.Set("release","0.9.4");
             PrimeSearch();
             buildShell?.Invoke();
         }
@@ -256,7 +256,8 @@ namespace Relay
             if(State.PadsOnly&&(!UInt64.TryParse(padsTicket,NumberStyles.None,CultureInfo.InvariantCulture,out var stamp)||stamp==0))
                 throw new IOException("Incompatible Relay engine. Install matching files.");
             if(r.Length>=18)State.Neural=I(r[17]);
-            if(r.Length>24&&r[24]=="1"&&State.Armed)State.Note="Voice lock · waiting for the voice. Speech is muted.";
+            State.VoiceWaiting=State.Attached&&State.Armed&&!State.Muted&&!State.StripMuted&&r.Length>24&&r[24]=="1";
+            if(State.VoiceWaiting)State.Note="Voice lock · waiting for the voice. Speech is muted.";
             if(State.Muted&&State.Loopback)CancelLoopback();
             bool interrupted=ReadInterruptions(r)||wasStrip!=State.StripMuted||previousPads!=padsTicket;
             if(interrupted||(was&&!State.Attached)||State.Muted&&!wasMuted)CancelCheck(true);
@@ -281,9 +282,9 @@ namespace Relay
             var source=engine;
             try{
                 clock.Interval=TimeSpan.FromMilliseconds(Hidden?230:State.Attached?35:210);
-                int requested=armGeneration,stamp=PollStamp();
+                int requested=armGeneration,stamp=PollStamp(),choice=preparingVoice? -1:voiceRequest;
                 var r=await source.Send("STATUS");
-                if(!closing&&!connecting&&source==engine&&stamp==PollStamp()){observedArmGeneration=requested;ApplyState(r);ConfirmShortcutState(stamp,State.Muted);}
+                if(!closing&&!connecting&&source==engine&&stamp==PollStamp()){observedArmGeneration=requested;observedVoice=choice;ApplyState(r);ConfirmShortcutState(stamp,State.Muted);}
             }catch(Exception e){if(!connecting&&source==engine)Fail(e);}
             finally{polling=false;}
         }
@@ -534,7 +535,29 @@ namespace Relay
         }
         int CurrentVoice(){return voiceHolds.Count==0?Settings.Voice:voiceHolds.Last().Value;}
         async void UpdateVoice(){if(State.Attached)await SendVoice();}
-        int voiceRequest;
+        int voiceRequest,observedVoice;
+        bool preparingVoice;
+        // A retry belongs to exactly one failed selection. Never carry the
+        // button across a new voice, a mute, a route change or a new session.
+        internal struct RetryTarget {
+            internal int Choice,Session,Arm,Mute,Channel,Id;
+        }
+        internal RetryTarget VoiceRetry(){
+            int id=Settings.Voice;
+            if(closing||connecting||preparingVoice||observedVoice!=voiceRequest||
+               !State.Attached||!State.Armed||State.Muted||HasRetainedMute||!CanUseMic||
+               Settings.Channel==0||RouteKey()!=connectedRoute||armRequests!=0||
+               Settings.HoldVoiceButtons||voiceHolds.Count!=0||activeScenes.Count!=0||performance!=null||
+               id<21||id>24||!(State.VoiceWaiting||State.VoicePaused&&State.Voice==id))
+                return default;
+            return new RetryTarget{Choice=voiceRequest,Session=session,Arm=armGeneration,
+                Mute=PollStamp(),Channel=Settings.Channel,Id=id};
+        }
+        internal bool RetryVoice(RetryTarget target){
+            if(target.Id==0||!target.Equals(VoiceRetry()))return false;
+            UpdateVoice();
+            return true;
+        }
         async Task<bool> SendVoice(bool select=true){
             if(!CanUseMic)return false;
             int id=CurrentVoice();
@@ -543,11 +566,15 @@ namespace Relay
             string op=id>=21&&id<=24?(select?"VSTAGE":"VADJUST"):"VOICE";
             object[] command={op,id,Wire.F(Settings.Amount),Wire.F(Settings.Pitch),Wire.F(Settings.Tone),Wire.F(Settings.Room),Settings.VoiceLock?1:0,Settings.VoiceStudio?1:0,Wire.F(Settings.VoiceFormant),RackWire()};
             int request=op=="VADJUST"?voiceRequest:++voiceRequest;
-            if(op!="VSTAGE")return await Send(command);
+            if(op!="VSTAGE"){
+                if(select)preparingVoice=false;
+                return await Send(command);
+            }
             var preparation=voicePrep;
             int epoch=session;
             if(closing||preparation==null||engine==null)return false;
             try{
+                preparingVoice=true;
                 // Reserve in the same FIFO as Clean/disarm. Only the potentially
                 // blocking worker startup travels on the preparation connection.
                 var stage=await engine.Send(command);
@@ -558,7 +585,7 @@ namespace Relay
             }catch(Exception e){
                 if(!closing&&request==voiceRequest&&epoch==session&&preparation==voicePrep)Message(e.Message);
                 return false;
-            }
+            }finally{if(request==voiceRequest)preparingVoice=false;}
         }
         async Task SendOptions(){
             if(!State.Attached)return;

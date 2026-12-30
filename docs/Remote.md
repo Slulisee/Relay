@@ -2,6 +2,12 @@
 
 Relay has two independent switches. **Pair a phone** opens an encrypted connection on one private network address. **Start bridge** is for a browser on the PC, Stream Deck or [Android over USB](#android-over-usb). Both start off every time. Neither can connect your audio devices, unmute or arm the output.
 
+## Recover a voice
+
+If the voice field says **Speech muted** or **Radio fallback**, open **Mic voice** and select the effect again. **Clean** sends your normal voice when live. The warning applies to speech. Use **Stop** to end playing sounds.
+
+The state response adds `voiceState`. A value of `waiting` indicates locked speech during preparation or a failed selection, `paused` indicates a paused effect with Voice lock, and `fallback` indicates a paused effect with the radio substitute. Use the existing `voice` index for the selected effect when `voiceState` is `ready` or absent. Check the route and mute flags separately.
+
 ## Pair a phone on Wi-Fi
 
 1. Put the phone and PC on the same trusted private network. The PC may use Ethernet. Stay off guest Wi-Fi. Leave live output off while pairing.

@@ -85,6 +85,95 @@ void latch(){
     check(sh->misses==3&&n::paused==1,"miss count changed");
     c.reset();n::link=nullptr;n::paused=0;
 }
+void retiredReply(){
+    auto sh=std::make_unique<n::Shared>();
+    n::link=sh.get();sh->reserve=3;
+    n::Client c;
+    auto pump=[&](unsigned hops){
+        for(unsigned i=0;i<256*hops;i++)
+            check(c.tick(.2f,48000,0,1,.5f,.5f)==0.f,"retired reply audible");
+    };
+    pump(3);
+    check(!c.stalled()&&!c.retired()&&!sh->misses,"unexpected pause before first playout");
+    n::Packet stale;
+    stale.epoch=sh->generation.load();
+    for(float& sample:stale.pcm)sample=.5f;
+    check(sh->output.send(stale),"queue old reply");
+    // Process exit was observed while valid replies were still queued.
+    sh->generation.store(0);
+    check(c.retired(),"retry did not retire the old client");
+    pump(1);
+    check(c.stalled()&&!sh->misses,"retired voice waited for misses");
+    c.reset();
+    pump(3);
+    check(!c.retired()&&sh->generation!=stale.epoch,"new voice reused old generation");
+    n::Packet fresh=stale;
+    fresh.epoch=sh->generation.load();
+    for(float& sample:fresh.pcm)sample=-.25f;
+    check(sh->output.send(fresh),"queue new reply");
+    for(int i=0;i<256;i++)
+        check(c.tick(.2f,48000,0,1,.5f,.5f)<0,"old sample reached new selection");
+    check(!sh->misses&&!sh->output.read(),"recovery backlog");
+    c.reset();n::link=nullptr;n::paused=0;
+    std::puts("PASS retired generation, no old PCM before or after retry");
+}
+// Two callbacks of 2,048 frames can leave ten replies in a 16-slot ring.
+// Simulate the worker between callbacks. A new generation needs space for
+// eight fresh replies before its first scheduled read. Keep early replies
+// until their own playout hop, including after the queue wraps.
+enum class SwitchCase { Active, Stalled, Retired };
+void primingBacklog(SwitchCase mode){
+    constexpr unsigned hop=256,burst=2048/hop,reserve=burst+2;
+    auto sh=std::make_unique<n::Shared>();
+    n::link=sh.get();sh->reserve=reserve;n::paused=0;
+    n::Client c;
+    unsigned overflow=0,stale=0;
+    auto marker=[](unsigned index){return -.015625f*float(1+index%13);};
+    auto worker=[&](bool fresh){
+        while(const auto* raw=sh->input.read()){
+            n::Packet p=*raw;
+            sh->input.pop();
+            if(p.epoch!=sh->generation||sh->latest-p.index>=reserve){++stale;continue;}
+            for(float& x:p.pcm)x=fresh?marker(p.index):.5f;
+            if(!sh->output.send(p))++overflow;
+        }
+    };
+    auto oldBlock=[&]{
+        for(unsigned i=0;i<burst*hop;++i)c.tick(.2f,48000,0,1,.5f,.5f);
+    };
+    for(unsigned i=0;i<3;++i){oldBlock();worker(false);}
+    check(!overflow&&!stale&&!sh->misses&&!c.stalled(),"could not prime original voice");
+    const unsigned prior=sh->generation.load();
+    if(mode==SwitchCase::Stalled){
+        oldBlock();oldBlock();
+        check(c.stalled()&&n::paused&&sh->misses==3,"expected three missed replies");
+        worker(false); // Previously suspended worker wakes before the retry.
+        check(stale==2,"wrong backlog after worker resumed");
+    }else if(mode==SwitchCase::Retired){
+        sh->generation.store(0);
+    }
+    auto queued=[&]{return sh->output.head.load()-sh->output.tail.load();};
+    check(queued()==reserve&&!overflow,"expected ten queued replies");
+    const unsigned misses=sh->misses.load();
+    c.reset();n::paused=0;
+    unsigned bad=0;
+    for(unsigned block=0;block<5;++block){
+        for(unsigned i=0;i<burst*hop;++i){
+            const unsigned seq=block*burst+i/hop;
+            const float sample=c.tick(.2f,48000,1,1,.5f,.5f);
+            if(seq<reserve){if(sample!=0)++bad;}
+            else if(!(sample<0)||(i%hop==hop-1&&sample!=marker(seq-reserve)))++bad;
+        }
+        worker(true);
+    }
+    std::printf("priming case=%s reserve=%u overflow=%u misses=%u wrong_samples=%u queued=%u\n",
+        mode==SwitchCase::Active?"active":mode==SwitchCase::Stalled?"stalled":"retired",
+        reserve,overflow,sh->misses.load()-misses,bad,queued());
+    check(!overflow&&!sh->dropped,"stale reply backlog displaced fresh output");
+    check(!bad&&!c.stalled()&&!n::paused&&sh->misses==misses,"fresh voice missed its playout hop");
+    check(sh->generation!=prior&&queued()==reserve,"fresh generation or steady queue depth lost");
+    c.reset();n::link=nullptr;n::paused=0;
+}
 void idle(HANDLE process,n::Shared& sh,bool paused){
     sh.generation=paused?777u:0u;
     Sleep(200);
@@ -181,7 +270,8 @@ void live(n::Worker& worker,n::Shared& sh,int rate,int frames,bool load){
     Sleep(30);
 }
 void run(bool compete){
-    latch();
+    latch();retiredReply();
+    for(auto mode:{SwitchCase::Active,SwitchCase::Stalled,SwitchCase::Retired})primingBacklog(mode);
     if(compete){
         DWORD_PTR mask=0,system=0;
         check(GetProcessAffinityMask(GetCurrentProcess(),&mask,&system)&&std::popcount(mask)>1,"need two CPUs");
@@ -195,6 +285,12 @@ void run(bool compete){
         process=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION|SYNCHRONIZE,FALSE,counts->pid);
         check(process!=nullptr,"open test worker");
         auto& sh=*n::link.load();
+        check(sh.request.load()!=0&&sh.acknowledged.load()==sh.request.load(),"missing startup acknowledgement");
+        const auto first=sh.acknowledged.load();
+        n::paused=1;
+        check(worker.ensure(48000,512,21)&&!n::paused.load()&&sh.acknowledged.load()==first+1,"fresh retry acknowledgement");
+        check(worker.ensure(48000,512,21)&&sh.request.load()==first+1,"healthy selection must not wait on a new probe");
+        std::puts("PASS distinct startup and retry acknowledgements with no probe on healthy reselection");
         idle(process,sh,false);idle(process,sh,true);
         latency(worker,sh,false);
         live(worker,sh,44100,128,false);

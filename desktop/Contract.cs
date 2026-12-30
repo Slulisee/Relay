@@ -110,7 +110,8 @@ namespace Relay
         public double Left, Right, B1, A1, CallbackUs;
         public double InputCorrelation=double.NaN;
         public bool Armed, Muted, Preview, Recording, Loopback, Busy, Attached, Simulated;
-        public bool StripMuted, PadsOnly;
+        public bool StripMuted, PadsOnly, VoiceWaiting;
+        public bool VoicePaused=>Armed&&!Muted&&!StripMuted&&Neural==2&&Voice>=21&&Voice<=24;
     }
     public partial class Controller
     {

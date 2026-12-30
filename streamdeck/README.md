@@ -11,7 +11,7 @@ This optional plugin controls an open copy of Relay on the same Windows computer
 | Behavior | Result |
 | --- | --- |
 | Play sound | Follows the pad's playback mode. A Hold pad stops on release. The key lights while pressed or playing. |
-| Select voice | Keeps that voice selected. Assign Clean to another key for a quick reset. Effects require a selected mic channel. |
+| Select voice | Keeps that voice selected. Assign Clean to another key for a quick reset. During a voice interruption the key light turns off, the label keeps its action and the inspector shows the voice warning. Effects require a selected mic channel. |
 | Stop sounds | Stops playing pads while keeping the current voice. |
 | Mute output | Latches mute on an attached output. Clear mute in Relay. |
 
@@ -25,7 +25,7 @@ Relay checks a per-client heartbeat and expires abandoned holds after about four
 
 ## Build and verification
 
-Run the following from the project root. Node 22 or 24, npm and PowerShell are needed for packaging. The first command installs the pinned [Elgato CLI](https://docs.elgato.com/streamdeck/sdk/introduction/distribution/) under build, runs the five Node tests, validates the manifest, creates the package and checks all 12 packaged files against the source. Omit -InstallTools on later runs.
+Run the following from the project root. Node 22 or 24, npm and PowerShell are needed for packaging. The first command installs the pinned [Elgato CLI](https://docs.elgato.com/streamdeck/sdk/introduction/distribution/) under build, runs the ten Node tests, validates the manifest, creates the package and checks all 12 packaged files against the source. Omit -InstallTools on later runs.
 
 ~~~powershell
 .\tools\Pack-StreamDeck.ps1 -InstallTools

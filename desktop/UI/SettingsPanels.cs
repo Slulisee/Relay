@@ -319,6 +319,12 @@ namespace Relay
             var all=new List<Button>();
             var current=Note("",Mint);
             Add(panel,current,0);
+            Controller.RetryTarget retryTarget=default;
+            Button retry=null;
+            retry=Btn("Retry voice",()=>{
+                if(app.RetryVoice(retryTarget))Ui.Show(retry,false);
+            },"wave",Mint,MintInk);
+            Add(panel,retry);
             var phrase=Btn("Try my voice",OpenPhrase,"phones",MintDim,Mint);
             Add(panel,phrase);
             var bank=new UniformGrid{Columns=3};var neural=new UniformGrid{Columns=3};
@@ -378,17 +384,28 @@ namespace Relay
             Add(panel,Btn("My timbres",OpenTraining,"wave"));
             Add(panel,Switch("Voice lock",S.VoiceLock,v=>{S.VoiceLock=v;app.ApplySettings();}));
             Add(panel,Note("Voice lock silences missed neural audio. Turn it off for a radio effect during worker stalls. Disconnecting Relay can restore the original microphone."));
-            int voice=-1,lastWorker=-1,previousFrames=-1,previousRate=-1;bool wasReady=false,wasPitched=false;
+            int voice=-1,lastWorker=-1,previousFrames=-1,previousRate=-1;
+            bool wasReady=false,wasPitched=false,waiting=false,paused=false,locked=false;
             panelTick=()=>{
-                if(voice!=Live.Voice||wasReady!=Live.Armed||phrase.IsEnabled!=app.CanUseMic)
+                var offered=app.VoiceRetry();
+                if(offered.Id!=retryTarget.Id&&offered.Id!=0)
+                    Look(retry,Loc.Text("Retry voice")+" · "+Loc.Text(VoiceName(offered.Id)),"wave",Mint,MintInk);
+                retryTarget=offered;
+                Ui.Show(retry,offered.Id!=0);
+                if(voice!=Live.Voice||wasReady!=Live.Armed||phrase.IsEnabled!=app.CanUseMic||
+                   waiting!=Live.VoiceWaiting||paused!=Live.VoicePaused||locked!=S.VoiceLock)
                 {
                     voice=Live.Voice;wasReady=Live.Armed;
+                    waiting=Live.VoiceWaiting;paused=Live.VoicePaused;locked=S.VoiceLock;
                     Ui.Show(macros,voice!=25);
                     phrase.IsEnabled=bank.IsEnabled=neural.IsEnabled=macros.IsEnabled=app.CanUseMic;
                     foreach(var b in presetButtons)b.IsEnabled=app.CanUseMic;
-                    current.Foreground=B(app.CanUseMic?Mint:Gold);
-                    current.Text=!app.CanUseMic?Controller.MutedStripNotice:Live.Armed?"Live voice · "+VoiceName(voice):"Select a mic channel and enable "+Send+" to perform.";
-                    for(int i=0;i<all.Count;i++){all[i].Background=B(i==voice?MintDim:Tile);all[i].Foreground=B(i==voice?Mint:Ink);}
+                    current.Foreground=B(app.CanUseMic&&!waiting&&!paused?Mint:Gold);
+                    current.Text=!app.CanUseMic?Controller.MutedStripNotice:
+                        waiting?Loc.Text("Speech muted")+" · "+Loc.Text("Voice lock"):
+                        paused?Loc.Text(locked?"Voice paused":"Radio fallback")+" · "+Loc.Text(VoiceName(voice)):
+                        Live.Armed?Loc.Text("Live voice")+" · "+Loc.Text(VoiceName(voice)):"Select a mic channel and enable "+Send+" to perform.";
+                    for(int i=0;i<all.Count;i++){all[i].Background=B(!waiting&&i==voice?MintDim:Tile);all[i].Foreground=B(!waiting&&i==voice?Mint:Ink);}
                 }
                 bool pitched=Math.Abs(S.Amount*S.Pitch)>.015;
                 if(lastWorker!=Live.Neural||previousFrames!=Live.Frames||previousRate!=Live.Rate||wasPitched!=pitched){

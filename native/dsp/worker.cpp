@@ -30,7 +30,7 @@ struct AudioTask {
     ~AudioTask(){if(handle)AvRevertMmThreadCharacteristics(handle);}
 };
 }
-static int serve(n::Shared& sh,HANDLE parent,HANDLE wake) {
+static int serve(n::Shared& sh,HANDLE parent,HANDLE wake,HANDLE ready) {
     if(sh.magic!=n::version)return 5;
     n::Spectral model;
     n::Packet p;
@@ -49,10 +49,20 @@ static int serve(n::Shared& sh,HANDLE parent,HANDLE wake) {
     DWORD recent=GetTickCount();
     bool processed=false;
     sh.heartbeat=recent;
+    unsigned acknowledged=sh.request.load(std::memory_order_acquire);
+    sh.acknowledged.store(acknowledged,std::memory_order_release);
     sh.warm.store(1,std::memory_order_release);
+    SetEvent(ready);
     while(!sh.quit.load(std::memory_order_acquire)) {
         const auto now=GetTickCount();
         sh.heartbeat.store(now,std::memory_order_release);
+        // Reply from the actual conversion loop, never a helper thread.
+        const auto request=sh.request.load(std::memory_order_acquire);
+        if(request!=acknowledged) {
+            acknowledged=request;
+            sh.acknowledged.store(request,std::memory_order_release);
+            SetEvent(ready);
+        }
         if(const auto* raw=sh.input.read()) {
             if(WaitForSingleObject(parent,0)!=WAIT_TIMEOUT)break;
             p=*raw;
@@ -112,7 +122,10 @@ int wmain(int argc,wchar_t** argv) {
     auto* sh=static_cast<n::Shared*>(MapViewOfFile(mapping,FILE_MAP_WRITE|FILE_MAP_READ,0,0,sizeof(n::Shared)));
     const auto name=std::wstring(argv[2])+L".wake";
     HANDLE wake=OpenEventW(SYNCHRONIZE,FALSE,name.c_str());
-    const int code=sh ? serve(*sh,parent,wake):5;
+    const auto readyName=std::wstring(argv[2])+L".ready";
+    HANDLE ready=OpenEventW(EVENT_MODIFY_STATE,FALSE,readyName.c_str());
+    const int code=sh&&ready ? serve(*sh,parent,wake,ready):5;
+    if(ready)CloseHandle(ready);
     if(wake)CloseHandle(wake);
     if(sh)UnmapViewOfFile(sh);
     CloseHandle(mapping);

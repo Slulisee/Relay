@@ -306,6 +306,7 @@ namespace Relay
             }
             var playing=new HashSet<int>(entries.Values.Where(v=>!v.Preview).Select(v=>v.Pad.Id));
             return new{armed=RemoteReady,muted=State.Muted,stripMuted=State.StripMuted,padsOnly=State.PadsOnly,voice=State.Voice,
+                voiceState=State.VoiceWaiting?"waiting":State.VoicePaused?(Settings.VoiceLock?"paused":"fallback"):"ready",
                 page,more,pins=Settings.Pins,channel=Settings.Channel,attached=State.Attached,simulated=State.Simulated,
                 pads=rows.Select(p=>new{id=p.Id.ToString(CultureInfo.InvariantCulture),name=p.Name,playing=playing.Contains(p.Id),art=Math.Abs((p.Artwork<0?p.Id-1:p.Artwork)%8),
                     color=p.Color,missing=p.Missing,hold=Hold(p),seconds=Math.Round(((p.End>p.Start?p.End:p.Duration)-p.Start)/Math.Max(.1,p.Speed),1)}).ToArray(),

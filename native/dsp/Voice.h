@@ -434,6 +434,7 @@ public:
         formant=clamp(clean(semitones),-6.f,6.f);
     }
     bool neuralPaused() const noexcept {return neuralColor.stalled();}
+    bool neuralResetNeeded() const noexcept {return neuralPaused()||neuralColor.retired();}
     void setNeuralLock(bool lock) noexcept {
         if(lockNeural==lock)return;
         lockNeural=lock;
@@ -470,7 +471,7 @@ public:
         pitchSemitones=clamp(clean(pitchSemitones),-12.f,12.f);
         tone=clamp(clean(tone,.5f),0.f,1.f);
         room=clamp(clean(room,.5f),0.f,1.f);
-        const bool reload=select&&(neuralColor.stalled() || (presetId==24&&neuralColor.changed()));
+        const bool reload=select&&(neuralResetNeeded() || (presetId==24&&neuralColor.changed()));
         if (presetId==target.id && amount==target.amount && pitchSemitones==target.pitch &&
             tone==target.tone && room==target.room && !reload) return;
         target={presetId,amount,pitchSemitones,tone,room};

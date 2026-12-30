@@ -7,7 +7,7 @@
 #include "Profile.h"
 
 namespace relay::neural {
-constexpr std::uint32_t version=0x524E0003u;
+constexpr std::uint32_t version=0x524E0004u;
 struct Packet {
     std::uint32_t epoch{},index{},rate{},color{},revision{};
     float amount{},tone{},room{},formant{};
@@ -35,6 +35,8 @@ struct Shared {
     std::uint32_t magic{version};
     std::atomic<unsigned> warm{0},quit{0},generation{0},latest{0},reserve{4},heartbeat{0};
     std::atomic<unsigned> misses{0},processed{0},dropped{0};
+    // Only the control thread and worker use the readiness handshake.
+    std::atomic<unsigned> request{0},acknowledged{0};
     Channel input,output;
     using Words=std::array<std::uint32_t,sizeof(Profile)/4>;
     std::atomic<unsigned> revision{};
@@ -68,12 +70,16 @@ class Client {
     bool good{},locked{},fading{};
     void fetch(Shared& sh) noexcept {
         good=false;
-        if(seq<reserve)return;
-        const auto due=seq-reserve;
+        // A replacement worker must never play a reply from its predecessor.
+        if(sh.generation.load(std::memory_order_acquire)!=epoch){locked=true;return;}
+        // Release stale replies during priming so a large first batch fits.
+        // Leave the first reply of the new generation queued until due.
+        const bool priming=seq<reserve;
+        const auto due=priming?0u:seq-reserve;
         for(unsigned i=0;i<Channel::size;++i) {
             const auto* p=sh.output.read();
             if(!p)break;
-            if(p->epoch==epoch && p->index>due)break;
+            if(p->epoch==epoch && (priming || p->index>due))break;
             if(p->epoch==epoch && p->index==due) {
                 result=*p;
                 good=true;
@@ -82,7 +88,7 @@ class Client {
             }
             sh.output.pop();
         }
-        if(!good) {
+        if(!priming && !good) {
             sh.misses.fetch_add(1,std::memory_order_relaxed);
             lastMisses[missing%3]=seq;
             ++missing;
@@ -95,6 +101,10 @@ class Client {
     }
 public:
     bool stalled() const noexcept {return locked;}
+    bool retired() const noexcept {
+        const auto* sh=link.load(std::memory_order_acquire);
+        return epoch && sh && sh->generation.load(std::memory_order_acquire)!=epoch;
+    }
     bool changed() const noexcept {
         const auto* sh=link.load(std::memory_order_acquire);
         return sh&&epoch&&input.revision!=sh->revision.load(std::memory_order_acquire);

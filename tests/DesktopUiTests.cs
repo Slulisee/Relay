@@ -368,9 +368,17 @@ namespace Relay
             Require(!S.VoiceLock,"voice lock setting off");
             PanelPress("Voice lock · Off");
             Require(S.VoiceLock,"voice lock restored");
-            Live.Neural=2;Live.Armed=true;Live.Voice=21;UpdateTransport();
+            int originalChannel=S.Channel,originalVoice=S.Voice;
+            app.FixtureRoute(true);S.Voice=21;
+            Live.Neural=2;Live.Voice=21;UpdateTransport();
             Require(status.Text.Contains("Voice paused"),"neural stall visible");
-            Live.Neural=0;Live.Armed=false;Live.Voice=0;UpdateTransport();
+            Live.Neural=0;Live.Voice=0;Live.VoiceWaiting=true;UpdateTransport();panelTick();
+            Require(status.Text.Contains("Speech muted")&&!status.Text.Contains("Clean")&&
+                Tree<TextBlock>(openPanel).Any(x=>x.Text=="Speech muted · Voice lock"),"waiting for a voice never indicates Clean");
+            Require(Tree<Button>(openPanel).Any(x=>AutomationProperties.GetName(x)=="Retry voice · Ember"&&x.Visibility==Visibility.Visible),
+                "selected voice has a named recovery button");
+            NoteStatus();RenderView("voices-waiting");
+            Live.VoiceWaiting=false;app.FixtureRoute(false);S.Channel=originalChannel;S.Voice=originalVoice;UpdateTransport();
             OpenRack();RenderView("rack");OpenTraining();RenderView("training");
             OpenSettings();RenderView("settings");
             OpenCapture();RenderView("capture");

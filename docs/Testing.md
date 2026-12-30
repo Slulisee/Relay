@@ -1,6 +1,6 @@
 # Build, tests and remaining work
 
-Relay 0.9.3 is a **Windows x64 preview**. The results below describe individual runs. The default build tests use generated audio. Hardware checks are separate.
+Relay 0.9.4 is a **Windows x64 preview**. The results below describe individual runs. The default build tests use generated audio. Hardware checks are separate.
 
 ## Build from a checkout
 
@@ -24,6 +24,17 @@ The last command opens a separate simulation library and synthetic host. Exit th
 The extensions suite runs 50 [OBS checks](../tests/ObsTests.cs) against a fake WebSocket server on loopback. It requires Node.js 22+ and free loopback ports 47632 and 47633. The VST3 build and packaging retrieve pinned interface headers on first use and check a fixed SHA-256 digest. The Stream Deck packaging command installs a pinned Elgato CLI under build. For the optional Windows ML comparison see [voice test requirements](Voices.md). FFmpeg with libopus and a Windows desktop speech recognizer enable the optional codec and dictation checks.
 
 Packaging creates `dist\RelaySetup.exe`, a portable ZIP and SHA256SUMS.txt. The Stream Deck plugin is separate and included in the hashes if built first. Build the installer from a clean checkout. The installer refuses a staging payload whose file list disagrees with its allowlist.
+
+## 0.9.4 Voice recovery
+
+Use a matched engine and worker. The private memory layout changed. The default offline suite includes these checks.
+
+* `native/tests/WorkerWake.ps1` fills the outgoing queue before 2,048-frame switches, live retries and replacement after an exit. The new voice must arrive with zero stale samples and no missing packets.
+* `tests/WorkerStall.ps1` freezes the conversion loop while its process stays alive. A recent heartbeat or a late answer from the previous request must never release the lock. A later selection resumes the original worker. Stop and Clean remain available.
+* `tests/NeuralLatchTests.ps1` exercises the desktop with a blocked startup, removed worker and damaged personal profile. It checks muted speech, radio fallback, stale and repeated clicks, then repairs the profile and retries.
+* `tests/PackageRetry.py` times a deliberate reselection after worker exit using simulated audio frames. Its 100 ms limit is for the response to the selection. Device latency, the buffer filling with converted samples and recognition by a call receiver are separate measurements.
+
+The large-buffer fixture on the 0.9.3 source lost two packets and returned 512 incorrect samples in each of three switch scenarios. The updated client had zero overflows, misses or wrong samples in all three. The first-press investigation also separated a late meter reading from the first audio block containing a pad. Relay now asks the .NET runtime to [prepare](https://learn.microsoft.com/en-us/dotnet/api/system.runtime.compilerservices.runtimehelpers.preparemethod?view=netframework-4.8.1) the gesture handler and the [async method body](https://learn.microsoft.com/en-us/dotnet/api/system.runtime.compilerservices.asyncstatemachineattribute?view=netframework-4.8.1) once during preloading. This background task never sends a play command. A press that arrives immediately can still incur compilation work.
 
 ## 0.9.3 Soundcheck, keyboard access and held scenes
 

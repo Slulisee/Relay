@@ -31,6 +31,10 @@ namespace Relay
         internal Task<string[]> LatchLoad(string path){return loader.Send("LOAD",1,path);}
         internal Task<string[]> LatchEmergency(params object[] command){return emergency.Send(command);}
         internal Task<string[]> LatchCommit(string ticket){return voicePrep.Send("VCOMMIT",ticket);}
+        internal async Task ReadVoiceStatus(){
+            observedVoice=preparingVoice?-1:voiceRequest;
+            ApplyState(await engine.Send("STATUS"));
+        }
         internal Task RefreshLatchOptions(){return SendOptions();}
         internal async Task CloseLatchFixture()
         {
@@ -114,6 +118,8 @@ namespace Relay
             if(!await Task.Run(()=>Started.WaitOne(1200)))throw new Exception("Worker did not start");
             var state=await Until(s=>s[24]=="1"&&double.Parse(s[9],CultureInfo.InvariantCulture)==0,"locked warm-up");
             Assert(state[5]=="1"&&!Gate.WaitOne(0),"cold start is waiting with locked silence");
+            await App.ReadVoiceStatus();
+            Assert(App.State.VoiceWaiting&&App.VoiceRetry().Id==0,"pending request blocks repeated retry");
         }
         static async Task ColdControls()
         {
@@ -223,15 +229,34 @@ namespace Relay
             App.Settings.VoiceLock=true;
             await App.RefreshLatchOptions();
             Assert(await Ratio(24,2,true)==0&&Workers()==0,"re-lock silences fallback without neural retry");
-            App.Voice(24);
+            await App.ReadVoiceStatus();
+            var retry=App.VoiceRetry();
+            Assert(retry.Id==24&&App.State.VoicePaused,"paused worker offers only the selected voice");
+            App.Settings.HoldVoiceButtons=true;
+            Assert(!App.RetryVoice(retry),"hold mode cannot become a latched selection");
+            App.Settings.HoldVoiceButtons=false;
+            App.Settings.Channel=2;
+            Assert(!App.RetryVoice(retry),"retry expires on channel change");
+            App.Settings.Channel=1;
+            App.State.Muted=true;
+            Assert(!App.RetryVoice(retry)&&Workers()==0,"mute prevents a stale voice action");
+            App.State.Muted=false;
+            Assert(App.RetryVoice(retry)&&!App.RetryVoice(retry),"only one click per retry");
             Assert(await Ratio(24)>.001&&Workers()==1,"explicit retry restores the worker with current settings");
             File.WriteAllBytes(ProfileFile,new byte[]{1,2,3});
             App.Voice(24);
             await App.RefreshLatchOptions();
             Assert(await Ratio(0,1,true)==0&&(await App.LatchCommand("STATUS"))[24]=="1",
                 "adjustment cannot clear a failed locked selection");
+            await App.ReadVoiceStatus();
+            var failure=App.VoiceRetry();
+            Assert(App.State.VoiceWaiting&&failure.Id==24,"invalid profile shows speech muted and permits manual retry");
+            WriteProfile(-12);
+            Assert(App.RetryVoice(failure)&&await Ratio(24)>.001,"repaired profile resumes from explicit retry");
+            await App.ReadVoiceStatus();
+            Assert(!App.State.VoiceWaiting&&App.VoiceRetry().Id==0,"successful retry clears speech warning");
             App.Voice(1);
-            Assert(await Ratio(1)>.001,"explicit DSP selection still works");
+            Assert(!App.RetryVoice(failure)&&await Ratio(1)>.001,"explicit DSP selection still works");
         }
         public static int Main()
         {

@@ -4,7 +4,25 @@
 
 The controller passes the current library root to the audio host, trainer and offline renders. Saved timbres use a bounded, versioned record with a profile digest. The [store](../desktop/VoiceLab/TimbreLibrary.cs) validates dimensions, values, checksum, record length and identity before use. It stages a replacement, checks the active profile and any backup used for permission again, then replaces the active file. An offline preview renders against its own temporary profile folder. The controller checks the audio session, arm generation and pending voice request before a live change.
 
-The [voice process](../native/dsp/worker.cpp) waits for a control-thread wake while idle and registers its own live work with Windows multimedia scheduling. It can still pause after three misses. No profile loading, phone listener or new wait runs in the device callback. See the [synthetic worker comparison](Testing.md#092-phone-and-timbre-checks) and [phone transport](Remote.md#phone-transport).
+### Live worker readiness in 0.9.4
+
+Ship `RelayEngine.exe` and `RelayNeural.exe` from the same build. The [shared memory layout](../native/dsp/Channel.h) now uses version `0x524E0004`. The desktop pipe commands and `STATUS` field positions stay unchanged. The `VSTAGE` ticket identifies a voice selection. A separate internal counter, `request`, identifies each request for a reply from the [conversion thread](../native/dsp/worker.cpp).
+
+The [engine](../native/dsp/Neural.h) starts the live worker on demand. Only the live `--relay-worker` launch uses [DETACHED_PROCESS](https://learn.microsoft.com/en-us/windows/win32/procthread/process-creation-flags) to avoid inheriting the parent's console. The worker watches the parent process, requests Windows multimedia scheduling and uses shared memory and two [auto-reset events](https://learn.microsoft.com/en-us/windows/win32/api/synchapi/nf-synchapi-createeventw). The engine signals `.wake` for the worker. The worker writes `acknowledged` and signals `.ready` for the engine.
+
+| State at an explicit neural selection | What the preparation thread does |
+|---|---|
+| First launch or confirmed process exit | Retire the previous generation on exit. Start one worker and [wait for its reply or process exit](https://learn.microsoft.com/en-us/windows/win32/api/synchapi/nf-synchapi-waitformultipleobjects) with a 2,000 ms timeout. The wait begins after [CreateProcessW](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-createprocessw) returns. A startup timeout requests shutdown. |
+| Warm, unpaused worker with a recent heartbeat | Reuse the process without waiting for a new reply. |
+| Warm worker paused after three misses, or heartbeat older than 1,500 ms | Send a new request to the same worker. Allow 75 ms for its matching reply. A late reply to an earlier request cannot clear this pause. A timeout leaves the worker paused for a later explicit retry. |
+
+The timeouts cover only the wait for a reply. Command time also includes scheduling and any profile checks or process creation. The device callback never waits for the worker, loads profiles or runs the [phone listener](Remote.md#phone-transport).
+
+**What a reply proves.** A matching acknowledgement means the conversion thread answered. A successful `VCOMMIT` queues the selection. Audio still has to fill the reserve, reach the mixer and pass through the receiving device. Check the [actual mix](Voices.md#recover-after-a-paused-voice) before relying on the voice.
+
+When three output deadlines are missed within two seconds, the audio client stops sending new packets for that voice. Relay does not launch a replacement in the background. Once a process exit is confirmed, the engine retires that generation even if the client has yet to count three misses. On a fresh selection, the [mixer](../native/Mixer.cpp) resets the paused or retired voice and its rack, including when the ID is unchanged.
+
+While the new voice fills its reserve, the client discards old generations from the front of the 16-slot output queue. It stops at the first new reply and keeps it for its scheduled hop. At 48 kHz with 2,048-frame callbacks, ten old replies can otherwise leave only six slots for eight new replies. The client checks at most 16 slots per hop and counts no misses during this initial fill. See the [synthetic worker comparison](Testing.md#092-phone-and-timbre-checks) for earlier scheduling tests.
 
 ## Global Stop and Mute
 
@@ -74,6 +92,8 @@ python .\native\tests\MixTake.py ([Security.Principal.WindowsIdentity]::GetCurre
 .\tests\EngineLifetimeTests.ps1 -UseBuiltEngine -Config Test
 python .\native\tests\OwnerWatch.py .\native\out\Test\RelayEngine.exe ([Security.Principal.WindowsIdentity]::GetCurrent().User.Value)
 .\tests\RecoveryUiTests.ps1 -NativeConfig Test
+.\native\tests\WorkerWake.ps1
+.\tests\WorkerStall.ps1
 ```
 
 [Performance tests](../native/tests/PerformanceTests.inl) compare the optimized mixer against its scalar reference over 2,250 deterministic blocks at 44.1, 48 and 96 kHz, including odd frame counts, independent sends, crossfades, limiter behavior, requests to stop and changes in gain. The check compares all 64 output planes bit for bit and instruments ordinary and aligned C++ allocation and deletion on the calling thread. Ring tests also cross two stream wraps.
@@ -99,6 +119,8 @@ The optimized median and p99 were about half the previous Test run. **Both optim
 - [RelayTests](../native/tests/MixerTests.cpp) owns a deterministic fake 64-plane host. It checks all 24 combinations of 44.1/48/96 kHz and 64/128/256/480/512/960/1024/2048 samples, cross-plane aliases, clean identity, preview isolation through arming, voice filtering before clips, mic capture, mute, saturated queues, release, invalid formats and sample bounds. Its optional numeric argument runs a processor benchmark for that many wall-clock seconds. A further argument selects 32 overlapping voices. The live default is 16. The printed timings measure block code only.
 - [Smoke.py](../native/tests/Smoke.py) launches a uniquely named fake host beside any live instance. It uses two simultaneous pipe clients and a temporary directory, including a 351-second PCM fixture. It checks duplicate process refusal, commands, trim, group behavior, playback, mute, replay, recording, voice loss policy, stream lifetime and clean reconnect. Its fake source is a generated test signal. No sound devices or microphone are opened in that mode.
 - [NeuralLatchTests.ps1](../tests/NeuralLatchTests.ps1) holds a separate test worker at startup using a named event. A synthetic host must play, release and stop a generated pad while the worker is still waiting. The test also checks locked speech, fast voice changes, rearming, edits during startup, profile replacement and worker loss. Timings include command and status polling on the fake host. They do not measure physical audio latency.
+- [WorkerWake.ps1](../native/tests/WorkerWake.ps1) checks distinct startup and retry replies and reuse of a healthy worker. The [queue tests](../native/tests/WorkerWake.cpp) simulate active, paused and retired generations with ten replies still queued. They check silence during the initial fill, the order and timing of fresh samples across a ring wrap, and whether any new replies overflow or miss their deadline.
+- [WorkerStall.ps1](../tests/WorkerStall.ps1) builds a simulated host and a [test worker](../tests/WorkerStall.cpp) that can pause its conversion loop after real processing. The [driver](../tests/WorkerStall.py) tries both recent and stale heartbeats, a delayed reply, Stop and Clean while a retry is pending. It checks for one worker, locked silence, deliberate recovery and any trace of the earlier signal in the recovered mix. Use `-Engine .\native\out\Test\RelayEngine.exe` to supply a matching engine instead of building one.
 - Both suites passed locally, including 16 concurrent streamed instances, a seven-frame cold loop and a missing locked neural profile. The smoke test required a normal Windows pipe-capable process. These tests are separate from physical receiver, game-load, hardware and endurance testing.
 
 ### Explicit live diagnostics
@@ -219,7 +241,7 @@ For a synthetic pads-only check, use a unique `--fake-test` tag. Send `ATTACH`, 
 | OPTIONS channel monitor listen liveGain localGain duckDb center | Channel 0 keeps stereo dry and blocks voice effects. 1 uses left, 2 right, 3 the average. Switches are 0/1. Gains are 0–4 linear. Ducking is 0–40 dB. |
 | VOICE id amount pitch tone room [lock [studio formant [rack]]] | 0 Clean, 1–20 DSP, 21–24 neural color, 25 rack only. Amount, tone and room span 0–1, pitch −12 to +12 semitones. Lock defaults to 1. Locked warm-up or a missing profile can hold speech silent. Select Clean or another valid voice to clear. Lock 0 permits aligned fallback on neural misses. The optional studio flag and formant shift from −6 to +6 semitones apply to neural IDs only. |
 | VSTAGE id amount pitch tone room [lock [studio formant [rack]]] | Reserve a neural selection, IDs 21–24, on the connection that orders pad controls, Clean and direct effects. Validates the same fields as VOICE, starts the requested speech lock when needed and returns a one-use numeric ticket. |
-| VCOMMIT ticket | Submit the ticket on the desktop's fourth connection for worker preparation. The engine checks the latest selection and route before and after the wait. Clean, a newer selection or disarm supersedes the pending request. A direct neural VOICE remains synchronous on its own connection for older clients. |
+| VCOMMIT ticket | Submit the ticket on the desktop's fourth connection for [worker preparation](#live-worker-readiness-in-094). The engine checks the latest selection and route before and after the wait. Clean, a newer selection or disarm supersedes the pending request. A failed retry consumes the ticket. Stage a fresh selection only on user request. A direct neural VOICE remains synchronous on its own connection for older clients. |
 | VADJUST id amount pitch tone room [lock [studio formant [rack]]] | Adjust an already selected neural color, IDs 21–24 only. Uses the same values and rack encoding as VOICE. Matching edits during startup update the pending selection. Adjustments preserve the loaded model and pause latch. Explicitly select a voice to retry or load an updated personal profile. |
 | LOAD id path [startFrame], CACHED id, UNLOAD id | Load an .f32 clip, check current-rate availability or retire a cached clip. Active instances keep their reference. |
 | PIN id, UNPIN id, PINNED id | PIN on a connected route protects an existing current-rate cache entry from eviction and returns its resident byte count. Zero requests a reload. Repeat requests are idempotent. PINNED reads the protected byte count without changing it. UNPIN releases protection without stopping a playing instance. |
@@ -257,6 +279,8 @@ STATUS reports these tab-delimited fields at zero-based positions.
 | 33 | Optional. Unsigned decimal pads-only session token, or 0 when disarmed. Copy the exact string into PLAYPADS. |
 
 Treat missing fields 31–33 as zero. Use a session token only while attached with fields 5 and 32 set, field 6 clear and field 33 nonzero. Discard it on disarm, interruption or disconnect. A session token can repeat across engine processes.
+
+Read voice fields together. Field 17 describes the worker, which may remain warm or paused while a direct effect is active. When a locked selection fails, field 24 holds speech silent and the mixer reports voice ID 0 in field 12. In that state, ID 0 does **not** mean the dry mic is passing through. Independent pads can still move the mix meter.
 
 Playback commands use the copy token from PLAY, PLAYPADS or SOLO. The client must issue distinct tokens for all active and queued copies, including previews. [Commands.cpp](../native/Commands.cpp) resolves the token to its published instance sequence and original clip. A streamed seek or solo allocates a new reader on the control thread, preserving the original trim range on subsequent loops. [Mixer.cpp](../native/Mixer.cpp) checks the sequence again before applying the request. Stops and route changes invalidate queued jumps. A released or replaced item cannot receive a late edit. A successful response means queued, with the result visible on a later STATUS poll.
 

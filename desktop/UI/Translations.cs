@@ -417,6 +417,8 @@ Rehearsal|Probe|Répétition|Ensayo
 Scene|Szene|Scène|Escena
 ●  Recording app|●  App-Aufnahme|●  Capture de l’appli|●  Grabando aplicación
 ●  Recording mic|●  Mikroaufnahme|●  Capture du micro|●  Grabando micrófono
+Speech muted|Sprache stumm|Micro coupé|Voz silenciada
+Retry voice|Stimme neu starten|Relancer la voix|Reintentar voz
 Voice paused|Stimme pausiert|Voix en pause|Voz en pausa
 Radio fallback|Funkersatz|Secours radio|Voz de radio
 reselect to retry|erneut auswählen|resélectionnez pour réessayer|vuelve a seleccionar

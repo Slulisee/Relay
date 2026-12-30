@@ -6,6 +6,8 @@ using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Globalization;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 
 namespace Relay
 {
@@ -144,6 +146,22 @@ namespace Relay
                     throw new InvalidOperationException("Could not verify the audio cache.");
             }finally{loading.Release();}
         }
+        static int playbackPreparation;
+        static void PreparePlayback(){
+            // JIT only. Do not send a dummy PLAY, consume a token, decode a
+            // file or mutate the library. The normal trigger never awaits us.
+            const BindingFlags flags=BindingFlags.Instance|BindingFlags.NonPublic|BindingFlags.Public;
+            try{
+                var method=typeof(Controller).GetMethod(nameof(PlayCore),flags);
+                var body=method?.GetCustomAttribute<AsyncStateMachineAttribute>()?.StateMachineType.GetMethod("MoveNext",flags);
+                if(body!=null)RuntimeHelpers.PrepareMethod(body.MethodHandle);
+                var gesture=typeof(Controller).GetMethod(nameof(RunGesture),flags);
+                if(gesture!=null)RuntimeHelpers.PrepareMethod(gesture.MethodHandle);
+            }catch(Exception e){
+                // Optional optimization. The runtime can compile on demand.
+                Debug.WriteLine(e.Message);
+            }
+        }
         CancellationTokenSource preloading;
         async void Preload(){
             // Speculative loads have a shorter lifetime than the connection.
@@ -151,6 +169,7 @@ namespace Relay
             preloading?.Cancel();
             readyErrors.Clear();PreparingReady=false;ReadyRevision++;
             if(!State.Attached||closing)return;
+            if(Interlocked.Exchange(ref playbackPreparation,1)==0)_=Task.Run(PreparePlayback);
             int stamp=session;
             using(var owner=new CancellationTokenSource()){
                 preloading=owner;

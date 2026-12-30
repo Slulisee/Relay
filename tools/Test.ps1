@@ -76,6 +76,8 @@ if($LASTEXITCODE){throw 'Mix snapshot tests failed'}
 & "$root\tests\TimbreLibraryTests.ps1"
 & "$root\tests\TimbreUiTests.ps1"
 & "$root\native\tests\WorkerWake.ps1"
+& "$root\tests\WorkerStall.ps1" -Engine "$root\native\out\Release\RelayEngine.exe"
+& "$root\tests\NeuralLatchTests.ps1"
 if($Extensions){
     & "$root\tests\AccessLayoutTests.ps1"
     & "$root\tests\ObsTests.ps1"

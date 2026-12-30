@@ -40,13 +40,16 @@ Very dense scenes can exceed available playheads. Shorten a loop or remove a cue
 
 ## Recover after a paused voice
 
-If a learned voice stops responding, **Voice lock** silences its speech while the engine is still running. Independent pads can continue. If you need total silence, mute at your hardware or the mixer master. A disconnected Potato insert can pass the original microphone.
+If a learned voice stops responding, **Voice lock** silences speech while Relay still controls the route. Pads can keep playing. For total silence, mute at your hardware or the mixer master. A disconnected Potato insert can pass the original microphone.
 
-1. Leave the call or mute in the receiving app. Keep the existing route connected.
-2. Select the learned voice again to restart it. Moving a slider leaves a paused worker paused.
-3. Check the mix in headphones before returning to the call. Choosing **Clean** deliberately restores your original voice.
+1. Leave the call or mute in the receiving app. Keep the existing Relay route connected.
+2. Select the learned voice again. Moving a slider or pressing **Stop** leaves the voice paused. **Clean** deliberately restores your original voice.
+3. If the selection fails, keep the call muted. Give the computer a moment, then select the voice again. You can also choose a direct effect such as **Dispatch**.
+4. Stop the pads and speak a fresh phrase. Check that you hear the changed speech in headphones before returning to the call. For a [Mix check](Receiver.md), first leave the call, stop streaming and close other apps using B1.
 
-Update from 0.6.1 before using this workflow. A pre-voice delay could retain input during a failure and play it on retry. Version 0.6.2 clears this history and starts fallback pitch processing from fresh input.
+In 0.9.4, Relay asks a paused converter to respond before accepting a retry. If the converter has exited, selecting a learned voice starts a replacement. A late reply cannot unpause speech on its own. The converter can answer before the new sound is ready, so allow a brief silence as Relay discards old audio and fills the new voice's buffers. See [how the engine handles a retry](Engine.md#live-worker-readiness-in-094).
+
+If you're upgrading from 0.6.1, update before retrying a paused voice. That version could replay earlier input from a pre-voice delay. Version 0.6.2 cleared this history and restarted fallback pitch processing with fresh input.
 
 ## Start with a voice
 
@@ -181,6 +184,8 @@ Run from the repository root with Windows x64, MSVC 2022 Build Tools, Windows SD
 
 ```powershell
 .\native\tests\VoiceTiming.ps1
+.\native\tests\WorkerWake.ps1
+.\tests\WorkerStall.ps1
 .\native\dsp\test.ps1
 .\native\dsp\test.ps1 -DirectX
 .\tests\VoiceLabTests.ps1
@@ -188,6 +193,8 @@ Run from the repository root with Windows x64, MSVC 2022 Build Tools, Windows SD
 ```
 
 The voice timing script runs the DSP and live neural attack checks in memory. It also measures all 21 direct paths with 16 simultaneous pads. For the sustained attack checks, build the release helpers first and run `.\tests\ListeningTests.ps1 -OfflineOnly`.
+
+The [worker tests](Engine.md#build-and-isolate-a-test) use generated audio. WorkerWake checks that old replies leave the queue while the new voice fills its buffers and fresh audio plays in order. WorkerStall freezes a running test converter, checks that a late reply cannot release Voice lock and listens for the old signal after an explicit retry. These tests run without a microphone or a call.
 
 The DSP script compiles fresh binaries and writes results under `build\voice`. Use `-Onnx` instead of `-DirectX` for the CPU-only graph check. [export_colors.py](../native/dsp/export_colors.py) rebuilds the exact [manifest](../native/dsp/colors.json) and ONNX reference graph from Colors.h. The graph is only used for parity testing. The checker verifies size and SHA-256 before invoking Windows ML. The live worker uses compiled CPU coefficients with no external model dependencies. The optional [training script](../native/dsp/fit_colors.py) needs NumPy. Running it rewrites Colors.h, so use a separate checkout when experimenting.
 

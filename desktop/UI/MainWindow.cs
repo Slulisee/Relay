@@ -46,6 +46,7 @@ namespace Relay
         bool compact=false, dirtyBoard, wasArmed, wasMuted, wasAttached, wasRecording, wasBusy, wasStandalone, wasMonitor, wasListen, wasSimulation;
         bool wasStripMuted,wasPadsOnly,wasAllowed,wasFault;
         int previousVoice=-1;
+        bool wasWaiting;
         string previousBoard="",previousNote="";
         int previousRate=-1,previousFrames=-1;
         string previousStatus="";
@@ -276,7 +277,7 @@ namespace Relay
             bool stripChange=wasStripMuted!=StripMuted||wasPadsOnly!=s.PadsOnly||wasAllowed!=S.PadsWhileMuted||wasFault!=RouteFault;
             bool recording=s.Recording||s.Loopback||app.AppReplayActive;
             bool reportRoute=stripChange||wasArmed!=s.Armed||wasMuted!=s.Muted||wasAttached!=s.Attached||
-                previousVoice!=s.Voice||wasRecording!=recording;
+                previousVoice!=s.Voice||wasWaiting!=s.VoiceWaiting||wasRecording!=recording;
             if(force||reportRoute||wasStandalone!=S.Standalone||wasSimulation!=s.Simulated)
             {
                 bool wasLive=wasArmed;
@@ -301,10 +302,10 @@ namespace Relay
                 mute.IsEnabled=recovery||s.Attached||s.Muted;
                 mute.Width=compact&&!recovery?40:Double.NaN;
                 Look(setup,s.Simulated?"Simulation":S.Standalone?"Windows audio":"Potato", "link",Sheet,s.Attached?Mint:Ink);
-                previousVoice=s.Voice;
+                previousVoice=s.Voice;wasWaiting=s.VoiceWaiting;
                 foreach(var b in favorites)
                 {
-                    bool current=(int)b.Tag==s.Voice;
+                    bool current=!s.VoiceWaiting&&(int)b.Tag==s.Voice;
                     b.Background=B(current?Bright:Clear);b.Foreground=B(current?Rail:Bright);
                     b.BorderBrush=B(Clear);
                     int idx=(int)b.Tag;
@@ -390,7 +391,7 @@ namespace Relay
                 (s.PadsOnly?"B1"+dot+Loc.Text("Pads only"):Loc.Text("Mic strip muted"));
             else if(s.Armed){
                 string output=Loc.Text(HeadphonesOnly?"Headphones only":S.Standalone?"Output active":"B1 active");
-                route=(s.Simulated?Loc.Text("Simulation")+(compact&&S.Standalone?"\n":dot):"")+Loc.Text(VoiceName(s.Voice))+dot+output;
+                route=(s.Simulated?Loc.Text("Simulation")+(compact&&S.Standalone?"\n":dot):"")+Loc.Text(s.VoiceWaiting?"Speech muted":VoiceName(s.Voice))+dot+output;
             }else{
                 // Resolve the complete phrase before adding other captions.
                 route=Loc.Text("Clean mic   ·   Pads disarmed");
@@ -415,8 +416,10 @@ namespace Relay
             if(app.Offline.Paused)extra+=(extra==""?"":dot)+Loc.Text("Background work paused");
 
             string attention="";
-            bool stalled=s.Neural==2&&s.Voice>=21&&s.Voice<=24&&s.Armed&&!s.Muted&&!StripMuted&&!RouteFault;
-            if(stalled)attention=Loc.Text(S.VoiceLock?"Voice paused":"Radio fallback")+(compact?"\n":dot)+Loc.Text("reselect to retry");
+            bool stalled=s.VoicePaused&&!StripMuted&&!RouteFault;
+            if(s.VoiceWaiting&&!s.Muted&&!StripMuted&&!RouteFault)
+                attention=Loc.Text(app.VoiceRetry().Id!=0?"reselect to retry":"Voice lock");
+            else if(stalled)attention=Loc.Text(S.VoiceLock?"Voice paused":"Radio fallback")+(compact?"\n":dot)+Loc.Text("reselect to retry");
             int remaining=app.TalkRemaining;
             if(remaining>0&&s.Armed&&!s.Muted&&!StripMuted&&!RouteFault&&!app.CheckingMix)
                 attention=Loc.Text("Hold talk")+dot+((remaining+24)/25*25)+" ms"+(attention==""?"":"\n"+attention);
@@ -432,7 +435,7 @@ namespace Relay
                 status.ToolTip=current;
                 AutomationProperties.SetHelpText(status,current);
                 Ui.Show(detail,!compact&&current.IndexOf('\n')<0);
-                status.Foreground=B(RouteFault||s.Muted||s.Recording||s.Loopback||app.AppReplayActive||app.CheckingMix?Red:stalled||StripMuted&&!s.PadsOnly?Gold:s.Armed?Mint:Ink);
+                status.Foreground=B(RouteFault||s.Muted||s.Recording||s.Loopback||app.AppReplayActive||app.CheckingMix?Red:s.VoiceWaiting||stalled||StripMuted&&!s.PadsOnly?Gold:s.Armed?Mint:Ink);
             }
         }
         long lastMeter;
@@ -475,7 +478,7 @@ namespace Relay
             Ui.Show(listen,w>=820); Ui.Show(monitor,w>=685);Ui.Show(more,w>=690);
             for(int i=0;i<favorites.Count;i++)Ui.Show(favorites[i],i<n);
             bool overflow=Live.Voice!=0&&!favorites.Take(n).Any(b=>(int)b.Tag==Live.Voice);
-            string caption=overflow?VoiceName(Live.Voice):"Voice studio";
+            string caption=Live.VoiceWaiting?"Voice lock":overflow?VoiceName(Live.Voice):"Voice studio";
             voiceBtn.Background=B(overflow?RailMid:Clear);
             voiceBtn.Content=Row(Icon("wave",Brand,22),Space(T(caption,14,Bright,true),9));
             Ui.Name(voiceBtn,caption);
