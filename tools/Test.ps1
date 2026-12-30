@@ -15,6 +15,7 @@ if($LASTEXITCODE){throw 'Native transport smoke failed'}
 & "$root\tests\DiscoverTests.ps1"
 & "$root\tests\AssistedTests.ps1"
 & "$root\tests\LibraryTests.ps1"
+& "$root\tests\ShareTests.ps1"
 & "$root\tests\ProfileWorkTests.ps1"
 & "$root\tests\SceneEndTests.ps1"
 & "$root\tests\SceneActionTests.ps1"

@@ -271,7 +271,7 @@ namespace Relay
             Add(panel,Switch("Minimize to tray",S.MinimizeToTray,v=>{S.MinimizeToTray=v;app.ApplySettings();}));
             Add(panel,Btn("Compact board",ToggleCompact,"compact"));
             Section(panel,"Library");
-            Add(panel,Pair(Btn("Import pack",ImportPack),Btn("Export pack",ExportPack)));
+            Add(panel,Pair(Btn("Import pack",ImportPack),Btn("Export pack…",ExportPack)));
             Add(panel,Pair(Btn("Text to speech",OpenSpeech),Btn("Create effect",OpenEffects)));
             Add(panel,Pair(Btn("Capture",OpenCapture),Btn("Activity",OpenActivity)));
             Add(panel,Note("Ctrl+K searches all boards. Space previews a focused pad. Enter sends it when active. F2 edits it. Ctrl+V imports files, Ctrl+Z undoes a library change and Ctrl+M toggles compact view."));

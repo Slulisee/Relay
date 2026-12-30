@@ -2,7 +2,7 @@
 
 Relay permite reproducir sonidos y cambiar tu voz. Para probarlo a solas basta con unos auriculares. Para enviar la mezcla al chat necesitas Voicemeeter Potato o un cable de audio virtual.
 
-[Descarga para Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.8.8) · [Manual en inglés](Handbook.md) · [Inicio](../README.md)
+[Descarga para Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.8.9) · [Manual en inglés](Handbook.md) · [Inicio](../README.md)
 
 ## Instalación
 
@@ -30,6 +30,16 @@ Cierra las llamadas y detén las emisiones. Deja la salida desactivada y pulsa *
 Si ambos canales llevan la misma señal de micrófono, elige el canal izquierdo. Si hay una advertencia de polaridad opuesta, usa un solo canal. Vuelve a comprobarlo tras cambiar el micrófono. **Comprobar B1** también muestra el nivel de entrada de Windows.
 
 **Parar sonidos** detiene los clips. El micrófono puede seguir abierto. Para tener privacidad, silencia el micrófono físico o la salida principal B1 de Potato. Si grabas el audio del escritorio, la grabación puede incluir las escuchas privadas.
+
+## Relay 0.8.9 · Compartir solo los fragmentos elegidos
+
+1. Elige **Exportar paquete…** en el menú del tablero o de un pad. Para compartir varios pads, selecciónalos con Ctrl+clic y elige **Editar lote → Exportar paquete…**.
+2. **Compartir copia** viene activado por defecto. El paquete incluye cada fragmento editado una sola vez, sin transcripciones, etiquetas ni acciones vinculadas. Los pads se llaman `Sound 001`, `Sound 002`, etc. Activa **Mantener nombres** si quieres conservar los nombres originales.
+3. Escucha cada fragmento con el icono de auriculares y pulsa **Guardar copia…**.
+
+**Paquete editable** incluye las grabaciones completas, incluso las partes descartadas, además de los nombres originales, las transcripciones y las etiquetas. Los paquetes de la versión 0.8.8 también contienen las grabaciones completas.
+
+Con cortes muy precisos, la versión 0.8.8 podía guardar en el WAV un recorte anterior o la grabación entera. La 0.8.9 respeta los límites actuales y rechaza los fragmentos vacíos. Antes de compartir archivos WAV antiguos, vuelve a exportarlos y escúchalos.
 
 ## Relay 0.8.8 · Usar los pads con el micrófono silenciado en Potato
 

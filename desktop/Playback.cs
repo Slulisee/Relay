@@ -79,7 +79,7 @@ namespace Relay
             CancelLoopback();
             CancelSetlist(bulkStop:true);
             CancelScene(bulkStop:true);
-            revision++;session++;previewSeq++;previewToken=0;
+            CancelShareRender();revision++;session++;previewSeq++;previewToken=0;
             // Mute and disarm invalidate play events. Previously confirmed pins
             // remain owned by this connection across either transition.
             PreparingReady=false;ReadyRevision++;
@@ -222,7 +222,7 @@ namespace Relay
             int generation=revision,voiceGeneration=cleanRevision,me=NewPlayToken();
             long start=time.ElapsedMilliseconds;
             int id=draft?999999999:p.Id;
-            if(preview){previewSeq++;previewToken=me;}
+            if(preview){CancelShareRender();previewSeq++;previewToken=me;}
             else{
                 long old;
                 if(run==null&&IsPlaying(p)){
@@ -261,6 +261,7 @@ namespace Relay
                     wait=new WaitingPad{Id=p.Id,Due=start+delay};
                     talkWaits.Add(me,wait);
                 }
+                Media.CheckTrim(p);
                 int group=preview||ending?0:GroupNumber(p);
                 bool loop=preview?repeatPreview:!ending&&(p.Mode=="Loop"||p.Mode=="Hold loop");
                 bool voiceOnPlay=!preview&&ticket==null&&VoiceOnPlay(p)&&(run==null||!run.SuppressVoice);
@@ -354,7 +355,7 @@ namespace Relay
         public async void StopPreview(){
             if(PrivateSetlist)CancelSetlist();
             if(PrivateScene)CancelScene();
-            previewSeq++;int old=previewToken;previewToken=0;
+            CancelShareRender();previewSeq++;int old=previewToken;previewToken=0;
             var stale=entries.Values.Where(x=>x.Preview&&x.Token!=old).ToList();
             if(old!=0)await Send("RELEASE",old);
             foreach(var v in stale)await Send("RELEASE",v.Token);

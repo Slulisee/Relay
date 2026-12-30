@@ -10,7 +10,7 @@ using System.Security.Cryptography;
 
 namespace Relay
 {
-    internal sealed class Media
+    internal sealed partial class Media
     {
         public readonly string Root, Files, Work;
         public const int Hz=48000, MaxBytes=128*1024*1024;
@@ -53,12 +53,10 @@ namespace Relay
         public static double Gain(Pad p){return Math.Min(4,Ratio(p.GainDb+AutoGain(p)));}
         public static double Seconds(Pad p){return ((p.End>0?p.End:p.Duration)-p.Start)/Math.Max(.25,p.Speed);}
 
-        static float[] Read(string path,long start=0,long end=0,CancellationToken cancel=default){
+        static float[] Read(string path){
             using(var f=File.OpenRead(path)){
-                long bytes=(end==0?f.Length:Math.Min(end,f.Length))-start;
-                if(bytes<8||bytes>MaxBytes||bytes%8!=0)throw new InvalidDataException("Audio must fit 128 MiB of stereo PCM, about 349 seconds.");
-                f.Position=start;
-                return ReadFrames(f,(int)(bytes/8),cancel);
+                if(f.Length<8||f.Length>MaxBytes||f.Length%8!=0)throw new InvalidDataException("Invalid audio length.");
+                return ReadFrames(f,(int)(f.Length/8),default);
             }
         }
         static float[] ReadFrames(FileStream f,int frames,CancellationToken cancel){
@@ -209,11 +207,34 @@ namespace Relay
             }
         }
         public static bool Baked(Pad p){return p.Reverse||Math.Abs(p.Speed-1)>.00001||Math.Abs(p.Pitch)>.00001;}
+        // A positive end must never round to the sentinel meaning "to EOF".
+        // The same whole-frame limits define the cache, renderer and player.
+        internal static void CheckTrim(Pad p){
+            if(!(p.Start>=0&&p.Start<=14400&&p.End>=0&&p.End<=14400&&
+                 p.Speed>=.25&&p.Speed<=4&&p.Pitch>=-12&&p.Pitch<=12)||
+                 p.End>0&&Math.Round(p.End*Hz)<=Math.Round(p.Start*Hz))
+                throw new InvalidDataException("Check the trim and length of this sound.");
+        }
+        internal static int SelectionFrames(Pad p,long available,out int start,out int count){
+            CheckTrim(p);
+            if(available<1||available>MaxAsset/8)throw new InvalidDataException("Invalid audio length.");
+            start=(int)Math.Round(p.Start*Hz);
+            int end=p.End==0?(int)available:Math.Min((int)available,(int)Math.Round(p.End*Hz));
+            count=end-start;
+            if(count<=0||Baked(p)&&count>MaxBytes/8)throw new InvalidDataException("Check the trim and length of this sound.");
+            return Baked(p)?RenderLength(count,p.Speed):count;
+        }
         public static string Version(Pad p){
+            CheckTrim(p);
             if(!Baked(p))return p.Hash;
-            using(var s=new MemoryStream(Encoding.UTF8.GetBytes("v1:"+p.Hash+":"+Wire.F(p.Start)+":"+Wire.F(p.End)+":"+Wire.F(p.Speed)+":"+Wire.F(p.Pitch)+":"+p.Reverse)))return Hash(s);
+            // Do not reuse prepared files from the six-decimal time keys.
+            string key=String.Format(CultureInfo.InvariantCulture,"v2:{0}:{1}:{2}:{3}:{4}:{5}",
+                p.Hash,(int)Math.Round(p.Start*Hz),p.End==0?-1:(int)Math.Round(p.End*Hz),
+                BitConverter.DoubleToInt64Bits(p.Speed),BitConverter.DoubleToInt64Bits(p.Pitch),p.Reverse);
+            using(var s=new MemoryStream(Encoding.UTF8.GetBytes(key)))return Hash(s);
         }
         public string Prepared(Pad p,CancellationToken cancel=default){
+            CheckTrim(p);
             if(!Baked(p))return Content(p.Hash);
             var target=Path.Combine(Work,Version(p)+".f32");
             if(File.Exists(target))return target;
@@ -241,11 +262,8 @@ namespace Relay
             using(var file=File.OpenRead(Content(p.Hash))){
                 long bytes=file.Length;
                 if(bytes<8||bytes>MaxAsset||bytes%8!=0)throw new InvalidDataException("Invalid audio length.");
-                int begin=(int)Math.Round(p.Start*Hz);
-                int end=p.End==0?(int)(bytes/8):Math.Min((int)(bytes/8),(int)Math.Round(p.End*Hz));
-                n=end-begin;
-                if(n<1||baked&&n>MaxBytes/8)throw new InvalidDataException("Invalid trim length.");
-                totalFrames=baked?RenderLength(n,p.Speed):n;
+                totalFrames=SelectionFrames(p,bytes/8,out int begin,out n);
+                int end=begin+n;
                 output=Math.Min(totalFrames,sceneFrames);
                 int count=output;
                 if(baked){
@@ -266,9 +284,15 @@ namespace Relay
             return length;
         }
         internal float[] Render(Pad p,CancellationToken cancel=default){
-            float[] src=Read(Content(p.Hash),Math.Max(0L,(long)Math.Round(p.Start*Hz))*8L,(long)Math.Round(p.End*Hz)*8L,cancel);
-            int n=src.Length/2,length=RenderLength(n,p.Speed);
-            return Transform(p,src,n,length,length,cancel);
+            CheckTrim(p);
+            using(var input=File.OpenRead(Content(p.Hash))){
+                if(input.Length%8!=0)throw new InvalidDataException("Invalid audio length.");
+                int length=SelectionFrames(p,input.Length/8,out int start,out int n);
+                if(n>MaxBytes/8)throw new InvalidDataException("Rendered clip exceeds the audio cache.");
+                input.Position=(long)start*8;
+                var src=ReadFrames(input,n,cancel);
+                return Transform(p,src,n,length,length,cancel);
+            }
         }
         // Full renders and auditions use identical overlap and candidate math.
         // The scene cut is a whole hop, so its last search fits in the prefix.
@@ -307,47 +331,6 @@ namespace Relay
             }
             return dst;
         }
-        public void Export(Pad p,string path,OfflineWork work=null){
-            double gain=Gain(p);
-            string tmp=Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path)),".relay-"+Guid.NewGuid().ToString("N")+".tmp");
-            try{
-                using(var input=File.OpenRead(Prepared(p)))
-                using(var f=new BinaryWriter(File.Open(tmp,FileMode.CreateNew))){
-                    long start=Baked(p)?0:Math.Max(0L,(long)Math.Round(p.Start*Hz));
-                    long end=Math.Min(input.Length/8,Baked(p)||p.End<=0?input.Length/8:(long)Math.Round(p.End*Hz));
-                    long frames=end-start;
-                    if(frames<=0||frames>MaxAsset/8)throw new InvalidDataException("Invalid WAV length.");
-                    input.Position=start*8;
-                    uint bytes=checked((uint)(frames*4));
-                    f.Write(Encoding.ASCII.GetBytes("RIFF"));f.Write(36u+bytes);f.Write(Encoding.ASCII.GetBytes("WAVEfmt "));
-                    f.Write(16);f.Write((short)1);f.Write((short)2);f.Write(Hz);f.Write(Hz*4);f.Write((short)4);f.Write((short)16);
-                    f.Write(Encoding.ASCII.GetBytes("data"));f.Write(bytes);
-                    byte[] raw=new byte[65536],outBytes=new byte[32768];
-                    float[] samples=new float[16384];short[] pcm=new short[16384];
-                    for(long done=0;done<frames;){
-                        work?.Checkpoint();
-                        int n=(int)Math.Min(8192,frames-done);
-                        for(int offset=0;offset<n*8;){
-                            int count=input.Read(raw,offset,n*8-offset);
-                            if(count==0)throw new EndOfStreamException();
-                            offset+=count;
-                        }
-                        Buffer.BlockCopy(raw,0,samples,0,n*8);
-                        for(int j=0;j<n;j++){
-                            long t=done+j;
-                            double ramp=Math.Min(1,Math.Min(p.FadeInMs>0?t/(48*p.FadeInMs):1,p.FadeOutMs>0?(frames-1-t)/(48*p.FadeOutMs):1));
-                            for(int ch=0;ch<2;ch++){
-                                double pan=ch==0?Math.Min(1,1-p.Pan):Math.Min(1,1+p.Pan);
-                                pcm[j*2+ch]=(short)Math.Round(Wire.Clamp(samples[j*2+ch]*gain*pan*ramp,-1,1)*32767);
-                            }
-                        }
-                        Buffer.BlockCopy(pcm,0,outBytes,0,n*4);f.Write(outBytes,0,n*4);done+=n;
-                    }
-                }
-                if(File.Exists(path))File.Replace(tmp,path,null);else File.Move(tmp,path);
-            }finally{if(File.Exists(tmp))File.Delete(tmp);}
-        }
-
         public Pad Generate(int id,string board,int seed,HashSet<string> created=null){
             // Original procedural non-musical cues. No downloads or sampled media.
             if(id<0||id>=Names.Length)throw new ArgumentOutOfRangeException();

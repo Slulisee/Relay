@@ -20,7 +20,7 @@ namespace RelaySetup
         const string Key=@"Software\Microsoft\Windows\CurrentVersion\Uninstall\Slulisee.Relay";
         static readonly string Menu=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs),"Relay.lnk");
         static readonly string Desktop=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),"Relay.lnk");
-        const string Version="0.8.8";
+        const string Version="0.8.9";
         static readonly string[] Names={"Relay.exe","RelayVst.exe","LICENSE-Steinberg.txt","RelayEngine.exe","RelayNeural.exe","RelayRouteCheck.exe","RelayStems.exe","RelayReceiver.exe","RelayCodec.exe","RelayCapture.exe","Relay.ico","README.md","LICENSE","NOTICE.md","Handbook.md","RelaySetup.exe"};
         static readonly string Me=Assembly.GetExecutingAssembly().Location;
         const string Marker=".relay-install";

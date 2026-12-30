@@ -75,6 +75,7 @@ namespace Relay
             if(picked.Count<=Controller.ReadyLimit)Add(panel,Btn("Keep ready",()=>ChangeReady(picked,true),"pin"));
             if(picked.Count<=64)Add(panel,Btn("Build a scene in board order",()=>OpenSequence(ChainSounds(picked)),"board",LilacDim,Lilac));
             Add(panel,Btn("Export WAV files",()=>ExportMany(picked),"wave"));
+            Add(panel,Btn("Export pack…",()=>OpenPackReview(picked),"board"));
             var tags=Entry("","Add tags");tags.MaxLength=200;
             var prefix=Entry("","Add name prefix");prefix.MaxLength=40;
             Add(panel,Pair(Labeled("Add tags",Field(tags)),Labeled("Prefix",Field(prefix))));

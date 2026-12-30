@@ -4,13 +4,13 @@
 
 A free Windows soundboard and live voice changer. Preview a clip in your headphones, perform it through your chat mic, and get back to a clean voice with one key. No account, subscription or cloud processing.
 
-**[Download the Windows x64 preview](https://github.com/Slulisee/Relay/releases/tag/v0.8.8)** · [Installation and handbook](docs/Handbook.md) · [What's been tested](docs/Testing.md) · [MIT license](LICENSE)
+**[Download the Windows x64 preview](https://github.com/Slulisee/Relay/releases/tag/v0.8.9)** · [Installation and handbook](docs/Handbook.md) · [What's been tested](docs/Testing.md) · [MIT license](LICENSE)
 
 ![Relay's eight starter pads in the Paper theme, rendered in the offline test harness](docs/images/board.png)
 
 ## First sound in headphones
 
-1. Get **RelaySetup.exe** from [Releases](https://github.com/Slulisee/Relay/releases/tag/v0.8.8) and choose **Install Relay**. The installer follows Windows and has a four-language selector. The preview is unsigned. Checksums and a portable ZIP are included with the release.
+1. Get **RelaySetup.exe** from [Releases](https://github.com/Slulisee/Relay/releases/tag/v0.8.9) and choose **Install Relay**. The installer follows Windows and has a four-language selector. The preview is unsigned. Checksums and a portable ZIP are included with the release.
 2. Open **Audio setup → Windows audio**. Choose headphones for the monitor and leave the broadcast output empty. Click **Connect** in the panel.
 3. Click the **headphones** on Glass ping. You should hear a short cue locally. Use **Enable Local** to play the board without a broadcast device.
 
@@ -26,7 +26,20 @@ A free Windows soundboard and live voice changer. Preview a clip in your headpho
 
 Run **Check microphone**, select the correct voice channel and apply the route. Enable the output only when ready. An ordinary pad press now sends audio. The headphones button remains local. **Stop sounds** stops clips, **Clean** removes voice processing. Use a hardware or mixer master mute for privacy because the original Potato mic can return on disconnect.
 
-## New in 0.8.8
+## New in 0.8.9
+
+**Share just the part you meant to send.** Open **Export pack…** on one pad, a selection or a board. The new **Share copy** mode lets you audition each edit and save just the rendered audio under neutral names. For collaboration, **Editable pack** keeps the original recordings and transcripts. [Compare the two options](docs/Handbook.md#share-only-the-audio-you-selected).
+
+**Re-export sensitive cuts made with 0.8.8.** An edited WAV could include excluded samples if two edits used the same cached time values. A very short positive end time could also select the rest of the recording. The fix applies to newly created files. Older board packs contain the original audio by design. [Tests and limits](docs/Testing.md#089-sharing-and-trim-boundaries).
+
+<details>
+<summary>Preview the sharing controls in Graphite</summary>
+
+![Share copy showing three cropped sounds, neutral names and the A1 audition buttons](docs/images/share-copy.png)
+
+</details>
+
+## Muted microphone strip in 0.8.8
 
 **Play a sound while your mic is muted.** In Voicemeeter Potato, mute just the microphone strip. Relay keeps your headphone previews available on A1. To send a pad to B1, turn on **Allow pads with strip 1 muted** in Audio setup, then choose **Enable pads** on the board. The switch starts off. Disarming turns on App mute.
 

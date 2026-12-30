@@ -72,11 +72,7 @@ namespace Relay
             }
             catch(Exception e){Message("Cannot read the clipboard. "+e.Message);}
         }
-        void ExportPack()
-        {
-            var f=new SaveFileDialog{FileName="Relay sounds",Filter="Relay pack|*.relaypack",AddExtension=true,OverwritePrompt=true,DefaultExt=".relaypack"};
-            if(f.ShowDialog(this)==true)app.ExportPack(f.FileName);
-        }
+        void ExportPack(){OpenPackReview(app.Search(""));}
         void ImportPack()
         {
             var f=new OpenFileDialog{Filter=PackFilter,Multiselect=false};

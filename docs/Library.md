@@ -57,9 +57,12 @@ Relay supports twelve non-overlapping local folders outside its own data directo
 ## Perform and export
 
 - Open **… → Now playing** to see active pads across boards. Stop one pad or an exclusive group. **Stop sounds** also cancels upcoming cues. See [Pad mix](PadMix.md) and [Setlists](Setlists.md).
+- Relay verifies the stored audio before rendering a WAV or pack. If the file changed on disk, recover the original from a backup or relink the sound first.
 - For a single WAV, right-click the pad and choose **Export clip**. Choose **Prepare WAV drag** for a temporary file. Drag the dark button to a receiving app that copies files immediately. For DAWs that reference audio in place, export a permanent WAV first. Closing the panel removes the temporary file when possible.
 - For many WAVs, Ctrl+click the pads and open **Edit batch → Export WAV files**. Choose a local parent folder outside Relay data and watched folders. Relay writes a new numbered folder. Multiple sounds with the same name retain their order.
-- Use **Export pack** to share a board. It contains complete source audio including trimmed regions, transcripts, names and edits. It removes local paths and keyboard shortcuts. **Import pack** checks the manifest and media, then shows the proposed board name, overlaps, transcripts, linked voice changes and sample titles. Cancel to discard the staged media. Accept to create a new board without playing a sound. Limits are 5,000 pads, 16 MiB of manifest text, four hours per source and 8 GiB total uncompressed data.
+- For a .relaypack, open **Export pack…** from a single pad, **Edit batch** or the board menu. The default [Share copy](Handbook.md#share-only-the-audio-you-selected) renders one pass of each cut. It uses generic titles unless you opt into pad names. A saved copy can contain the whole recording if you selected the whole file.
+- Choose **Editable pack** only when the other person needs your complete sources, original labels, transcripts, tags and editable settings. Both formats omit keyboard shortcuts and local paths. An editable pack can help recover its matching source files. A rendered copy usually has different audio and a different digest.
+- **Import pack** checks the manifest and media, then shows the proposed board name, overlaps, transcripts, linked voice changes and sample titles. Cancel to discard the staged media. Accept to create a new board without playing a sound. Limits are 5,000 pads, 16 MiB of manifest text, four hours per source and 8 GiB total uncompressed data.
 
 ## Back up and restore
 

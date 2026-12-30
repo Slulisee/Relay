@@ -25,7 +25,7 @@ namespace Relay
         public double Zoom { get {return zoom;} }
         public Waveform(Pad pad, bool editable=false)
         {
-            peaks=pad.Peaks??new float[0];duration=Math.Max(.001,pad.Duration);
+            peaks=pad.Peaks??new float[0];duration=Math.Max(1d/Media.Hz,pad.Duration);
             tint=B(Light?Blend(pad.Color,Ink,.43):pad.Color);trim=editable;
             low=Math.Min(duration,Math.Max(0,pad.Start));high=pad.End>low?Math.Min(duration,pad.End):duration;
             IsHitTestVisible=editable;Focusable=editable;ClipToBounds=true;
@@ -62,6 +62,12 @@ namespace Relay
             high=Math.Max(low+gap,Math.Min(duration,end));
             InvalidateVisual();
             if(notify)SelectionChanged?.Invoke(low,high);
+        }
+        // Text entry and imported trims may be shorter than the drag handle gap.
+        // Reject ranges with no PCM frame instead of expanding a cut.
+        internal bool TrySetCut(double start,double end){
+            if(!(start>=0&&end<=duration&&Math.Round(end*Media.Hz)>Math.Round(start*Media.Hz)))return false;
+            low=start;high=end;InvalidateVisual();return true;
         }
         public void Position(double t)
         {

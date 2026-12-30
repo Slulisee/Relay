@@ -257,6 +257,7 @@ namespace Relay
             int key=review?CheckKey:999999998;
             int me=++nextToken;
             if(me>=1000000000){nextToken=1;me=1;}
+            CancelShareRender();
             int generation=revision,seq=++previewSeq;
             previewToken=me;
             Func<bool> valid=()=>!closing&&!connecting&&State.Attached&&RouteKey()==connectedRoute&&revision==generation&&seq==previewSeq&&(!review||reviewPlayback&&!State.Armed&&!State.Muted&&!CheckingMix);

@@ -510,7 +510,8 @@ namespace Relay
                 Item(app.WantsReady(p.Id)?"Remove from ready list":"Keep ready",()=>ChangeReady(new[]{p},!app.WantsReady(p.Id))),
                 Item("Stop this sound",()=>app.StopPad(p)), Item(p.Favorite?"Remove star":"Star for compact view",()=>Star(p)),
                 Item("Assign MIDI or gamepad",()=>OpenControls(p)),Item("Duplicate",()=>app.Duplicate(p)),Item("Move earlier",()=>app.Move(p,-1)),Item("Move later",()=>app.Move(p,1)),
-                Item("Export clip…",()=>ExportClip(p)),Item("Prepare WAV drag",()=>PrepareDrag(p)), Item("Relink file…",()=>Relink(p)),null,Item("Remove pad…",()=>Remove(p))
+                Item("Export clip…",()=>ExportClip(p)),Item("Export pack…",()=>OpenPackReview(new[]{p})),
+                Item("Prepare WAV drag",()=>PrepareDrag(p)),Item("Relink file…",()=>Relink(p)),null,Item("Remove pad…",()=>Remove(p))
             };
             if(!String.IsNullOrEmpty(p.Group))actions.Insert(6,Item("Stop group",()=>app.StopGroup(p)));
             Pop(button,actions,pointer);

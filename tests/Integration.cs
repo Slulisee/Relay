@@ -82,9 +82,12 @@ namespace Relay
             var wave=Path.Combine(root,"Edited.wav");library.Export(edit,wave);
             var imported=library.Import(wave,c.Board);
             Assert(Math.Abs(imported.Duration-.8/1.5)<.004&&imported.PeakDb<0,"WAV encode and decode");
-            var lng=new Pad{Hash=new string('b',64),Duration=365,Start=1,End=361};
+            var lng=new Pad{Duration=365,Start=1,End=361};
+            string rawSilence=library.Temp(".f32");
+            using(var f=File.Create(rawSilence))f.SetLength(365L*48000*8);
+            lng.Hash=Media.Digest(rawSilence);
             string huge=library.Content(lng.Hash);
-            using(var f=File.Create(huge))f.SetLength(365L*48000*8);
+            File.Move(rawSilence,huge);
             try{
                 library.Export(lng,wave);
                 Assert(new FileInfo(wave).Length==44+360L*48000*4,"Streaming WAV export beyond render cache");

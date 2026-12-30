@@ -1,6 +1,6 @@
 # Build, tests and remaining work
 
-Relay 0.8.8 is a **Windows x64 preview**. Use these results as examples from specific runs. It has separate simulated-host and hardware tests. No test in the default build opens a real audio callback or arms a real microphone.
+Relay 0.8.9 is a **Windows x64 preview**. Use these results as examples from specific runs. It has separate simulated-host and hardware tests. No test in the default build opens a real audio callback or arms a real microphone.
 
 ## Build from a checkout
 
@@ -24,6 +24,21 @@ The last command opens a separate simulation library and synthetic host. Exit th
 The extensions suite runs 50 [OBS checks](../tests/ObsTests.cs) against a fake WebSocket server on loopback. It requires Node.js 22+ and free loopback port 47632. The VST3 build and packaging retrieve pinned interface headers on first use and check a fixed SHA-256 digest. The Stream Deck packaging command installs a pinned Elgato CLI under build. For the optional Windows ML comparison see [voice test requirements](Voices.md). FFmpeg with libopus and a Windows desktop speech recognizer enable the optional codec and dictation checks.
 
 Packaging creates `dist\RelaySetup.exe`, a portable ZIP and SHA256SUMS.txt. The Stream Deck plugin is separate and included in the hashes if built first. Build the installer from a clean checkout. The installer refuses a staging payload whose file list disagrees with its allowlist.
+
+## 0.8.9 sharing and trim boundaries
+
+After building Relay, run the sharing fixtures from the repository root.
+
+```powershell
+.\tests\ShareTests.ps1
+```
+
+- [WAV boundary tests](../tests/ExportBoundaryTests.cs) compare 160 renders against independently cropped controls. They exercise tiny and long sources, warm and deliberately incorrect caches, equal-length shifts, speed, pitch, reverse and fades. A positive end that rounds to zero frames is rejected. Only an explicit zero end represents the rest of the source.
+- [Pack tests](../tests/SharePackTests.cs) compare 224,000 stereo sample values, reopen a separate recipient library, reset edits and check whether original media or text leaked. They exercise a damaged later source, cancellation, reimport, private audition and stopping during preparation.
+- [Manifest checks](../tests/PackManifestTests.cs) reject repeated keys, including escaped and case variants, null rows and invalid IDs before the import dialog. A valid editable board still round-trips with shared media.
+- [Offscreen tests](../tests/ShareUiTests.cs) exercise the export controls on temporary data. Simulated playback checks cannot establish headphone isolation on a physical device.
+
+The new UI defaults to rendered copies. Previously exported WAV files and editable packs keep their original contents. Follow the [sharing guide](Handbook.md#share-only-the-audio-you-selected) to create a fresh file.
 
 ## 0.8.8 muted microphone strip
 

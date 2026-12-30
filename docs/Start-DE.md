@@ -2,7 +2,7 @@
 
 Mit Relay kannst du Sounds über dein Mikrofon abspielen und deine Stimme verändern. Zum Ausprobieren reichen Kopfhörer. Für den Sprachchat brauchst du Voicemeeter Potato oder ein virtuelles Audiokabel.
 
-[Download für Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.8.8) · [Handbuch auf Englisch](Handbook.md) · [Zurück zur Übersicht](../README.md)
+[Download für Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.8.9) · [Handbuch auf Englisch](Handbook.md) · [Zurück zur Übersicht](../README.md)
 
 ## Installation
 
@@ -30,6 +30,16 @@ Beende zuerst Anrufe und Streams. Lass die Live-Ausgabe aus und wähle **Mikrofo
 Zeigen beide Kanäle dasselbe Mikrofonsignal, wähle **Mikro links**. Bei einer Warnung vor Gegenphase verwende nur einen Eingang. Nach einem Mikrofonwechsel prüfst du den Kanal erneut. Unter **B1 prüfen** siehst du auch den Windows-Eingangspegel.
 
 **Alles stoppen** beendet die Sounds. Das Mikrofon kann weiterhin zu hören sein. Für eine sichere Stummschaltung nutze den Schalter am Mikrofon oder den B1-Master in Potato. Eine Aufnahme des Desktops kann auch die Vorschau erfassen.
+
+## Relay 0.8.9 · Nur den Ausschnitt teilen
+
+1. Wähle im Menü des Boards oder eines einzelnen Pads **Paket exportieren…**. Für mehrere Pads markiere sie mit Strg+Klick und wähle **Bearbeiten → Paket exportieren…**.
+2. **Kopie teilen** ist vorausgewählt. Jeder bearbeitete Ausschnitt kommt einmal ins Paket, ohne Transkripte, Tags oder verknüpfte Aktionen. Die Pads heißen `Sound 001`, `Sound 002` usw. Mit **Pad-Namen behalten** übernimmst du ihre bisherigen Namen.
+3. Hör die Ausschnitte über das Kopfhörersymbol an und wähle **Kopie speichern…**.
+
+**Bearbeitbar** enthält die vollständigen Aufnahmen samt weggeschnittenen Teilen, Originalnamen, Transkripten und Tags. Auch Pakete aus 0.8.8 enthalten die vollständigen Aufnahmen.
+
+Bei sehr feinen Schnitten konnte 0.8.8 im WAV einen früheren Ausschnitt oder die ganze Aufnahme speichern. 0.8.9 verwendet die aktuellen Schnittgrenzen und lehnt leere Ausschnitte ab. Exportiere ältere WAV-Dateien vor dem Teilen erneut und hör sie durch.
 
 ## Relay 0.8.8 · Pads bei stummem Mikrofon in Potato
 

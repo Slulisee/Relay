@@ -2,12 +2,12 @@
 
 Start with headphones and a low monitor level. Pick **one** route below. If other people are listening, wait until you can test privately before enabling a send. Even with Relay disarmed, your existing mixer may still carry your microphone.
 
-[Download the Windows build](https://github.com/Slulisee/Relay/releases/tag/v0.8.8) · [Installation](#installation) · [Headphones only](#headphones-only) · [Voicemeeter Potato](#voicemeeter-potato) · [Windows with a virtual cable](#windows-with-a-virtual-cable) · [Troubleshooting](#troubleshooting)
+[Download the Windows build](https://github.com/Slulisee/Relay/releases/tag/v0.8.9) · [Installation](#installation) · [Headphones only](#headphones-only) · [Voicemeeter Potato](#voicemeeter-potato) · [Windows with a virtual cable](#windows-with-a-virtual-cable) · [Troubleshooting](#troubleshooting)
 
 ## Installation
 
 1. Use a Windows 11 x64 PC with desktop audio and .NET Framework 4.8 or later. Windows 10, Windows on ARM, macOS and Linux have no validated release. Windows N users may need the [Media Feature Pack](https://support.microsoft.com/en-us/windows/media-feature-pack-for-windows-n-8622b390-4ce6-43c9-9b42-549e5328e407).
-2. On the [release page](https://github.com/Slulisee/Relay/releases/tag/v0.8.8), expand **Assets** and get **RelaySetup.exe**. The GitHub source archives are for developers. The preview installer is unsigned. If Windows reports an unknown publisher, check the source and verify the download against **SHA256SUMS.txt**. Keep security controls in place.
+2. On the [release page](https://github.com/Slulisee/Relay/releases/tag/v0.8.9), expand **Assets** and get **RelaySetup.exe**. The GitHub source archives are for developers. The preview installer is unsigned. If Windows reports an unknown publisher, check the source and verify the download against **SHA256SUMS.txt**. Keep security controls in place.
 3. Double-click **RelaySetup.exe**. Choose whether to add a desktop shortcut, then **Install Relay**. It installs in `%LOCALAPPDATA%\Programs\Relay` for the current account and adds a Start menu entry. No mixer or driver is installed or reconfigured.
 4. For a portable copy, extract **Relay-Windows-x64.zip** to a writable folder and run **Relay.exe**. Keep the helper programs next to it. Both editions normally use the same local library.
 5. The first launch builds eight starter sounds locally. Press **F1** for the guide. The program opens disarmed. The upper **Connect** button opens **Audio setup**. The panel has a second **Connect** button to apply your route.
@@ -227,7 +227,23 @@ A scene, setlist, shortcut or external button can still reference a deleted pad 
 
 ## Save, move and remove
 
-1. Use the board menu **Export pack** to make a `.relaypack`. A pack includes the full underlying audio for each sound, even when trimmed, and may contain transcripts, tags and custom names. Check them before sharing. Local paths and hotkeys are removed. A pack is a board exchange, not a backup of voice profiles or external controls.
+### Share only the audio you selected
+
+**If you used 0.8.8, re-export sensitive cuts before sending them.** Older board packs carry the complete recordings. In 0.8.8 a cached reverse, pitch or speed edit could reuse the wrong cut, and a tiny positive end time could be interpreted as the end of the file. Updating Relay leaves already exported files unchanged.
+
+1. For one pad, right-click it and choose **Export pack…**. For several, Ctrl+click the pads and use **Edit batch → Export pack…**. The board menu exports the board. Check the count and names in the review even if you were searching.
+2. Keep **Share copy** selected. Check each source cut and output duration. Click the headphones to hear one pass of the actual rendered audio on your monitor. You can save the pack with no device connected.
+3. By default the receiver sees **Shared sounds** with **Sound 001**, **Sound 002** and so on. Turn on **Keep pad names** only after reviewing the names. The audio itself can still contain identifying speech.
+4. Choose **Save copy…** and select a location outside the Relay data folder. **Cancel export** can stop the job before the final file is published. Send the resulting `.relaypack` yourself. Relay sends nothing over the network.
+5. The recipient chooses **Import pack** and reviews the proposed board before accepting. A naming conflict creates a new board. Resetting trims on a shared copy can only reveal the samples you exported.
+
+Share copy renders a single stereo pass at 48 kHz with the trim, reverse, speed, pitch, gain, normalization, pan and fades applied. It omits the original recording outside the cut, transcript, tags, usage history, local paths, hotkeys and linked actions. Loop repeats and live microphone, ducking, monitor or output routing are excluded. Both edited channels are saved as they are for WAV export. If the selection spans the whole file, all of its audio will be included.
+
+**Editable pack → Save originals…** includes the entire source, even audio outside the cuts. It retains names, transcripts, tags, edits and playback settings for collaboration. Use it only when the recipient should have those originals. [More export choices and limits](Library.md#perform-and-export).
+
+### Back up or restore a library
+
+1. Keep a separate backup for voice profiles, device preferences and controls. A board pack only moves the sounds on that board.
 2. Use **Import pack**. Review the proposed name, transcripts and voice actions. Click OK to make a separate board. Reassign hotkeys. Before a major change, close Relay and back up the entire `%LOCALAPPDATA%\Relay` folder. Restore that folder while the app is closed. Keep your copy private.
 3. To update, quit Relay from the tray, save a backup and run the newer installer. Keep all portable files from the same version. To go back, use an earlier package with its matching data backup.
 4. To remove an installed copy, close Relay and use **Settings → Apps → Installed apps → Relay → Uninstall**. For portable use, remove the extracted program folder. Both leave the local library in place. Restore the original input inside your chat app. Manage external drivers separately.

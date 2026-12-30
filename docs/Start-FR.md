@@ -2,7 +2,7 @@
 
 Relay permet de déclencher des sons et de transformer votre voix. Pour commencer, un casque suffit. Pour envoyer le résultat à une application de discussion, utilisez Voicemeeter Potato ou un câble audio virtuel.
 
-[Télécharger pour Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.8.8) · [Manuel en anglais](Handbook.md) · [Accueil](../README.md)
+[Télécharger pour Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.8.9) · [Manuel en anglais](Handbook.md) · [Accueil](../README.md)
 
 ## Installation
 
@@ -30,6 +30,16 @@ Quittez les appels et arrêtez les diffusions. Laissez la sortie désactivée et
 Si les deux canaux portent le même micro, choisissez le canal gauche. En cas d’opposition de phase, gardez un seul canal. Après avoir changé de micro, vérifiez le canal à nouveau. **Vérifier B1** affiche aussi le niveau d’entrée Windows.
 
 **Tout arrêter** interrompt les sons. Le micro peut rester audible. Pour un échange privé, coupez le micro sur le matériel ou sur le bus principal B1 de Potato. Une capture du son du bureau peut inclure les aperçus au casque.
+
+## Relay 0.8.9 · Partager uniquement les extraits choisis
+
+1. Dans le menu du tableau ou d’un seul pad, choisissez **Exporter un pack…**. Pour plusieurs pads, sélectionnez-les avec Ctrl+clic puis choisissez **Modifier → Exporter un pack…**.
+2. Relay sélectionne **Copie à partager** par défaut. Le pack contient chaque extrait monté une seule fois, sans transcriptions, étiquettes ni actions associées. Les pads s’appellent `Sound 001`, `Sound 002`, etc. Activez **Conserver les noms** pour garder les noms d’origine.
+3. Cliquez sur l’icône du casque pour écouter chaque extrait, puis sur **Enregistrer la copie…**.
+
+Le **Pack modifiable** contient les enregistrements complets, y compris les passages coupés, ainsi que les noms d’origine, les transcriptions et les étiquettes. Les packs créés avec la version 0.8.8 contiennent aussi les enregistrements complets.
+
+Pour des coupes très fines, la version 0.8.8 pouvait enregistrer dans le WAV un extrait précédent ou l’enregistrement entier. La version 0.8.9 respecte les limites actuelles et refuse les extraits vides. Avant de partager un ancien WAV, exportez-le à nouveau et écoutez-le.
 
 ## Relay 0.8.8 · Utiliser les pads avec le micro coupé dans Potato
 

@@ -211,7 +211,9 @@ namespace Relay
             p.CooldownMs=Wire.Clamp(p.CooldownMs,0,60000);
             p.MaxCopies=Math.Max(1,Math.Min(16,p.MaxCopies));
             if(p.SceneVoice<-1||p.SceneVoice>=Voices.Length)p.SceneVoice=-1;
+            Media.CheckTrim(p);
             p.Start=Wire.Clamp(p.Start,0,p.Duration);p.End=Wire.Clamp(p.End,0,p.Duration);
+            Media.SelectionFrames(p,(long)Math.Round(p.Duration*Media.Hz),out _,out _);
             if(Media.Seconds(p)<1.0/48000)throw new InvalidDataException("Check the selected trim range and speed.");
             if(Media.Baked(p)&&Math.Max(Media.Seconds(p),Media.Seconds(p)*p.Speed)>Media.MaxBytes/384000d)throw new InvalidDataException("Trim pitch, speed and reverse edits to under 349 seconds.");
         }
@@ -525,6 +527,19 @@ namespace Relay
         // already belong to a different board, a missing pad or an undo entry.
         void ReleaseUnusedImports(HashSet<string> created){
             if(created.Count==0)return;
+            // A moved file can repair older references even if the new
+            // import later fails. Undo snapshots may own the same audio.
+            if(!closing){
+                bool repaired=false,ready=false;
+                foreach(var pad in Pads){
+                    if(!pad.Missing||!created.Contains(pad.Hash))continue;
+                    pad.Missing=false;repaired=true;ready|=WantsReady(pad.Id);
+                }
+                foreach(var snapshot in history)foreach(var pad in snapshot.Pads)
+                    if(pad.Missing&&created.Contains(pad.Hash))pad.Missing=false;
+                if(ready)PrepareReady();
+                if(repaired)Refresh();
+            }
             foreach(var pad in Pads){
                 created.Remove(pad.Hash);
                 if(created.Count==0)return;
@@ -629,7 +644,8 @@ namespace Relay
             });
         }
         public void ExportClip(Pad p,string path){
-            Job("Exporting WAV",async ()=>{await Offline.Track(Task.Run(()=>media.Export(p,path,Offline)));Message("Saved "+Path.GetFileName(path));});
+            var clip=p.Clone();
+            Job("Exporting WAV",async ()=>{await Offline.Track(Task.Run(()=>media.Export(clip,path,Offline)));Message("Saved "+Path.GetFileName(path));});
         }
         sealed class Pack
         {
@@ -637,44 +653,6 @@ namespace Relay
             public string Board;
             public List<Pad> Pads;
             public Pack(){}
-        }
-        public void ExportPack(string path){
-            var selected=Search("").Select(p=>p.Clone()).ToList();
-            if(selected.Count==0){Message("This board is empty.");return;}
-            string board=Board;
-            Job("Packing board",async ()=>{
-                await Offline.Track(Task.Run(()=>WritePack(path,board,selected)));
-                Message("Board exported with embedded media.");
-            });
-        }
-        internal void WritePack(string path,string board,List<Pad> selected){
-            string temp=Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path)),".relay-"+Guid.NewGuid().ToString("N")+".tmp");
-            try{
-                var clean=new List<Pad>();
-                foreach(var src in selected){
-                    var p=src.Clone();p.File=p.Source=p.Key="";if(p.Artwork<0)p.Artwork=(p.Id-1)%8;p.Uses=0;p.LastUsed=0;p.Peaks=new float[0];clean.Add(p);
-                }
-                byte[] json=Encoding.UTF8.GetBytes(Wire.Json(new Pack{Version=1,Board=board,Pads=clean}));
-                if(clean.Count==0||clean.Count>5000||json.Length>16*1024*1024||
-                   clean.Select(x=>x.Hash).Distinct().Sum(hash=>new FileInfo(media.Content(hash)).Length)+json.Length>8L*1024*1024*1024)
-                    throw new InvalidDataException("Split this board into smaller packs.");
-                using(var fs=File.Open(temp,FileMode.CreateNew))
-                using(var zip=new ZipArchive(fs,ZipArchiveMode.Create)){
-                    var manifest=zip.CreateEntry("manifest.json");
-                    using(var w=manifest.Open())w.Write(json,0,json.Length);
-                    foreach(string hash in clean.Select(p=>p.Hash).Distinct()){
-                        Offline.Checkpoint();
-                        using(var dest=zip.CreateEntry("Media/"+hash+".f32",CompressionLevel.Fastest).Open())
-                        using(var src=File.OpenRead(media.Content(hash))){
-                            if(src.Length<=0||src.Length>Media.MaxAsset||Media.Digest(media.Content(hash))!=hash)
-                                throw new IOException("Asset failed verification.");
-                            src.CopyTo(dest);
-                        }
-                    }
-                }
-                Offline.Checkpoint();
-                if(File.Exists(path))File.Replace(temp,path,null);else File.Move(temp,path);
-            }finally{if(File.Exists(temp))File.Delete(temp);}
         }
         internal Func<string,List<Pad>,bool> ReviewPack;
         public void ImportPack(string path){
@@ -715,12 +693,22 @@ namespace Relay
                     byte[] data=new byte[(int)entry.Length];int read=0,n;
                     while(read<data.Length&&(n=input.Read(data,read,data.Length-read))!=0)read+=n;
                     if(read!=data.Length||input.ReadByte()!=-1)throw new InvalidDataException("Invalid manifest size.");
-                    pack=Wire.Read<Pack>(new UTF8Encoding(false,true).GetString(data).TrimStart('\ufeff'));
+                    try{
+                        string json=new UTF8Encoding(false,true).GetString(data).TrimStart('\ufeff');
+                        PackManifest.Validate(json);
+                        pack=Wire.Read<Pack>(json);
+                    }catch(Exception e)when(e is ArgumentException||e is InvalidOperationException||
+                        e is FormatException||e is OverflowException){
+                        throw new InvalidDataException("Invalid board manifest.",e);
+                    }
                 }
-                if(pack==null||pack.Version!=1||pack.Pads==null||pack.Pads.Count==0||pack.Pads.Count>5000)
+                if(pack==null||pack.Version!=1||String.IsNullOrWhiteSpace(pack.Board)||pack.Pads==null||pack.Pads.Count==0||pack.Pads.Count>5000)
                     throw new InvalidDataException("This board needs a compatible Relay version.");
                 var valid=new HashSet<string>{"manifest.json"};long bytes=0;
-                foreach(var p in pack.Pads) {media.Content(p.Hash);valid.Add("Media/"+p.Hash+".f32");}
+                foreach(var p in pack.Pads){
+                    if(p==null||p.Id<1||p.Id>=Storage.FirstPreviewId)throw new InvalidDataException("Invalid board manifest.");
+                    media.Content(p.Hash);valid.Add("Media/"+p.Hash+".f32");
+                }
                 foreach(var e in zip.Entries){
                     if(!valid.Remove(e.FullName)||e.Length<=0||e.Length>Media.MaxAsset||(bytes+=e.Length)>8L*1024*1024*1024)
                         throw new InvalidDataException("Unsafe, duplicate or oversized board content.");
@@ -731,7 +719,7 @@ namespace Relay
                     foreach(var g in pack.Pads.GroupBy(p=>p.Hash)){
                         Offline.Checkpoint();
                         var raw=zip.GetEntry("Media/"+g.Key+".f32");
-                        string tmp=media.Temp(".f32");staged.Add(tmp,g.Key);
+                        string tmp=CheckFile(".f32");staged.Add(tmp,g.Key);
                         using(var input=raw.Open())using(var output=File.Open(tmp,FileMode.CreateNew)){
                             var buffer=new byte[65536];int n;long written=0;
                             while((n=input.Read(buffer,0,buffer.Length))>0){if((written+=n)>raw.Length)throw new InvalidDataException("Invalid entry size.");output.Write(buffer,0,n);}

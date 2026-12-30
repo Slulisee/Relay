@@ -87,20 +87,41 @@ namespace Relay
             meta.ToolTip=String.IsNullOrEmpty(draft.Source)?Loc.Text("Local source"):draft.Source;
             Add(content,meta,8);
             var wave=new Waveform(draft,true){Height=95};Add(content,wave,9);
-            var start=Entry(draft.Start.ToString("0.###",Inv),"Start in seconds");
-            var end=Entry(wave.High.ToString("0.###",Inv),"End in seconds");
+            var start=Entry("","Start in seconds");
+            var end=Entry("","End in seconds");
             var selection=T("",12,Mint,true);
-            Action redraw=()=>{
-                draft.Start=wave.Low;draft.End=wave.High>=draft.Duration-1.0/96000?0:wave.High;
-                start.Text=wave.Low.ToString("0.#####",Inv);end.Text=wave.High.ToString("0.#####",Inv);
-                selection.Text=Time((wave.High-wave.Low)/Math.Max(.25,draft.Speed))+" selected";
+            Ui.LiveRegion(selection);
+            string startLabel="",endLabel="";
+            void ShowCut(){
+                start.Text=startLabel=draft.Start.ToString("0.######",Inv);
+                double high=draft.End==0?draft.Duration:draft.End;
+                end.Text=endLabel=high.ToString("0.######",Inv);
+                selection.Foreground=B(Mint);
+                double seconds=(high-draft.Start)/Math.Max(.25,draft.Speed);
+                selection.Text=seconds<.05?Math.Round((Math.Round(high*Media.Hz)-Math.Round(draft.Start*Media.Hz))/Math.Max(.25,draft.Speed)).ToString(Inv)+" frames selected":Time(seconds)+" selected";
+            }
+            wave.SelectionChanged+=(low,high)=>{
+                draft.Start=low;draft.End=high>=draft.Duration?0:high;ShowCut();
             };
-            wave.SelectionChanged+=(low,high)=>redraw();redraw();
-            Action sync=()=>{wave.Set(Num(start,wave.Low),Num(end,wave.High));redraw();};
+            ShowCut();
+            bool SyncCut(){
+                // Unchanged labels are display values only. Re-parsing them can
+                // move a cut across a sample boundary, even with six decimals.
+                double low=start.Text==startLabel?draft.Start:Num(start,double.NaN);
+                bool sameEnd=end.Text==endLabel;
+                double high=sameEnd?(draft.End==0?draft.Duration:draft.End):Num(end,double.NaN);
+                if(!(high<=draft.Duration)||!wave.TrySetCut(low,high)){
+                    selection.Text="Select a nonempty audio range.";selection.Foreground=B(Red);
+                    Ui.Announce(selection);return false;
+                }
+                draft.Start=low;
+                if(!sameEnd)draft.End=high==draft.Duration?0:high;
+                ShowCut();return true;
+            }
             foreach(var value in new[]{start,end})
             {
-                value.LostKeyboardFocus+=(s,e)=>sync();
-                value.PreviewKeyDown+=(s,e)=>{if(e.Key==Key.Enter){sync();e.Handled=true;}};
+                value.LostKeyboardFocus+=(s,e)=>SyncCut();
+                value.PreviewKeyDown+=(s,e)=>{if(e.Key==Key.Enter){SyncCut();e.Handled=true;}};
             }
             var leftCol=Columns(-1,9,-1,9,106);Put(leftCol,Labeled("Start · sec",Field(start)));Put(leftCol,Labeled("End · sec",Field(end)),2);
             var zoomButton=Btn("1×",()=>wave.Magnify(wave.Zoom>=16?1:wave.Zoom*2));Loc.Tip(zoomButton,"Zoom in or reset. Scroll over the waveform to zoom, Shift + scroll to pan.");
@@ -110,11 +131,13 @@ namespace Relay
             };
             Put(leftCol,Col(Label("Zoom"),zoomButton),4);Add(content,leftCol,2);
             var silence=Btn("Trim silence",null);var snap=Btn("Snap",()=>{
+                if(!SyncCut())return;
                 try {wave.Set(Snap(draft,wave.Low),Snap(draft,wave.High),true);}
                 catch(Exception e){Message("Snap unavailable. "+e.Message);}
             });
             Loc.Tip(snap,"Snap trim points to nearby zero crossings");
             silence.Click+=async(s,e)=>{
+                if(!SyncCut())return;
                 silence.IsEnabled=false;
                 try
                 {
@@ -157,7 +180,7 @@ namespace Relay
             Add(content,Note("Preview uses headphone pan and ignores both sends. WAV exports include pan. Volume lock protects levels, pan and normalization.",Muted,12),6);
             Add(content,Pair(Tune("Fade in",0,2000,draft.FadeInMs,1,Ms,x=>draft.FadeInMs=x),Tune("Fade out",0,2000,draft.FadeOutMs,1,Ms,x=>draft.FadeOutMs=x)));
             Add(content,Pair(Switch("Duck for speech",draft.DuckUnderSpeech,v=>draft.DuckUnderSpeech=v),Switch("Reverse",draft.Reverse,v=>draft.Reverse=v)));
-            Add(content,Pair(Tune("Speed",.25,4,draft.Speed,.05,x=>x.ToString("0.##",Inv)+"×",x=>{draft.Speed=x;redraw();}),Tune("Pitch",-12,12,draft.Pitch,.5,Semitones,x=>draft.Pitch=x)));
+            Add(content,Pair(Tune("Speed",.25,4,draft.Speed,.05,x=>x.ToString("0.##",Inv)+"×",x=>{draft.Speed=x;SyncCut();}),Tune("Pitch",-12,12,draft.Pitch,.5,Semitones,x=>draft.Pitch=x)));
             var colors=new UniformGrid{Columns=8};
             var buttons=new List<Button>();
             Action repaint=()=>{
@@ -209,20 +232,22 @@ namespace Relay
             Section(content,"Manage");
             Add(content,Pair(Btn("Duplicate",()=>{app.Duplicate(original);ClosePanel();}),Btn("Relink",()=>Relink(original))));
             Add(content,Pair(Btn("Move earlier",()=>app.Move(original,-1)),Btn("Move later",()=>app.Move(original,1))));
-            Action collect=()=>{
-                sync();draft.Name=name.Text.Trim();draft.Start=wave.Low;
-                draft.End=wave.High>=draft.Duration-1.0/96000?0:wave.High;
+            bool Collect(){
+                if(!SyncCut()){Message("Select a nonempty audio range.");return false;}
+                draft.Name=name.Text.Trim();
                 draft.Tags=tags.Text.Trim();draft.Group=group.Text.Trim();draft.Transcript=transcript.Text.Trim();
-            };
-            Add(content,Btn("Listen as caller",()=>{collect();OpenCaller(draft.Clone());},"phones",LilacDim,Lilac,"Hear the edited sound in a simulated voice call on "+Monitor));
-            Add(content,Pair(Btn("Export WAV",()=>{collect();ExportClip(draft.Clone());}),Btn("Remove pad",()=>Remove(original),null,RedDim,Red)));
-            var audition=new EditAudition(this,draft,collect,()=>app.StopDraft(draftToken));
+                return true;
+            }
+            Add(content,Btn("Listen as caller",()=>{if(Collect())OpenCaller(draft.Clone());},"phones",LilacDim,Lilac,"Hear the edited sound in a simulated voice call on "+Monitor));
+            Add(content,Pair(Btn("Export WAV",()=>{if(Collect())ExportClip(draft.Clone());}),Btn("Remove pad",()=>Remove(original),null,RedDim,Red)));
+            var audition=new EditAudition(this,draft,Collect,()=>app.StopDraft(draftToken));
             var preview=Btn("Preview",()=>{
                 if(!audition.Active&&app.IsPreview(original)){app.StopPreview();return;}
-                audition.Cancel();collect();draftToken=app.PreviewDraft(draft,loops());
+                audition.Cancel();if(Collect())draftToken=app.PreviewDraft(draft,loops());
             },"phones",LilacDim,Lilac);
             var save=Btn("Save",()=>{
-                collect();if(String.IsNullOrWhiteSpace(draft.Name)){Message("Choose a name for the pad.");name.Focus();return;}
+                if(!Collect())return;
+                if(String.IsNullOrWhiteSpace(draft.Name)){Message("Choose a name for the pad.");name.Focus();return;}
                 if(draft.Duration<=0||wave.High<=wave.Low){Message("Select a nonempty audio range.");return;}
                 string conflict=KeyConflict(draft.Key,draft.Id);
                 if(conflict!=null){Message("Shortcut already used by "+conflict+". Choose another.");return;}

@@ -124,7 +124,7 @@ namespace Relay
                     WriteOrder();db.Set("seed","1");
                 });
             }
-            if(db.Read("release")!="0.8.8")db.Set("release","0.8.8");
+            if(db.Read("release")!="0.8.9")db.Set("release","0.8.9");
             PrimeSearch();
             buildShell?.Invoke();
         }
@@ -493,7 +493,7 @@ namespace Relay
             ClearTalk();ResetGestures();
             CancelSetlist(bulkStop:true);
             CancelScene(bulkStop:true);
-            revision++;entries.Clear();previewToken=0;heldPads.Clear();pendingPads.Clear();
+            CancelShareRender();revision++;entries.Clear();previewToken=0;heldPads.Clear();pendingPads.Clear();
             if(voiceHolds.Count>0){
                 int previous=CurrentVoice();voiceHolds.Clear();
                 if(previous!=CurrentVoice())UpdateVoice();
@@ -610,7 +610,7 @@ namespace Relay
             if(closing)return;
             CancelCheck(true);
             InvalidateCaptureReview();
-            closing=true;SetShortcutRoute(null);Offline.Close();preloading?.Cancel();clock?.Stop();saveTimer?.Stop();CloseWatchers();
+            closing=true;CancelExport();CancelShareRender();SetShortcutRoute(null);Offline.Close();preloading?.Cancel();clock?.Stop();saveTimer?.Stop();CloseWatchers();
             CancelSetlist(bulkStop:true);
             CancelScene(bulkStop:true);
             CancelLoopback();

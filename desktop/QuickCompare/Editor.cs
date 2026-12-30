@@ -18,7 +18,8 @@ namespace Relay
             readonly MainWindow window;
             readonly Controller app;
             readonly Pad draft;
-            readonly Action collect,stopDirect;
+            readonly Func<bool> collect;
+            readonly Action stopDirect;
             readonly Button a,b,stop;
             readonly TextBlock status;
             readonly FrameworkElement panel;
@@ -31,7 +32,7 @@ namespace Relay
             int current=-1,token;
             internal bool OriginalActive=>current==0;
             internal bool Active=>current>=0;
-            internal EditAudition(MainWindow window,Pad draft,Action collect,Action stopDirect){
+            internal EditAudition(MainWindow window,Pad draft,Func<bool> collect,Action stopDirect){
                 this.window=window;this.draft=draft;this.collect=collect;this.stopDirect=stopDirect;
                 app=window.app;panel=window.openPanel;
                 a=Btn("A · Original",()=>Choose(0));
@@ -83,7 +84,7 @@ namespace Relay
                 if(closed||draft.Missing)return;
                 if(current==side){Cancel();return;}
                 Cancel();stopDirect();
-                collect();
+                if(!collect())return;
                 if(!app.QuickReady){
                     Report(app.State.Attached?"Finish the current recording or preview first.":"Connect a headphone monitor to preview.",Gold);
                     return;
