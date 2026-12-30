@@ -52,7 +52,14 @@ namespace Relay
             s.Cues.Add(new SceneCue{At=51,Id=4});
             Func<Scene,int,float[]> render=(plan,ms)=>new SceneAudition(plan,ms,0,new[]{pad},config,media).Render(input,CancellationToken.None);
             var expected=render(s,710);
-            Check(Peak(expected,0,52)==0&&Peak(expected,53,91)>.011&&Peak(expected,94,131)==0&&Peak(expected,133,170)>.011,"trimmed loop at odd time");
+            // The 10–90 ms trim of the two halves leaves 40 ms on and
+            // 40 ms off. Check every frame up to the held release.
+            for(int i=0;i<710*48;i++){
+                bool audible=i>=51*48&&(i-51*48)%(80*48)<40*48;
+                if(audible?expected[i]<=.011f:expected[i]!=0)
+                    throw new InvalidOperationException("Trimmed loop mismatch at frame "+i);
+            }
+            Check(true,"trimmed loop at odd time, exactly frame 2448 and 80 ms cycles");
             Check(Peak(expected,714,740)>.011&&Peak(expected,756,3000)==0,"held release changes loop to exactly one ending");
             var snapshot=new SceneAudition(s,710,0,new[]{pad},config,media);
             pad.LiveSend=0;config.LiveDb=-60;s.Cues.Clear();

@@ -19,6 +19,9 @@ if($LASTEXITCODE){throw 'Native transport smoke failed'}
 & "$root\tests\SceneEndTests.ps1"
 & "$root\tests\SceneActionTests.ps1"
 & "$root\tests\SceneRampTests.ps1"
+& "$root\tests\SceneClockTests.ps1"
+& python "$root\native\tests\ClockProtocol.py" "$root\build\Relay\RelayEngine.exe" $hostId
+if($LASTEXITCODE){throw 'Audio clock protocol failed'}
 & "$root\tests\SceneSpeechTests.ps1"
 & "$root\tests\SearchMatchTests.ps1"
 & "$root\tests\MediaPrefixTests.ps1"

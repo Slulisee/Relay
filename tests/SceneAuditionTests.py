@@ -41,10 +41,10 @@ def ramps():
     x=result(packet([(0,0,0),(0,6,0,0,100),(111,6,0,2000,1)],pads))
     for i in range(4800):
         assert near(x[i],.125*(1-(i+1)/4800)),(i,x[i])
-    assert not any(x[4799:112*48])
+    assert not any(x[4799:111*48])
     for i in range(48):
-        assert near(x[112*48+i],.25*(i+1)/48)
-    assert all(v==.25 for v in x[113*48:])
+        assert near(x[111*48+i],.25*(i+1)/48)
+    assert all(v==.25 for v in x[112*48:])
     print("PASS same-tick start, 4800-sample ramp, held zero, odd cue and one-ms rise")
     # A ramp applies only to its own copies that exist at the cue. A later
     # start is independent, a later ramp must retarget each from its own gain.
@@ -77,7 +77,7 @@ def test():
     events=[(0,0,0),(111,0,1),(200,2,1),(298,0,2),(375,1,2),(499,3,0),(1700,4,0),(1700,5,3)]
     p=[sound(loop=True),sound(.03),sound(.02,loop=True,link=2),sound(.12,loop=True,link=2)]
     x=result(packet(events,p,labels))
-    for ms,sample in [(0,.03),(111,.03),(112,.06),(148,.03),(204,.05),(300,.09),(385,.05),
+    for ms,sample in [(0,.03),(110,.03),(111,.06),(148,.03),(204,.05),(300,.09),(385,.05),
                       (498,.05),(500,.03),(1699,.03),(1708,.14),(1722,.02),(2999,.02)]:
         assert near(x[48*ms],sample),(ms,x[48*ms],sample)
     assert result(packet(events,p,labels))==x

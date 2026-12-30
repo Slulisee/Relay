@@ -57,6 +57,9 @@ namespace Relay
                 Restore(before);Settings.WatchedFolders=before.Watches;Settings.AppBoards=before.Profiles;
                 Message("Library unchanged · "+e.Message);return false;
             }
+            // A scheduled fade must never run after its pad has been locked
+            // or replaced. Keep unrelated scenes and failed edits untouched.
+            if(activeScenes.Count!=0)CancelChangedAudioPlans();
             bag.Clear();HotkeysChanged?.Invoke();Refresh();Preload();
             return true;
         }

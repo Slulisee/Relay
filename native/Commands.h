@@ -59,6 +59,8 @@ class Controller {
     std::string onControl(std::packaged_task<std::string()> task);
     std::string endMix(const std::string& path,uint64_t flags);
     std::string dispatch(const Args&,std::unique_ptr<Clip>&,uint64_t);
+    Command playCommand(const Args&,uint64_t flags,bool timed);
+    std::string scheduleScene(const Args&,uint64_t flags);
     std::string status()const;
     std::string close();
     std::string open();

@@ -2,13 +2,17 @@
 
 Mit Relay kannst du Sounds über dein Mikrofon abspielen und deine Stimme verändern. Zum Ausprobieren reichen Kopfhörer. Für den Sprachchat brauchst du Voicemeeter Potato oder ein virtuelles Audiokabel.
 
-[Download für Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.8.4) · [Handbuch auf Englisch](Handbook.md) · [Zurück zur Übersicht](../README.md)
+[Download für Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.8.5) · [Handbuch auf Englisch](Handbook.md) · [Zurück zur Übersicht](../README.md)
 
 ## Installation
 
 1. Lade unter **Assets** die Datei **RelaySetup.exe** und die Prüfsummen **SHA256SUMS.txt** herunter. Diese Vorabversion ist unsigniert. Öffne PowerShell im Downloadordner und vergleiche die Ausgabe von `Get-FileHash .\RelaySetup.exe` mit der Zeile für den Installer.
 2. Öffne die EXE und wähle **Relay installieren**. Alternativ kannst du **Relay-Windows-x64.zip** vollständig entpacken und **Relay.exe** starten. Beide Varianten speichern deine Bibliothek unter `%LOCALAPPDATA%\Relay`.
 3. Über das Reglersymbol oben rechts gelangst du zu **Preferences → Appearance & language → Language → Deutsch**. Unter **Einstellungen → Design & Sprache** kannst du auch Farben, Pad-Größe und Bewegungen anpassen. Standardmäßig zeichnet Relay die Oberfläche ohne GPU, um Arbeitsspeicher zu sparen. Mit **GPU nach Neustart** kannst du die Hardwarebeschleunigung einschalten. Beende Relay dafür über das Symbol im Infobereich und öffne es erneut.
+
+## Kurze Sounds präzise starten
+
+Unter **Szenen → Neue Szene → Audiotakt** steuert die Audio-Engine die Einsätze, Blenden und Stopps. Klicke auf eine Marke zum Bearbeiten. Im Zeitfeld verschieben ↑ und ↓ den Start um 1 ms, mit Umschalt um 10 ms. Für lange Dateien, Stimmwechsel und Sounds mit Wartezeit bleibt der Audiotakt aus. [Beispiel mit Bild](Scenes.md#keep-short-cues-in-time)
 
 ## Erst mal nur auf dem Kopfhörer
 

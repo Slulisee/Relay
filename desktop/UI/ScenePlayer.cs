@@ -27,7 +27,7 @@ namespace Relay
         public int Id,Duration=5000,ReleasePadId;
         public int PickSeed=Guid.NewGuid().GetHashCode()&Int32.MaxValue;
         public string Name="",Key="";
-        public bool Hold;
+        public bool Hold,AudioClock;
         public List<SceneCue> Cues=new List<SceneCue>();
         public Scene Copy()
         {
@@ -42,6 +42,7 @@ namespace Relay
         sealed class SceneRun
         {
             internal Scene Plan;
+            internal AudioPlan Clock;
             internal bool Private,SuppressVoice,Ending;
             internal IntPtr Focus;
             internal string Input;
@@ -66,7 +67,7 @@ namespace Relay
         DispatcherTimer sceneTimer;
         internal Scene RunningScene {get{return sequence?.Plan;}}
         internal bool PrivateScene {get{return sequence!=null&&sequence.Private;}}
-        internal long ScenePosition {get{return sequence==null?0:time.ElapsedMilliseconds-sequence.Start;}}
+        internal long ScenePosition {get{return sequence==null?0:sequence.Clock!=null?sequence.Clock.Position:time.ElapsedMilliseconds-sequence.Start;}}
 
         internal string SceneIssue(Scene plan)
         {
@@ -120,7 +121,7 @@ namespace Relay
                 }
                 if(choices.Count!=0)return "Missing sound #"+choices.First()+". Relink or remove this cue.";
             }
-            return null;
+            return plan.AudioClock?ClockIssue(plan):null;
         }
         internal bool SaveScene(Scene plan)
         {
@@ -175,7 +176,7 @@ namespace Relay
             }
             return deliberate=>{
                 if(!activeScenes.Contains(run))return;
-                bool play=deliberate&&run.Plan.ReleasePadId>0&&time.ElapsedMilliseconds-run.Start<run.Plan.Duration&&
+                bool play=deliberate&&(run.Clock==null||run.Clock.Accepted)&&run.Plan.ReleasePadId>0&&time.ElapsedMilliseconds-run.Start<run.Plan.Duration&&
                     (run.Index==run.Plan.Cues.Count||time.ElapsedMilliseconds-run.Start<=run.Plan.Cues[run.Index].At+250)&&
                     EndingAllowed(run);
                 CancelScene(id);
@@ -233,12 +234,14 @@ namespace Relay
             CancelEndings(plan.Id);
             int[] nextSeeds;
             var prepared=ResolveScene(plan,out nextSeeds);
-            activeScenes.Add(new SceneRun{Plan=prepared,NextSeeds=nextSeeds,Private=preview,Start=time.ElapsedMilliseconds});
+            var added=new SceneRun{Plan=prepared,NextSeeds=nextSeeds,Private=preview,Start=time.ElapsedMilliseconds};
+            activeScenes.Add(added);
             if(sceneTimer==null)
             {
                 sceneTimer=new DispatcherTimer(DispatcherPriority.Input);
                 sceneTimer.Tick+=(s,e)=>RunCues();
             }
+            if(!preview&&plan.AudioClock)StartAudioPlan(added);
             RunCues();
             Meters?.Invoke();
         }
@@ -255,14 +258,16 @@ namespace Relay
         void ScheduleScenes(){
             sceneTimer?.Stop();
             if(activeScenes.Count==0)return;
-            long next=activeScenes.Min(run=>run.Start+(run.Index>=run.Plan.Cues.Count?run.Plan.Duration:run.Plan.Cues[run.Index].At));
-            foreach(var run in activeScenes)if(run.Prompt!=null)next=Math.Min(next,run.PromptUntil);
+            long check=time.ElapsedMilliseconds+40;
+            long next=activeScenes.Min(run=>run.Clock!=null?check:run.Start+(run.Index>=run.Plan.Cues.Count?run.Plan.Duration:run.Plan.Cues[run.Index].At));
+            foreach(var run in activeScenes)if(run.Clock==null&&run.Prompt!=null)next=Math.Min(next,run.PromptUntil);
             if(activeScenes.Any(r=>r.Focus!=IntPtr.Zero))next=Math.Min(next,time.ElapsedMilliseconds+120);
             sceneTimer.Interval=TimeSpan.FromMilliseconds(Math.Max(1,next-time.ElapsedMilliseconds));
             sceneTimer.Start();
         }
         void AdvanceScene(SceneRun run){
             if(run.Focus!=IntPtr.Zero&&run.Focus!=SceneFocus()){CancelScene(run.Plan.Id);return;}
+            if(run.Clock!=null){PollAudioPlan(run);return;}
             long position=time.ElapsedMilliseconds-run.Start;
             if(position>=run.Plan.Duration){CancelScene(run.Plan.Id);return;}
             if(run.Prompt!=null&&time.ElapsedMilliseconds>=run.PromptUntil)run.Prompt=null;
@@ -318,6 +323,7 @@ namespace Relay
             if(activeScenes.Count==0)return;
             foreach(var run in activeScenes.Where(x=>id==0||x.Plan.Id==id).ToArray()){
                 activeScenes.Remove(run);
+                if(run.Clock!=null){CancelAudioPlan(run.Clock);continue;}
                 if(bulkStop){run.Tokens.Clear();run.PendingRamps?.Clear();continue;}
                 ReleaseSceneSounds(run);
                 if(!run.Private&&voiceHolds.Any(v=>v.Key==run.Source))HoldVoice(run.Source,0,false);

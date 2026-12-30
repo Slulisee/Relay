@@ -105,7 +105,7 @@ struct Play {
         if(clip){clip->refs.fetch_sub(1,std::memory_order_release);clip=nullptr;}
     }
 };
-enum class Op {Trigger, StopId, StopGroup, Release, Pause, SetVoice, SetOptions, Seek, Level, Fade, SetPaused, Solo, Ramp, SceneRamp};
+enum class Op {Trigger, StopId, StopGroup, Release, Pause, SetVoice, SetOptions, Seek, Level, Fade, SetPaused, Solo, Ramp, SceneRamp, BeginSchedule};
 struct Command {
     Op op=Op::Trigger;
     uint64_t generation=0, stop=0;
@@ -118,6 +118,12 @@ struct Command {
     uint64_t itemOrder=0;
     int itemValue=0;
     float itemLevel=1;
+};
+// A clock starts when its one queue marker reaches the callback. A frame
+// belongs to this scene, independent of the block size or the UI clock.
+struct TimedCue {
+    int frame=0;
+    Command action{};
 };
 enum ItemFlag : int { ItemPaused=1,ItemLoop=2,ItemPreview=4,ItemSolo=8,ItemFading=16 };
 struct TransportItem {
@@ -243,6 +249,8 @@ struct Metrics {
 class Mixer {
     struct Slot : Play {
         int pos=0,release=0,waiting=0;
+        int schedule=0;
+        uint64_t arrival=0;
         bool paused=false,firstPass=true,started=false;
         float gainLeft=0, gainRight=0, gate=1, fadeStep=0;
         bool solo=false,streamPrimed=false;
@@ -288,7 +296,32 @@ class Mixer {
     std::atomic<int> itemCount{0};
     void publishItems() noexcept;
     void transport(Command& c,uint64_t state) noexcept;
+    // Only the producer writes the plan. Audio transfers exactly one clip
+    // reference per start to a slot, or releases it on rejection/cancellation.
+    // The consumer publishes owner <= 0 once it has stopped using the record.
+    static constexpr int timelineLimit=8, cueLimit=64;
+    struct Timeline {
+        struct Event {
+            int frame=0;
+            Op op=Op::Trigger;
+            Play play{};
+            int id=0,frames=0;
+            float level=0;
+        };
+        std::array<Event,cueLimit> events{};
+        int count=0,duration=0;
+        uint64_t generation=0,stop=0;
+        std::atomic<int> owner{0}; // positive pending/running, negative finished
+        std::atomic<bool> canceled{false};
+        std::atomic<uint64_t> skip{0};
+        std::atomic<int> progress{0};
+        std::atomic<uint64_t> started{0};
+        int next=0,position=0; // consumer cursor after publication
+        uint64_t pending=0,accepted=0;
+        void discard(uint64_t mask) noexcept;
+    };
     struct Session {
+        std::array<Timeline,timelineLimit> timelines{};
         std::array<Voice,3> voices{};
         VoiceRack rack;
         std::array<std::array<float,maxFrames>,outputs> aliasScratch{};
@@ -297,7 +330,16 @@ class Mixer {
     std::unique_ptr<Session> session;
     bool deferred=false;
     Voice* voice=nullptr;
-    uint64_t triggerOrder=0; // command producer only
+    uint64_t triggerOrder=0; // producer identity, independent of delayed onset
+    int nextTimeline=0; // producer only
+    uint64_t arrivalOrder=0; // consumer, actual onset order for steals and gates
+    std::array<Timeline*,timelineLimit> running{};
+    int runningCount=0;
+    void finishTimeline(Timeline& t,bool completed) noexcept;
+    void fire(Timeline& t,int frame) noexcept;
+    void advanceTimelines(int offset,uint64_t state) noexcept;
+    void publishTimelines(int frames) noexcept;
+    int nextBoundary(int frames) const noexcept;
     uint64_t lastEpoch=0, lastStop=0;
     int sr=0, releaseFrames=0, limit=16;
     float env=0,duck=1,attack=0,decay=0,duckTarget=1;
@@ -331,11 +373,13 @@ class Mixer {
     uint64_t appliedVoiceSerial=0; // audio thread only
     uint64_t producerStop=0;
     void resetVoices() noexcept;
-    void trigger(const Play& p) noexcept;
+    bool trigger(const Play& p,int schedule=0) noexcept;
     void fade(Slot& s) noexcept;
+    void discardStale(uint64_t state) noexcept;
     void consume(uint64_t state) noexcept;
     void render(Block& b,uint64_t state) noexcept;
-    bool copy(Block& b) noexcept;
+    bool copy(Block& b,int minimum) noexcept;
+    void processImpl(Block& b,int minimum) noexcept;
 public:
     std::atomic<uint64_t> status{0};
     std::atomic<int> fault{NoFault};
@@ -360,7 +404,14 @@ public:
     bool send(Command c) noexcept;
     bool send(Command c, uint64_t expectedState) noexcept;
     void stopSounds() noexcept {stopRequest.store(++producerStop);}
-    void process(Block& b) noexcept;
+    // Single control producer. Input is copied before return. Each trigger
+    // owns a unique token and a resident trim. Cancellation needs no queue cell.
+    bool schedule(int handle,int durationFrames,const TimedCue* events,int count,uint64_t expectedState) noexcept;
+    void cancelSchedule(int handle) noexcept;
+    bool scheduleProgress(int handle,int& frame,uint64_t& started) const noexcept;
+    void process(Block& b) noexcept {processImpl(b,64);}
+    // Offline renderer only. At 48 kHz one millisecond is 48 frames.
+    void processAudition(Block& b) noexcept {processImpl(b,48);}
     bool readItem(int index,TransportItem& item) const noexcept;
     bool findItem(int token,TransportItem& item) const noexcept;
     // Producer only. Supports a level change directly after a queued PLAY.

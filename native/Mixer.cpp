@@ -217,8 +217,10 @@ Mixer::Mixer(int voicesAllowed,bool optimized,Preparation when):optimize(optimiz
     }
 }
 Mixer::~Mixer(){cleanup();}
+#include "Timeline.inl"
 void Mixer::resetVoices()noexcept {
     for(auto& s:slots)s.clear();
+    while(runningCount)finishTimeline(*running[--runningCount],false);
     effect={};
     if(voice)voice->reset();
     if(session)session->rack.reset();
@@ -232,6 +234,7 @@ void Mixer::cleanup()noexcept {
     resetVoices();
     ReleaseKey release;
     while(releases.pop(release)){}
+    if(session)for(auto& t:session->timelines){t.discard(t.pending);t.owner=0;}
     Command c;
     while(queue.pop(c))if(c.op==Op::Trigger||c.op==Op::Seek||c.op==Op::Solo)c.play.releaseClip();
     publishedCursor.store(queue.tail.load(std::memory_order_relaxed),std::memory_order_release);
@@ -270,7 +273,7 @@ bool Mixer::arm(const Options& current)noexcept {
 bool Mixer::send(Command c)noexcept {return send(c,status.load());}
 bool Mixer::send(Command c,uint64_t expectedState)noexcept {
     const auto flags=status.load();
-    if(epoch(flags)!=epoch(expectedState)||!(flags&Online))return false;
+    if(c.op==Op::BeginSchedule||epoch(flags)!=epoch(expectedState)||!(flags&Online))return false;
     c.generation=epoch(flags);
     if(c.op==Op::Release||c.op==Op::StopId||c.op==Op::StopGroup){
         const ReleaseKey release{c.generation,c.op,c.id};
@@ -281,6 +284,15 @@ bool Mixer::send(Command c,uint64_t expectedState)noexcept {
             if(queued.op==Op::Trigger)return release.matches(queued.play);
             return queued.op==Op::Solo&&c.op==Op::Release&&queued.play.token==c.id;
         });
+        if(session)for(auto& t:session->timelines){
+            if(t.owner.load(std::memory_order_acquire)<=0||t.generation!=c.generation)continue;
+            uint64_t skip=0;
+            for(int i=0;i<t.count;++i){
+                const auto& e=t.events[i];
+                if(e.op==Op::Trigger&&release.matches(e.play))skip|=uint64_t(1)<<i;
+            }
+            if(skip)t.skip.fetch_or(skip,std::memory_order_release);
+        }
         if(releases.push(release))return true;
         stopSounds();++metrics.overflows;return false;
     }
@@ -315,17 +327,17 @@ void Mixer::fade(Slot& s)noexcept {
     s.stopRamp();
     if(!s.release)s.release=releaseFrames;
 }
-void Mixer::trigger(const Play& p)noexcept {
+bool Mixer::trigger(const Play& p,int schedule)noexcept {
     auto reject=[&](){auto discarded=p;discarded.releaseClip();++metrics.drops;};
-    if(p.clip->rate!=sr||p.start<0||p.end>p.clip->frames()||p.end<=p.start){reject();return;}
+    if(p.clip->rate!=sr||p.start<0||p.end>p.clip->frames()||p.end<=p.start){reject();return false;}
     if(p.crossfade<0||p.crossfade>(p.end-p.start)/2||
        (p.crossfade&&(!p.loop||p.start<p.clip->headStart||
-          p.start+p.crossfade>p.clip->headStart+int(p.clip->pcm.size()/2)))){reject();return;}
+          p.start+p.crossfade>p.clip->headStart+int(p.clip->pcm.size()/2)))){reject();return false;}
     if(p.clip->stream){
         const auto trimmed=p.stream?p.residentEnd:p.end;
         if(trimmed<p.start||trimmed>p.end||
            (trimmed>p.start&&(p.start<p.clip->headStart||trimmed>p.clip->headStart+int(p.clip->pcm.size()/2)))){
-            reject();return;
+            reject();return false;
         }
     }
     Slot* dest=p.preview?&slots[Preview]:nullptr;
@@ -340,7 +352,7 @@ void Mixer::trigger(const Play& p)noexcept {
             if(bool(a.release)!=bool(b.release))return a.release!=0;
             if(quiet(a)!=quiet(b))return quiet(a);
             if(a.priority!=b.priority)return a.priority<b.priority;
-            return a.order<b.order;
+            return a.arrival<b.arrival;
         };
         int copies=0;
         for(int i=0;i<limit;i++){
@@ -354,20 +366,20 @@ void Mixer::trigger(const Play& p)noexcept {
             if((s.release||(!s.protect&&s.priority<=p.priority))&&
                (!victim||prefer(s,*victim)))victim=&s;
             if(p.id==s.id&&!s.release){
-                if(!same||s.order<same->order)same=&s;
+                if(!same||s.arrival<same->arrival)same=&s;
                 copies++;
             }
         }
         if(copies>=std::max(1,p.copies))dest=same;
         if(!dest)dest=victim;
     }
-    if(!dest){++metrics.rejected;reject();return;}
+    if(!dest){++metrics.rejected;reject();return false;}
     if(dest->clip){
         // Move the existing reference to a small tail pool, never allocate.
         // Never hard-cut a sounding live voice on a burst of steals.
         if(!dest->preview&&dest->started&&!dest->paused&&
            std::none_of(slots.begin()+Tails,slots.end(),[](const Slot& s){return !s.clip;})){
-            ++metrics.rejected;reject();return;
+            ++metrics.rejected;reject();return false;
         }
         if(!dest->preview&&!dest->started)dest->clear();
         else fade(*dest);
@@ -391,6 +403,8 @@ void Mixer::trigger(const Play& p)noexcept {
         dest->fadeOut=0;
     }
     dest->pos=p.start;
+    dest->schedule=schedule;dest->arrival=++arrivalOrder;
+    return true;
 }
 void Mixer::publishItems()noexcept {
     constexpr auto relaxed=std::memory_order_relaxed;
@@ -514,6 +528,20 @@ void Mixer::transport(Command& c,uint64_t state)noexcept {
     }
     if(c.play.stream)c.play.stream->release();
 }
+// Invalid blocks do not call consume(). Retire stale commands there too,
+// so a failed route cannot pin a complete plan indefinitely. A marker was
+// admitted only in the first commandBudget entries. Leave new work untouched.
+void Mixer::discardStale(uint64_t state)noexcept {
+    const auto n=std::min(commandBudget,queue.pending());
+    for(unsigned i=0;i<n;++i){
+        const auto index=queue.tail.load(std::memory_order_relaxed)&(queue.data.size()-1);
+        if(queue.data[index].generation>=epoch(state))break;
+        Command c;
+        if(!queue.pop(c))break;
+        if(c.op==Op::BeginSchedule)finishTimeline(session->timelines[c.id],false);
+        if(c.op==Op::Trigger||c.op==Op::Seek||c.op==Op::Solo)c.play.releaseClip();
+    }
+}
 void Mixer::consume(uint64_t state)noexcept {
     auto& rack=session->rack;
     if(epoch(state)!=lastEpoch){resetVoices();lastEpoch=epoch(state);}
@@ -539,9 +567,17 @@ void Mixer::consume(uint64_t state)noexcept {
         if(release.generation!=lastEpoch)continue;
         for(auto& s:slots)if(s.clip&&release.matches(s))fade(s);
     }
+    if(runningCount)advanceTimelines(0,state);
     Command c;
     bool canceled;
     for(unsigned i=0;i<ordinary&&queue.pop(c,&canceled);i++){
+        if(c.op==Op::BeginSchedule){
+            auto& t=session->timelines[c.id];
+            if(canceled||c.generation!=lastEpoch||c.stop!=lastStop||t.canceled.load()||
+               !has(state,Route|Live)||(state&Mute))finishTimeline(t,false);
+            else {running[runningCount++]=&t;fire(t,0);}
+            continue;
+        }
         if(canceled||c.generation!=lastEpoch){
             if(c.op==Op::Trigger||c.op==Op::Seek||c.op==Op::Solo)c.play.releaseClip();
             continue;
@@ -596,6 +632,7 @@ void Mixer::consume(uint64_t state)noexcept {
         case Op::Pause:
             for(auto& s:slots)if(s.clip&&s.id==c.id&&!s.release&&!s.preview&&!s.fadeLeft)s.paused=!s.paused;
             break;
+        case Op::BeginSchedule:break; // marker handled above, even on cancellation
         case Op::Release:case Op::StopId:case Op::StopGroup:break; // dedicated queue
         }
     }
@@ -676,11 +713,11 @@ void dryFallback(const Block& b,Scratch& scratch,size_t bytes)noexcept {
 }
 }
 
-bool Mixer::copy(Block& b)noexcept {
+bool Mixer::copy(Block& b,int minimum)noexcept {
     auto& aliasScratch=session->aliasScratch;
     if(b.frames<=0||b.frames>65536)return false;
     const size_t bytes=size_t(b.frames)*sizeof(float);
-    bool ok=b.inputs==outputs&&b.outputs==outputs&&b.frames<=maxFrames&&b.frames>=64&&supported(b.rate);
+    bool ok=b.inputs==outputs&&b.outputs==outputs&&b.frames<=maxFrames&&b.frames>=minimum&&supported(b.rate);
     // Read/write aliasing is safe with a snapshot. Write/write aliasing can
     // turn a private A1 addition into B1 audio, even for in-place blocks.
     uintptr_t lowRead=UINTPTR_MAX,lowWrite=UINTPTR_MAX,highRead=0,highWrite=0;
@@ -705,12 +742,14 @@ bool Mixer::copy(Block& b)noexcept {
     return true;
 }
 
-void Mixer::process(Block& b)noexcept {
+void Mixer::processImpl(Block& b,int minimum)noexcept {
     FpuGuard fpu;
     const auto take=mix.ticket();
     const auto rehearsal=phrase.ticket();
-    if(!session||!copy(b)){
+    if(!session||!copy(b,minimum)){
         fail(InvalidLayout);
+        if(runningCount)resetVoices();
+        if(session)discardStale(status.load());
         // A fault elsewhere must not lift app mute on a known OUT map.
         // Never guess B1 indices when the host changes the output count.
         if((status.load()&Mute)&&b.outputs==outputs&&b.frames>0&&b.frames<=65536){
@@ -733,6 +772,7 @@ void Mixer::process(Block& b)noexcept {
     auto state=status.load();
     if(!enabled.load()||fault.load()!=NoFault||!(state&Online)){
         if(epoch(state)!=lastEpoch){resetVoices();lastEpoch=epoch(state);}
+        discardStale(state);
         if(state&Mute)for(int p=mic;p<mic+8;p++)std::memset(b.write[p],0,b.frames*sizeof(float));
         return;
     }
@@ -888,8 +928,8 @@ void Mixer::render(Block& b,uint64_t state)noexcept {
     float left=0,right=0,peak=0,local=0,ll=0,rr=0,lr=0,speech=0,pads=0;
     bool touched=false;
 
-    // Compact the active set once per block. A playhead remains single-owner
-    // even if it is heard at both destinations.
+    // Rebuild this list only at a block or scene boundary. Metering, voice,
+    // protection, recording and publishing still run for one whole callback.
     Active playing;
     int n=0;
     for(auto& s:slots)if(s.clip&&!s.paused)playing[n++]=&s;
@@ -900,14 +940,15 @@ void Mixer::render(Block& b,uint64_t state)noexcept {
         for(int k=0;k<n;k++){
             auto* s=playing[k];
             if(!s->release&&!s->preview&&s->liveSend>0&&s->others==MuteOthers&&
-               (!found||s->order>found->order))found=s;
+               (!found||s->arrival>found->arrival))found=s;
         }
         return found;
     };
     auto* muter=latestMuter();
     SourceSpans spans;
     bool common=true;
-    const bool batch=optimize&&live&&n&&!muter&&canBatch(playing,n,b.frames,spans,common);
+    int boundary=runningCount?nextBoundary(b.frames):b.frames;
+    const bool batch=boundary==b.frames&&optimize&&live&&n&&!muter&&canBatch(playing,n,b.frames,spans,common);
     auto prepareSample=[&](float x,float y) noexcept {
         left=std::max(left,std::abs(x));right=std::max(right,std::abs(y));
         ll+=x*x;rr+=y*y;lr+=x*y;
@@ -936,7 +977,7 @@ void Mixer::render(Block& b,uint64_t state)noexcept {
         for(int k=0;k<n;k++)playing[k]->recentPeak=0;
     }
     const float* headphoneBus=common?scratch.live.data():scratch.headphones.data();
-    if(optimize&&!n&&!hear&&!fx&&!center&&!locked){
+    if(boundary==b.frames&&optimize&&!n&&!hear&&!fx&&!center&&!locked){
         // Keep speech detection warm for the next cue. Neither destination
         // needs a mix, write, limiter or cue clamp in this state.
         const float localTarget=settings.monitor&&phones?settings.local:0;
@@ -951,95 +992,105 @@ void Mixer::render(Block& b,uint64_t state)noexcept {
             }
         }
         speech=peak=std::max(left,right);
-    }else for(int i=0;i<b.frames;i++){
-        float x=clean(l[i]),y=clean(r[i]);
-        const float m=batch?scratch.voice[i]:prepareSample(x,y);
-        if(center||fx||locked)x=y=m;
-        float pl=0,pr=0,hl=0,hr=0,ql=0,qr=0;
-        bool pad=batchActive;
-        if(batch){
-            pl=scratch.live[2*i];pr=scratch.live[2*i+1];
-            hl=headphoneBus[2*i];hr=headphoneBus[2*i+1];
-        }else if(n){
-            if(muter&&!muter->clip)muter=latestMuter();
-            const int solo=muter?muter->id:0;
-            for(int k=0;k<n;){
-                auto& s=*playing[k];
-                float leftSample,rightSample;
-                if(s.stream&&s.pos>=s.residentEnd){
-                    if(!s.stream->pull(leftSample,rightSample)){
-                        if(!s.streamPrimed&&!s.release&&!s.stream->failed()&&++s.waiting<sr/4){
-                            ++k;continue;
+    }else for(int first=0;first<b.frames;first=boundary){
+        if(first){
+            advanceTimelines(first,state);
+            boundary=nextBoundary(b.frames);
+            n=0;
+            for(auto& s:slots)if(s.clip&&!s.paused)playing[n++]=&s;
+            muter=latestMuter();
+        }
+        for(int i=first;i<boundary;i++){
+            float x=clean(l[i]),y=clean(r[i]);
+            const float m=batch?scratch.voice[i]:prepareSample(x,y);
+            if(center||fx||locked)x=y=m;
+            float pl=0,pr=0,hl=0,hr=0,ql=0,qr=0;
+            bool pad=batchActive;
+            if(batch){
+                pl=scratch.live[2*i];pr=scratch.live[2*i+1];
+                hl=headphoneBus[2*i];hr=headphoneBus[2*i+1];
+            }else if(n){
+                if(muter&&!muter->clip)muter=latestMuter();
+                const int solo=muter?muter->id:0;
+                for(int k=0;k<n;){
+                    auto& s=*playing[k];
+                    float leftSample,rightSample;
+                    if(s.stream&&s.pos>=s.residentEnd){
+                        if(!s.stream->pull(leftSample,rightSample)){
+                            if(!s.streamPrimed&&!s.release&&!s.stream->failed()&&++s.waiting<sr/4){
+                                ++k;continue;
+                            }
+                            if(!s.release)++metrics.drops;
+                            s.clear();playing[k]=playing[--n];continue;
                         }
-                        if(!s.release)++metrics.drops;
-                        s.clear();playing[k]=playing[--n];continue;
+                        s.streamPrimed=true;
+                    }else{
+                        const float* sample=s.clip->pcm.data()+size_t(s.pos-s.clip->headStart)*2;
+                        leftSample=sample[0];rightSample=sample[1];
                     }
-                    s.streamPrimed=true;
-                }else{
-                    const float* sample=s.clip->pcm.data()+size_t(s.pos-s.clip->headStart)*2;
-                    leftSample=sample[0];rightSample=sample[1];
+                    // The first crossfade frames are resident even for streamed pads.
+                    // Mix their contribution once, then skip the consumed head on wrap.
+                    if(s.crossfade&&s.end-s.pos<=s.crossfade){
+                        int j=s.crossfade-(s.end-s.pos);
+                        float t=s.crossfade==1?.5f:j*s.fadeStep;
+                        const float* head=s.clip->pcm.data()+size_t(s.start+j-s.clip->headStart)*2;
+                        leftSample+=(head[0]-leftSample)*t;
+                        rightSample+=(head[1]-rightSample)*t;
+                    }
+                    // One step per consumed source frame for both sends.
+                    // A pause or missing frame holds time.
+                    if(s.rampLeft)s.advanceRamp();
+                    else if(s.level!=s.targetLevel)ramp(s.level,s.targetLevel,step);
+                    float gain=s.level;
+                    if(s.seekAttack){gain*=1.f-float(s.seekAttack)/releaseFrames;--s.seekAttack;}
+                    if(s.fadeLeft)gain*=float(s.fadeLeft)/s.fadeLength;
+                    if(s.fadeIn&&s.firstPass&&s.pos-s.start<s.fadeIn)gain*=float(s.pos-s.start)/s.fadeIn;
+                    if(s.fadeOut&&s.end-s.pos<=s.fadeOut)gain*=float(s.end-1-s.pos)/s.fadeOut;
+                    if(s.release)gain*=float(s.release)/releaseFrames;
+                    if(!s.preview){
+                        const float targetGain=solo&&solo!=s.id?0.f:1.f;
+                        if(!s.started){s.started=true;s.gate=targetGain;}
+                        else if(s.gate!=targetGain)ramp(s.gate,targetGain,step);
+                        gain*=s.gate*(s.duck?duck:1.f);
+                    }
+                    float vl=leftSample*gain,vr=rightSample*gain;
+                    s.recentPeak=std::max({s.recentPeak,std::abs(vl),std::abs(vr)});
+                    if(s.preview){s.started=true;ql+=vl*s.gainLeft;qr+=vr*s.gainRight;}
+                    else if(live){
+                        pl+=vl*s.gain;pr+=vr*s.gain;
+                        hl+=vl*s.gainLeft;hr+=vr*s.gainRight;
+                        pad|=s.gain>0&&gain>0;
+                    }
+                    ++s.pos;
+                    if(s.loop&&s.pos>=s.end){s.pos=s.start+s.crossfade;s.firstPass=!s.crossfade;}
+                    if((s.release&&!--s.release)||(s.fadeLeft&&!--s.fadeLeft)||s.pos>=s.end){s.clear();playing[k]=playing[--n];}
+                    else ++k;
                 }
-                // The first crossfade frames are resident even for streamed pads.
-                // Mix their contribution once, then skip the consumed head on wrap.
-                if(s.crossfade&&s.end-s.pos<=s.crossfade){
-                    int j=s.crossfade-(s.end-s.pos);
-                    float t=s.crossfade==1?.5f:j*s.fadeStep;
-                    const float* head=s.clip->pcm.data()+size_t(s.start+j-s.clip->headStart)*2;
-                    leftSample+=(head[0]-leftSample)*t;
-                    rightSample+=(head[1]-rightSample)*t;
-                }
-                // One step per consumed source frame for both sends.
-                // A pause or missing frame holds time.
-                if(s.rampLeft)s.advanceRamp();
-                else if(s.level!=s.targetLevel)ramp(s.level,s.targetLevel,step);
-                float gain=s.level;
-                if(s.seekAttack){gain*=1.f-float(s.seekAttack)/releaseFrames;--s.seekAttack;}
-                if(s.fadeLeft)gain*=float(s.fadeLeft)/s.fadeLength;
-                if(s.fadeIn&&s.firstPass&&s.pos-s.start<s.fadeIn)gain*=float(s.pos-s.start)/s.fadeIn;
-                if(s.fadeOut&&s.end-s.pos<=s.fadeOut)gain*=float(s.end-1-s.pos)/s.fadeOut;
-                if(s.release)gain*=float(s.release)/releaseFrames;
-                if(!s.preview){
-                    const float targetGain=solo&&solo!=s.id?0.f:1.f;
-                    if(!s.started){s.started=true;s.gate=targetGain;}
-                    else if(s.gate!=targetGain)ramp(s.gate,targetGain,step);
-                    gain*=s.gate*(s.duck?duck:1.f);
-                }
-                float vl=leftSample*gain,vr=rightSample*gain;
-                s.recentPeak=std::max({s.recentPeak,std::abs(vl),std::abs(vr)});
-                if(s.preview){s.started=true;ql+=vl*s.gainLeft;qr+=vr*s.gainRight;}
-                else if(live){
-                    pl+=vl*s.gain;pr+=vr*s.gain;
-                    hl+=vl*s.gainLeft;hr+=vr*s.gainRight;
-                    pad|=s.gain>0&&gain>0;
-                }
-                ++s.pos;
-                if(s.loop&&s.pos>=s.end){s.pos=s.start+s.crossfade;s.firstPass=!s.crossfade;}
-                if((s.release&&!--s.release)||(s.fadeLeft&&!--s.fadeLeft)||s.pos>=s.end){s.clear();playing[k]=playing[--n];}
-                else ++k;
             }
+            ramp(liveLevel,settings.live,step);
+            const auto& cueSlot=slots[Preview];
+            const bool soloCue=cueSlot.clip&&cueSlot.solo&&!cueSlot.paused&&!cueSlot.release;
+            ramp(monitorLevel,settings.monitor&&phones&&!soloCue?settings.local:0,step);
+            ramp(voiceMonitor,hear?settings.local:0,step);
+            modified[i]=live&&(pad||center||fx||locked);
+            speech=std::max({speech,std::abs(x),std::abs(y)});
+            if(modified[i]){
+                touched=true;
+                const float sendL=pl*liveLevel,sendR=pr*liveLevel;
+                pads=std::max({pads,std::abs(sendL),std::abs(sendR)});
+                l[i]=limitMix(clean(x+sendL));
+                r[i]=limitMix(clean(y+sendR));
+            }
+            if(phones){
+                const auto sidetone=hear?m*voiceMonitor:0;
+                a[i]=cue(a[i],clean(ql*settings.local+hl*monitorLevel+sidetone));
+                z[i]=cue(z[i],clean(qr*settings.local+hr*monitorLevel+sidetone));
+            }
+            peak=std::max({peak,std::abs(clean(l[i])),std::abs(clean(r[i]))});
+            local=std::max({local,std::abs(clean(a[i])),std::abs(clean(z[i]))});
         }
-        ramp(liveLevel,settings.live,step);
-        const auto& cueSlot=slots[Preview];
-        const bool soloCue=cueSlot.clip&&cueSlot.solo&&!cueSlot.paused&&!cueSlot.release;
-        ramp(monitorLevel,settings.monitor&&phones&&!soloCue?settings.local:0,step);
-        ramp(voiceMonitor,hear?settings.local:0,step);
-        modified[i]=live&&(pad||center||fx||locked);
-        speech=std::max({speech,std::abs(x),std::abs(y)});
-        if(modified[i]){
-            touched=true;
-            const float sendL=pl*liveLevel,sendR=pr*liveLevel;
-            pads=std::max({pads,std::abs(sendL),std::abs(sendR)});
-            l[i]=limitMix(clean(x+sendL));
-            r[i]=limitMix(clean(y+sendR));
-        }
-        if(phones){
-            const auto sidetone=hear?m*voiceMonitor:0;
-            a[i]=cue(a[i],clean(ql*settings.local+hl*monitorLevel+sidetone));
-            z[i]=cue(z[i],clean(qr*settings.local+hr*monitorLevel+sidetone));
-        }
-        peak=std::max({peak,std::abs(clean(l[i])),std::abs(clean(r[i]))});
-        local=std::max({local,std::abs(clean(a[i])),std::abs(clean(z[i]))});
     }
+    if(runningCount)publishTimelines(b.frames);
     if(state&Mute)for(int p=mic;p<mic+8;p++)std::memset(b.write[p],0,b.frames*sizeof(float));
     protect(l,r,b.frames,peak,touched);
     metrics.left=left;metrics.right=right;

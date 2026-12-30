@@ -13,6 +13,24 @@ Scenes are reusable sequences of sounds and temporary voice changes. Each one ca
 
 The check uses library records and the current sample rate, with 48 kHz assumed offline. The memory estimate covers the resulting list. An edit or change of rate can alter it. The engine verifies actual bytes during preparation. For long sounds only the beginning at the trim point stays in memory. A successful check doesn't verify an external file that disappeared since the last scan or prepare a voice model.
 
+## Keep short cues in time
+
+Use **Audio clock** when the gap between sounds matters, for example a switch click and a short radio response. Relay sends the whole sound sequence to the mixer before playback. Once it starts, the mixer follows the audio samples even while the desktop redraws. Other scenes keep their existing timing.
+
+1. Choose **Scenes → New scene**. Give it a name, set **Length** to **1000** ms and turn on **Audio clock**.
+2. Add **Play sound** at **0** for the first pad. Add a different sound at **101**. Pick a short pad in Loop mode for each if you want to test the full sequence.
+3. At **223**, add **Fade level** for the first pad. Set the target to **50%** and the fade time to **12** ms. At **407**, add **Stop sound** for the second pad. The first stops at scene end.
+4. Save the scene. Choose **Check sounds → Keep ready** to reduce preparation time. Start with **Windows audio** and headphones only if you want to hear the full overlap privately. Enable local playback and use **Live** in Scenes on that local route. The separate **Rehearse** button plays a single private preview at a time using desktop timing.
+5. For a live performance, select the intended route and enable it separately. The scene itself cannot arm the output. Stop the scene with its own button. **Stop sounds** ends all playback. Muting or disarming clears pending cues.
+
+![The one-second example in the scene editor with two starts, a fade and a stop](../docs/images/audio-clock.png)
+
+The ruler shows elapsed time. Click a marker to edit the cue, or click empty space to set the start time. When already editing, a second marker supplies its time. Use the cue list to reach overlapping markers by keyboard. In **At · ms**, ↑ and ↓ move 1 ms. Hold Shift to move 10 ms. The last cue must start before the end.
+
+**Which sounds work?** Use clips up to eight seconds long. A longer source also works if the selected audio is entirely within the first quarter second of its prepared trim. A speed, pitch or reverse edit uses the rendered length. Supported actions include **Play sound**, **Pick one**, **Fade level**, **Stop sound** and a spoken cue already saved as audio. A **Show prompt** reminder follows the progress reported to the desktop. It may appear late or expire while the window is busy. Key presses, release sounds and cancellations still need to reach Relay.
+
+Keep Audio clock off for live voice changes, restore actions and pads with a linked voice or cooldown. The ordinary clock remains available for streaming longer clips. If preparation exceeds 250 ms, the audio clock declines the start. Use **Keep ready**, wait for preparation and try again. A missing cached sound also rejects the batch. The next launch can reload it. Editing or replacing a participating pad cancels that running plan. The normal playback limit and protected sounds still apply when each trigger arrives.
+
 ## Build a sequence
 
 1. Open **Scenes** from the board menu or preferences. The first visit offers a radio dispatch draft and a chain of board sounds. **New scene** starts empty.
@@ -87,7 +105,7 @@ Only a matching button-up or key-up can play the ending. A timeout, cancellation
 
 **Clean** clears active and held voices. Playing sounds, scheduled sound cues and private rehearsals continue. Scenes and setlists already in progress skip their remaining voice changes, including voices linked to sounds. You can choose a fresh voice at any time. Starting the scene or setlist again restores its voice cues. Use **Stop sounds** to end playback and cancel pending cues. Muting, disarming and route changes also cancel pending cues.
 
-The desktop dispatcher wakes for each due cue. Windows scheduling and device buffer size affect timing. A cue arriving over 250 ms late cancels the scene to avoid a burst of delayed sounds. Scenes are saved in Relay’s local settings. Packs carry sounds separately. On restart Relay restores the definitions and starts disarmed.
+With **Audio clock** off, the desktop dispatcher wakes for each due cue. Windows scheduling and device buffer size affect timing. A cue arriving over 250 ms late cancels the scene to avoid a burst of delayed sounds. Scenes are saved in Relay’s local settings. Packs carry sounds separately. On restart Relay restores the definitions and starts disarmed.
 
 ## Edit several sounds
 

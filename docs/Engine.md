@@ -1,14 +1,30 @@
 # Relay native audio engine
 
+## Audio clock
+
+[Scene editor](Scenes.md#keep-short-cues-in-time) · [Desktop submission](../desktop/UI/SceneClock.cs) · [Control thread](../native/Commands.cpp) · [Callback](../native/Timeline.inl) · [Protocol tests](../native/tests/ClockProtocol.py)
+
+The desktop resolves picks and rendered speech before submission. It keeps prompts on the UI. A live, unmuted route and matching sample rate are required. The controller validates the whole list, checks the cached trim is resident and retains a clip reference for each pending start. Admission reserves one of eight bounded plans. The desktop still limits the number of simultaneous held scenes to four. At least one Play is required. A full plan pool or 64 pending ordinary commands prevents admission. Playback capacity is evaluated at each start. A protected voice may still prevent a new copy.
+
+| Command | Meaning |
+|---|---|
+| CLOCK handle durationMs rate events | Submit one live plan. Use a new positive handle. Length 100–180,000 ms. One to 64 sorted events. Separate these five top-level fields with tabs, individual events with semicolons and event fields with commas. |
+| CLOCKINFO handle | Returns OK, elapsed frames and an unsigned decimal mask. Bit n means Play at event index n started. Pending plans report zero frames. Completed plans retain the result until slot reuse. An absent or cancelled handle returns −1 and a zero mask. |
+| UNCLOCK handle | Idempotent cancellation of this plan. Pending starts are retired and active copies enter release. |
+
+Each event begins with an integer millisecond offset strictly before the end, then PLAY with the 19 regular fields including priority and protection, STOPID with the pad ID, or RAMP with pad ID, linear target and fade time in ms. Preview must be zero. Tokens must be unique within the list. Times are rounded to the nearest frame from the first accepted callback. At equal offsets, input order wins. A scheduled stop or fade targets earlier copies of the given pad in that plan. Direct token, pad and group cancellation can also retire matching pending starts.
+
+The callback splits rendering at event offsets and retains full-block metering. It does not allocate, decode files or wait for the UI. Stop, route invalidation, disarm, faults and teardown retire outstanding references. The end of a scene initiates the usual 3 ms release. Sample placement after admission is separate from controller latency and the receiving device clock.
+
 ## Per-copy level changes
 
 [Scene editor](Scenes.md#lower-a-bed-for-a-spoken-line) · [Control thread](../native/Commands.cpp) · [Mixer](../native/Mixer.cpp) · [Tests](../native/tests/RampTests.inl)
 
-The desktop resolves **Fade level** to the tokens owned by the active scene. A trigger and a fade can share a timestamp. The control thread accepts `RAMP token gain durationMs` for an already active copy or an earlier queued start. Gain is linear from 0 to 2. Duration is an integer from 1 to 180,000 ms. The mixer matches the token and its enqueue order. A recycled token cannot change an unrelated copy. The scheduled desktop start depends on the dispatcher and any pending load.
+The desktop resolves **Fade level** to the tokens owned by the active scene. A trigger and a fade can share a timestamp. The control thread accepts `RAMP token gain durationMs` for an already active copy or an earlier queued start. Gain is linear from 0 to 2. Duration is an integer from 1 to 180,000 ms. The mixer matches the token and its enqueue order. A recycled token cannot change an unrelated copy. With Audio clock disabled, the scheduled desktop start depends on the dispatcher and any pending load.
 
 The ramp length is the nearest integer to durationMs × sample rate / 1,000. The first rendered sample takes one step and the final one lands on the requested target. A new ramp begins from the current level. Pause freezes progress. Manual LEVEL takes over using its normal smoothing. A release or terminal fade stops the ramp. Transport reports the target. An instruction to fade to zero keeps the source playing.
 
-The private three-second [scene renderer](../native/SceneAudition.inl) also accepts cue 6. After the time, kind and zero-based sound index come two 32-bit integers for the target in thousandths and duration in ms. It affects active copies in that single render and retains the existing two-millisecond event grid. A spoken cue enters the file as an ordinary play with rendered samples. No text to speech runs on the callback.
+The private three-second [scene renderer](../native/SceneAudition.inl) also accepts cue 6. After the time, kind and zero-based sound index come two 32-bit integers for the target in thousandths and duration in ms. It affects active copies in that single render and uses one-millisecond blocks at 48 kHz. Physical callbacks still require at least 64 frames. A spoken cue enters the file as an ordinary play with rendered samples. No text to speech runs on the callback.
 
 RelayEngine runs one independent 64-bit audio process for the signed-in user. Start it through the desktop for normal use. Opening the desktop does not register a callback, play a sound or arm a route. The [handbook](Handbook.md) explains how to set up a route.
 

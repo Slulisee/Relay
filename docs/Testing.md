@@ -1,6 +1,6 @@
 # Build, tests and remaining work
 
-Relay 0.8.4 is a **Windows x64 preview**. Use these results as examples from specific runs. It has separate simulated-host and hardware tests. No test in the default build opens a real audio callback or arms a real microphone.
+Relay 0.8.5 is a **Windows x64 preview**. Use these results as examples from specific runs. It has separate simulated-host and hardware tests. No test in the default build opens a real audio callback or arms a real microphone.
 
 ## Build from a checkout
 
@@ -24,6 +24,12 @@ The last command opens a separate simulation library and synthetic host. Exit th
 The extensions suite runs 50 [OBS checks](../tests/ObsTests.cs) against a fake WebSocket server on loopback. It requires Node.js 22+ and free loopback port 47632. The VST3 build and packaging retrieve pinned interface headers on first use and check a fixed SHA-256 digest. The Stream Deck packaging command installs a pinned Elgato CLI under build. For the optional Windows ML comparison see [voice test requirements](Voices.md). FFmpeg with libopus and a Windows desktop speech recognizer enable the optional codec and dictation checks.
 
 Packaging creates `dist\RelaySetup.exe`, a portable ZIP and SHA256SUMS.txt. The Stream Deck plugin is separate and included in the hashes if built first. Build the installer from a clean checkout. The installer refuses a staging payload whose file list disagrees with its allowlist.
+
+## 0.8.5 scene timing
+
+- [Mixer tests](../native/tests/TimelineTests.inl) compare every output sample across 66 combinations of sample rate, callback size and rendering path. They cover same-frame order, direct and overlapping copies, all 64 start bits, queue pressure, retained references, cancellation and fault recovery. The private 48-frame renderer is independent of the 64-frame minimum for physical blocks.
+- [Protocol tests](../native/tests/ClockProtocol.py) check actual simulated mixer output, malformed commands, atomic validation, cache replacement, deadlines, protected voices and interrupt paths. [Offline audition](../tests/SceneAuditionTests.py) checks odd milliseconds and fades down to one millisecond.
+- [Desktop tests](../tests/SceneClockTests.cs) switch clocks in four languages, open a fade from its marker, delay preparation and evict a clip. A deliberate 500 ms UI pause covers the second start, ramp and stop. All 48,500 sampled positions must match the generated right-channel mix within 0.000080, accounting for the simulated microphone and 16-bit recording. These checks cover relative timing after submission. Physical keys during a UI stall, real output latency and game performance still need independent testing.
 
 ## 0.8.4 holds, capture and calibration
 

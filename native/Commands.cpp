@@ -381,6 +381,7 @@ std::string Controller::execute(std::string line){
         }
         std::packaged_task<std::string()> task([&]{
             require(!serial||serial==mixer.voiceSerial.load(),"Voice request superseded");
+            if(op=="CLOCK")require(epoch(snapshot)==epoch(mixer.status.load()),"Audio route changed");
             if(op=="VSTAGE"||(op=="VADJUST"&&serial&&serial==stagedSerial)){
                 if(op=="VADJUST"&&args[1]!=stagedVoice[1])return string("OK");
                 require(epoch(snapshot)==epoch(mixer.status.load()),"Route changed while preparing voice");
@@ -566,6 +567,102 @@ std::string Controller::add(int key,std::unique_ptr<Clip> c){
     return "OK";
 }
 #include "Phrase.inl"
+Command Controller::playCommand(const Args& a,uint64_t flags,bool timed){
+    Command c;
+    require(!phrase.active(),"Finish the current recording or preview first.");
+    require(a.size()==13||a.size()==18||a.size()==20,"Incorrect number of PLAY parameters");
+    auto& p=c.play;
+    p.id=id(a[1]);p.token=id(a[2]);p.preview=flag(a[3]);p.loop=flag(a[4]);
+    require(p.preview?bool(flags&Headphones):((flags&Live)&&!(flags&Mute)),
+            "Arm B1 before playing live. Use preview for headphones");
+    auto it=cache.find(p.id);
+    int sr=mixer.metrics.rate.load();
+    require(it!=cache.end()&&it->second.clip->rate==sr,"Clip not loaded");
+    it->second.touched=++stamp;
+    p.clip=it->second.clip.get();
+    p.gain=num(a[5],0.f,4.f);p.pan=num(a[6],-1.f,1.f);
+    auto frame=[sr](int v){return int((int64_t(v)*sr+24000)/48000);};
+    p.start=frame(num(a[7],0,INT_MAX/2));
+    int end=num(a[8],0,INT_MAX/2);
+    p.end=end?std::min(frame(end),p.clip->frames()):p.clip->frames();
+    require(p.end>p.start,"Empty trim range");
+    p.fadeIn=int(double(num(a[9],0.f,300000.f))*sr*.001);
+    p.fadeOut=int(double(num(a[10],0.f,300000.f))*sr*.001);
+    p.group=num(a[11],0,INT_MAX);p.copies=num(a[12],1,32);
+    if(a.size()>=18){
+        p.liveSend=num(a[13],0.f,2.f);
+        p.monitorSend=num(a[14],0.f,2.f);
+        p.duck=flag(a[15]);
+        p.others=num(a[16],0,2);
+        int overlap=int(std::lround(double(num(a[17],0.f,200.f))*sr*.001));
+        if(p.loop)p.crossfade=std::min(overlap,(p.end-p.start)/2);
+    }
+    if(a.size()==20){p.priority=num(a[18],0,2);p.protect=flag(a[19]);}
+    if(p.clip->stream){
+        const auto headEnd=p.clip->headStart+int(p.clip->pcm.size()/2);
+        p.residentEnd=p.start>=p.clip->headStart&&p.start<headEnd?std::min(headEnd,p.end):p.start;
+        require(p.crossfade<=p.residentEnd-p.start,"Reload at the trim start to crossfade this loop");
+        if(p.residentEnd<p.end){
+            require(!timed,"Audio clock needs short sounds that fit in memory.");
+            p.stream=streamer.start(p.clip->stream,p.residentEnd,p.end,p.loop);
+            require(p.stream,"Too many active sound streams");
+        }
+    }
+    return c;
+}
+// Control-thread wire format. Parse the entire plan and hold no extra audio
+// references until admission. The mixer retains them in one transaction.
+std::string Controller::scheduleScene(const Args& a,uint64_t flags){
+    require(a.size()==5,"Expected a clock handle, duration, sample rate and cue list");
+    require(has(flags,Online|Route|Live)&&!(flags&Mute)&&!mixer.fault.load(),"Enable live output to start a scene. Nothing was queued.");
+    require(!phrase.active(),"Finish the current recording or preview first.");
+    const int handle=id(a[1]),duration=num(a[2],100,180000),sr=num(a[3],44100,96000);
+    require(supported(sr)&&sr==mixer.metrics.rate.load(),"Audio route changed");
+    const auto frame=[sr](int ms){return int((int64_t(ms)*sr+500)/1000);};
+    const auto& text=a[4];
+    require(!text.empty()&&text.size()<=32768,"Invalid audio clock length");
+    std::vector<TimedCue> events;
+    events.reserve(64);
+    int last=0;
+    bool any=false;
+    for(size_t start=0;;){
+        require(events.size()<64,"Each scene holds up to 64 cues.");
+        auto end=text.find(';',start);
+        auto line=text.substr(start,end-start);
+        auto first=line.find(',');
+        require(first!=std::string::npos,"Invalid audio clock cue");
+        last=num(line.substr(0,first),last,duration-1);
+        Args fields;
+        for(size_t pos=first+1;;){
+            auto next=line.find(',',pos);
+            require(fields.size()<20&&next!=pos&&pos<line.size(),"Invalid audio clock parameters");
+            fields.push_back(line.substr(pos,next-pos));
+            if(next==std::string::npos)break;
+            pos=next+1;
+        }
+        Command action;
+        if(fields[0]=="PLAY"){
+            require(fields.size()==20&&!flag(fields[3]),"Audio clock requires a live pad");
+            action=playCommand(fields,flags,true);
+            for(const auto& earlier:events)require(earlier.action.op!=Op::Trigger||
+                earlier.action.play.token!=action.play.token,"Duplicate audio clock token");
+            any=true;
+        }else if(fields[0]=="STOPID"&&fields.size()==2){
+            action.op=Op::StopId;action.id=id(fields[1]);
+        }else if(fields[0]=="RAMP"&&fields.size()==4){
+            action.op=Op::SceneRamp;action.id=id(fields[1]);
+            action.itemLevel=num(fields[2],0.f,2.f);
+            action.itemValue=frame(num(fields[3],1,180000));
+        }else throw std::runtime_error("Invalid audio clock action");
+        events.push_back({frame(last),action});
+        if(end==std::string::npos)break;
+        start=end+1;
+    }
+    require(any,"Audio clock needs a Play sound cue.");
+    require(mixer.schedule(handle,frame(duration),events.data(),int(events.size()),flags),
+            "Audio clock busy or route changed. Nothing was queued.");
+    return "OK";
+}
 std::string Controller::dispatch(const Args& a,std::unique_ptr<Clip>& incoming,uint64_t serial){
     auto& op=a[0];
     const auto arity=[&](size_t n){require(a.size()==n,"Incorrect number of parameters");};
@@ -614,6 +711,13 @@ std::string Controller::dispatch(const Args& a,std::unique_ptr<Clip>& incoming,u
     }
     if(op=="WASAPI"){require(!simulated,"WASAPI unavailable in fake mode");return windowsAudio.command(a);}
 #endif
+    if(op=="UNCLOCK"){arity(2);mixer.cancelSchedule(id(a[1]));return "OK";}
+    if(op=="CLOCKINFO"){
+        arity(2);
+        int frame=0;uint64_t started=0;
+        if(!mixer.scheduleProgress(id(a[1]),frame,started))return "OK\t-1\t0";
+        return "OK\t"+std::to_string(frame)+"\t"+std::to_string(started);
+    }
     if(op=="STOP"){arity(1);mixer.stopSounds();return "OK";}
     if(op=="MIX"){
         require(a.size()>=2,"Expected MIX START, STATUS, END, CANCEL or RESET");
@@ -718,6 +822,7 @@ std::string Controller::dispatch(const Args& a,std::unique_ptr<Clip>& incoming,u
     if(op=="REPLAY"&&a.size()==2&&a[1]=="0"){mixer.history.cancel();return "OK";}
     require(attached&&phase=="attached"&&!locked,"Connect a valid route first");
     auto flags=mixer.status.load();
+    if(op=="CLOCK")return scheduleScene(a,flags);
     if(op=="CAPTURE"||op=="REPLAY"){
         arity(2);
         require(!phrase.active(),"Finish the current recording or preview first.");
@@ -748,44 +853,7 @@ std::string Controller::dispatch(const Args& a,std::unique_ptr<Clip>& incoming,u
         require(!c.voice.id||settings.channel,"Confirm a microphone channel first");
         require(!c.voice.id||((flags&Live)&&!(flags&Mute)),"Arm B1 before selecting a voice");
     }else if(op=="PLAY"){
-        require(!phrase.active(),"Finish the current recording or preview first.");
-        require(a.size()==13||a.size()==18||a.size()==20,"Incorrect number of PLAY parameters");
-        auto& p=c.play;
-        p.id=id(a[1]);p.token=id(a[2]);p.preview=flag(a[3]);p.loop=flag(a[4]);
-        require(p.preview?bool(flags&Headphones):((flags&Live)&&!(flags&Mute)),
-                "Arm B1 before playing live. Use preview for headphones");
-        auto it=cache.find(p.id);
-        int sr=mixer.metrics.rate.load();
-        require(it!=cache.end()&&it->second.clip->rate==sr,"Clip not loaded");
-        it->second.touched=++stamp;
-        p.clip=it->second.clip.get();
-        p.gain=num(a[5],0.f,4.f);p.pan=num(a[6],-1.f,1.f);
-        auto frame=[sr](int v){return int((int64_t(v)*sr+24000)/48000);};
-        p.start=frame(num(a[7],0,INT_MAX/2));
-        int end=num(a[8],0,INT_MAX/2);
-        p.end=end?std::min(frame(end),p.clip->frames()):p.clip->frames();
-        require(p.end>p.start,"Empty trim range");
-        p.fadeIn=int(double(num(a[9],0.f,300000.f))*sr*.001);
-        p.fadeOut=int(double(num(a[10],0.f,300000.f))*sr*.001);
-        p.group=num(a[11],0,INT_MAX);p.copies=num(a[12],1,32);
-        if(a.size()>=18){
-            p.liveSend=num(a[13],0.f,2.f);
-            p.monitorSend=num(a[14],0.f,2.f);
-            p.duck=flag(a[15]);
-            p.others=num(a[16],0,2);
-            int overlap=int(std::lround(double(num(a[17],0.f,200.f))*sr*.001));
-            if(p.loop)p.crossfade=std::min(overlap,(p.end-p.start)/2);
-        }
-        if(a.size()==20){p.priority=num(a[18],0,2);p.protect=flag(a[19]);}
-        if(p.clip->stream){
-            const auto headEnd=p.clip->headStart+int(p.clip->pcm.size()/2);
-            p.residentEnd=p.start>=p.clip->headStart&&p.start<headEnd?std::min(headEnd,p.end):p.start;
-            require(p.crossfade<=p.residentEnd-p.start,"Reload at the trim start to crossfade this loop");
-            if(p.residentEnd<p.end){
-                p.stream=streamer.start(p.clip->stream,p.residentEnd,p.end,p.loop);
-                require(p.stream,"Too many active sound streams");
-            }
-        }
+        c=playCommand(a,flags,false);
     }else if(op=="SEEK"||op=="LEVEL"||op=="RAMP"||op=="FADE"||op=="PAUSETOKEN"||op=="SOLO"){
         arity(op=="RAMP"?4:3);c.id=id(a[1]);
         TransportItem row;

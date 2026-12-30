@@ -55,6 +55,7 @@ namespace Relay
                 var scene=saved;
                 var name=Loc.Raw(scene.Name,15,Ink,true);name.ToolTip=scene.Name;
                 string meta=scene.Cues.Count+" cues  ·  "+Ms(scene.Duration)+"  ·  "+(String.IsNullOrEmpty(scene.Key)?"No shortcut":(scene.Hold?"Hold ":"")+scene.Key);
+                if(scene.AudioClock)meta=Loc.Text("Audio clock")+"  ·  "+meta;
                 var edit=Btn("",()=>OpenSequence(scene.Copy()),"edit",Tile,Muted,"Edit "+scene.Name);
                 var run=Btn("Live",()=>{if(app.HasScene(scene.Id)&&!app.PrivateScene)app.CancelScene(scene.Id);else if(CanSend())app.LaunchScene(scene.Id);},null,MintDim,Mint,"Start or stop "+scene.Name);
                 var hear=Btn("",()=>app.LaunchScene(scene.Id,true),"phones",LilacDim,Lilac,"Rehearse sounds of "+scene.Name);
@@ -125,10 +126,13 @@ namespace Relay
             Add(ending,Labeled("Release sound",Split(pickEnding,Row(Space(hearEnding,4),Space(clearEnding,4)))),5);
             Add(ending,Note("Let go of a shortcut or controller button to play this sound once. Stop and timeouts stay silent.",Muted,12),5);
             Add(panel,ending);updateEnding();
-            var strip=new Canvas{Height=35,ClipToBounds=true};
-            var cursor=new Border{Background=B(Ink),Width=2,Height=35};
+            var clockHelp=Note("Short sounds, fades and stops follow the audio engine. Use the regular clock for voice changes or long files.",Muted,12);
+            Add(panel,Switch("Audio clock",draft.AudioClock,x=>{draft.AudioClock=x;Ui.Show(clockHelp,x);}),10);
+            Add(panel,clockHelp,4);Ui.Show(clockHelp,draft.AudioClock);
+            var strip=new Canvas{Height=68,ClipToBounds=true,Background=B(Bg)};
+            var cursor=new Border{Background=B(Ink),Width=2,Height=68,IsHitTestVisible=false};
             var timeline=Box(strip,Bg,5,8,Line);Add(panel,timeline,15);
-            const string legend="Mint · sound   /   Violet · voice   /   Amber · stop or prompt";
+            const string legend="Click a marker to edit. Click empty space to set a time.";
             var position=Note(legend,Muted,12);
             Add(panel,position,5);
             var at=Entry("0","Cue start in milliseconds");at.MaxLength=6;
@@ -159,38 +163,30 @@ namespace Relay
             var editBox=Col();Add(panel,editBox,8);
             var rows=Col();
             SceneCue editing=null;
+            SceneSpeech speech=null;
+            var editButtons=new Dictionary<SceneCue,Button>();
             Action drawStrip=()=>{
-                int ms;
-                if(!Int32.TryParse(duration.Text,out ms)||ms<100)ms=draft.Duration;
-                strip.Children.Clear();
-                double width=Math.Max(0,strip.ActualWidth-4);
-                for(int i=0;i<=10;i++)
-                {
-                    var tick=new Border{Background=B(Line),Width=1,Height=i%5==0?35:18};
-                    Canvas.SetLeft(tick,width*i/10);strip.Children.Add(tick);
-                }
-                foreach(var cue in draft.Cues)
-                {
-                    bool sound=cue.Kind=="Play"||cue.Kind=="Pick"||cue.Kind=="Ramp";
-                    string color=sound?Mint:(cue.Kind=="Voice"||cue.Kind=="Restore")?Lilac:Gold;
-                    string action=kindNames.FirstOrDefault(k=>k.Value==cue.Kind).Key??cue.Kind;
-                    var bar=new Border{Background=B(color),Height=sound?29:17,Width=4,CornerRadius=new CornerRadius(2),ToolTip=cue.At+" ms  ·  "+Loc.Text(action)};
-                    if(cue.Kind=="Ramp"){
-                        bar.Width=Math.Max(4,width*Math.Max(0,Math.Min(cue.RampMs,ms-cue.At))/(double)Math.Max(100,ms));
-                        bar.Height=6;bar.ToolTip=cue.At+" ms · "+SceneRampLabel(cue);
-                    }
-                    Canvas.SetTop(bar,35-bar.Height);Canvas.SetLeft(bar,width*Math.Min(1,cue.At/(double)Math.Max(100,ms)));strip.Children.Add(bar);
-                }
-                strip.Children.Add(cursor);Ui.Show(cursor,false);
+                if(!Int32.TryParse(duration.Text,out int ms)||ms<100||ms>180000)ms=Math.Max(100,draft.Duration);
+                CueRuler(strip,draft,ms,cursor,kindNames,cue=>{
+                    if(editing!=null||speech!=null){at.Text=cue.At.ToString();return;}
+                    if(editButtons.TryGetValue(cue,out var button))
+                        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                });
             };
             strip.SizeChanged+=(s,e)=>drawStrip();duration.TextChanged+=(s,e)=>drawStrip();
-            strip.PreviewMouseLeftButtonDown+=(s,e)=>{
-                int ms;
-                if(Int32.TryParse(duration.Text,out ms)&&ms>0&&ms<=180000)
-                    at.Text=Math.Min(ms-1,(int)(ms*e.GetPosition(strip).X/Math.Max(1,strip.ActualWidth))).ToString();
+            strip.MouseLeftButtonDown+=(s,e)=>{
+                if(Int32.TryParse(duration.Text,out int ms)&&ms>0&&ms<=180000)
+                    at.Text=RulerTime(strip.ActualWidth,e.GetPosition(strip).X,ms).ToString();
+            };
+            at.PreviewKeyDown+=(s,e)=>{
+                if(e.Key!=System.Windows.Input.Key.Up&&e.Key!=System.Windows.Input.Key.Down)return;
+                if(!Int32.TryParse(duration.Text,out int ms)||ms<100||ms>180000||!Int32.TryParse(at.Text,out int value))return;
+                var keys=System.Windows.Input.Keyboard.Modifiers;
+                if(keys!=System.Windows.Input.ModifierKeys.None&&keys!=System.Windows.Input.ModifierKeys.Shift)return;
+                at.Text=NudgeTime(value,ms,e.Key==System.Windows.Input.Key.Up,keys==System.Windows.Input.ModifierKeys.Shift).ToString();
+                at.SelectAll();e.Handled=true;
             };
             var commit=Btn("Add cue",null,"plus",MintDim,Mint);
-            SceneSpeech speech=null;
             Action targetPicker=null;
             targetPicker=()=>{
                 speech?.Dispose();speech=null;
@@ -256,7 +252,7 @@ namespace Relay
             Section(panel,"Cue list");Add(panel,rows,4);
             Action redraw=null;
             redraw=()=>{
-                rows.Children.Clear();drawStrip();
+                rows.Children.Clear();editButtons.Clear();drawStrip();
                 if(draft.Cues.Count==0)Add(rows,Note("Add a sound or voice cue above. Click the timeline to set its start."),4);
                 foreach(var item in draft.Cues.OrderBy(c=>c.At))
                 {
@@ -278,6 +274,7 @@ namespace Relay
                         editing=cue;at.Text=cue.At.ToString();kind=cue.Kind;target=cue.Id;editor();
                         panelScroll.ScrollToVerticalOffset(Math.Max(0,editBox.TranslatePoint(new Point(),panel).Y-8));
                     },"edit",Clear,Muted,Loc.Text("Edit cue")+" · "+label);
+                    editButtons[cue]=edit;
                     var remove=Btn("",()=>{
                         if(editing==cue){editing=null;choices.Clear();prompt.Text="";showMs.Text="2000";resetRamp();editor();}
                         draft.Cues.Remove(cue);redraw();
@@ -346,7 +343,7 @@ namespace Relay
             };
             cancel.Click+=(s,e)=>{editing=null;choices.Clear();prompt.Text="";showMs.Text="2000";resetRamp();editor();};
             editor();redraw();
-            Add(panel,Note("Use absolute times from the start. Cues run on the Windows UI clock. Scene end stops its sounds and releases temporary voices. Rehearsal plays single sounds privately and skips voices.",Muted,12));
+            Add(panel,Note("Cue times start at zero. At the end, sounds stop and temporary voices return to normal. Rehearsal plays single sounds privately and skips voices.",Muted,12));
             if(previous!=null)
                 Add(panel,Btn("Delete scene",()=>{if(Confirm("Delete scene “"+previous.Name+"”?")){app.DeleteScene(previous.Id);OpenScenes();}},null,RedDim,Red));
             Add(panel,Btn("Back to scenes",OpenScenes));
@@ -391,7 +388,7 @@ namespace Relay
                 Ui.Show(cursor,active);
                 if(active)
                 {
-                    Canvas.SetLeft(cursor,Math.Max(0,strip.ActualWidth-2)*Math.Min(1,app.ScenePosition/(double)app.RunningScene.Duration));
+                    Canvas.SetLeft(cursor,RulerPad-1+Math.Max(0,strip.ActualWidth-2*RulerPad)*Math.Min(1,app.ScenePosition/(double)app.RunningScene.Duration));
                     position.Text="Rehearsal on "+Monitor+"  ·  "+Ms(app.ScenePosition);
                 }
             };

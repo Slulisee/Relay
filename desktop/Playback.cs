@@ -52,6 +52,7 @@ namespace Relay
             return String.Equals((p.Group??"").Trim(),group,StringComparison.OrdinalIgnoreCase);
         }
         void CancelLaunching(Func<Pad,bool> matches){
+            if(activeScenes.Count!=0)CancelLoadingScenes(matches);
             foreach(var pair in launching.Where(x=>matches(x.Value)).ToArray()){
                 CancelTalk(pair.Key);launching.Remove(pair.Key);
                 int held;
@@ -87,8 +88,9 @@ namespace Relay
             entries.Clear();heldPads.Clear();pendingPads.Clear();launching.Clear();voiceHolds.Clear();
         }
         void SyncTokens(string list){
-            if(entries.Count==0&&admissions.Count==0)return;
+            if(entries.Count==0&&admissions.Count==0&&activeScenes.Count==0)return;
             var ids=new HashSet<int>(list.Split(',').Select(I));
+            if(activeScenes.Count!=0)AddClockTokens(ids);
             foreach(var pending in admissions)if(ids.Contains(pending.Key))pending.Value.TrySetResult(true);
             foreach(var pair in entries.ToArray()){
                 var v=pair.Value;
@@ -214,8 +216,7 @@ namespace Relay
                 Message("Both pad sends are silent. Check pad levels and monitoring.");return;
             }
             int delay=run==null&&!preview?DirectDelay(p):0;
-            int generation=revision,voiceGeneration=cleanRevision,me=++nextToken;
-            if(me>=1000000000){nextToken=1;me=1;}
+            int generation=revision,voiceGeneration=cleanRevision,me=NewPlayToken();
             long start=time.ElapsedMilliseconds;
             int id=draft?999999999:p.Id;
             if(preview){previewSeq++;previewToken=me;}
@@ -257,11 +258,7 @@ namespace Relay
                     wait=new WaitingPad{Id=p.Id,Due=start+delay};
                     talkWaits.Add(me,wait);
                 }
-                int group=0;
-                string groupName=ending?"":(p.Group??"").Trim();
-                if(!preview&&groupName.Length>0&&!groupIds.TryGetValue(groupName,out group)){
-                    group=groupIds.Count+1;groupIds[groupName]=group;
-                }
+                int group=preview||ending?0:GroupNumber(p);
                 bool loop=preview?repeatPreview:!ending&&(p.Mode=="Loop"||p.Mode=="Hold loop");
                 bool voiceOnPlay=!preview&&VoiceOnPlay(p)&&(run==null||!run.SuppressVoice);
                 int a=Media.Baked(p)?0:(int)Math.Round(p.Start*Media.Hz),b=Media.Baked(p)?0:(int)Math.Round(p.End*Media.Hz);

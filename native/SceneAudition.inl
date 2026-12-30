@@ -2,7 +2,7 @@
 // devices, owner mutex or control pipe are created. No paths in the protocol.
 namespace scene_audition {
 using namespace relay;
-constexpr int frames=48000*3, quantum=96, maxClip=frames+9600;
+constexpr int frames=48000*3, quantum=48, maxClip=frames+9600;
 static_assert(frames%quantum==0 && sizeof(int)==4 && sizeof(float)==4);
 
 void check(bool valid){
@@ -157,7 +157,7 @@ struct Session {
         for(int i=0;i<outputs;++i)block.read[i]=block.write[i]=planes[i].data();
         mixer.enabled=true;
         mixer.changeFlags(Online|Route,0,true);check(mixer.arm(settings));
-        for(int i=0;i<8;i++)mixer.process(block); // Settle options before time zero.
+        for(int i=0;i<8;i++)mixer.processAudition(block); // Settle options before time zero.
         size_t next=0;
         result.pcm.resize(frames);
         for(int pos=0;pos<frames;pos+=quantum){
@@ -170,7 +170,7 @@ struct Session {
             }
             const auto& voice=tracks[stack.empty()?base:stack.back().voice].pcm;
             for(int i=0;i<quantum;++i)planes[mic][i]=planes[mic+1][i]=voice[pos+i];
-            mixer.process(block);
+            mixer.processAudition(block);
             if(mixer.metrics.rejected.load())throw std::runtime_error("Scene capacity exceeded");
             check(!mixer.fault.load()&&!mixer.metrics.drops.load()&&!mixer.metrics.overflows.load());
             for(int i=0;i<quantum;++i){
