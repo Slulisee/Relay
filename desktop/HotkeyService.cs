@@ -8,6 +8,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Threading;
 using System.Runtime.InteropServices;
+using System.Threading;
 
 namespace Relay
 {
@@ -15,6 +16,7 @@ namespace Relay
     {
         [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr hwnd,int id,uint mods,uint vk);
         [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr hwnd,int id);
+        [DllImport("user32.dll")] static extern int GetMessageTime();
         [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
         [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
         [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr handle,out uint pid);
@@ -57,6 +59,38 @@ namespace Relay
         int previousCount;
         Dictionary<string,string> previousMap;
         bool raw,mouse;
+        EmergencyKeys emergencyKeys;
+        volatile bool editing,disposed;
+        long lastCut;
+        void ObserveFocus(){editing=Editing();}
+        void ActiveChanged(object sender,EventArgs e){ObserveFocus();}
+        void EnabledChanged(object sender,DependencyPropertyChangedEventArgs e){ObserveFocus();}
+        void FocusChanged(object sender,KeyboardFocusChangedEventArgs e){ObserveFocus();}
+        static int Chord(Binding b){
+            return b==null||b.Vk==5||b.Vk==6||b.Vk==123?0:(b.Vk<<16)|(int)b.Mods;
+        }
+        void ConfigureEmergency(Binding stop,Binding mute){
+            int a=Chord(stop),b=Chord(mute);
+            if(emergencyKeys!=null&&emergencyKeys.Matches(a,b))return;
+            emergencyKeys?.Dispose();emergencyKeys=null;
+            if((a|b)==0)return;
+            ObserveFocus();
+            EmergencyKeys owner=null;
+            owner=new EmergencyKeys(a,b,(silence,stamp)=>{
+                if(disposed||editing)return;
+                Interlocked.Exchange(ref lastCut,(long)(uint)stamp+1);
+                app.EmergencyPress(silence,stamp,()=>!disposed&&owner==emergencyKeys&&!Editing());
+            });
+            emergencyKeys=owner;
+            if(a!=0&&!owner.HasStop)app.Message("Shortcut already in use · "+stop.Name);
+            if(b!=0&&!owner.HasMute)app.Message("Shortcut already in use · "+mute.Name);
+        }
+        bool BeforeCut(){
+            long value=Interlocked.Read(ref lastCut);
+            if(value==0)return false;
+            int stamp=unchecked((int)(value-1));
+            return unchecked((uint)(Environment.TickCount-stamp))<60000&&unchecked(GetMessageTime()-stamp)<=0;
+        }
         readonly Stopwatch clock=Stopwatch.StartNew();
         string config="";
         public HotkeyService(Controller c,MainWindow view){
@@ -65,6 +99,11 @@ namespace Relay
             window.PreviewKeyDown+=Down;
             window.PreviewKeyUp+=Up;
             window.Deactivated+=Blur;
+            window.Activated+=ActiveChanged;window.Deactivated+=ActiveChanged;
+            window.IsEnabledChanged+=EnabledChanged;
+            window.ShortcutFocusChanged+=ObserveFocus;
+            window.AddHandler(Keyboard.GotKeyboardFocusEvent,new KeyboardFocusChangedEventHandler(FocusChanged),true);
+            window.AddHandler(Keyboard.LostKeyboardFocusEvent,new KeyboardFocusChangedEventHandler(FocusChanged),true);
             app.HotkeysChanged+=Rebind;
             app.CancelGestures+=Cancel;
             app.CancelVoiceGestures+=CancelVoices;
@@ -103,7 +142,10 @@ namespace Relay
             now+=";"+String.Join(",",opts.Scenes.Where(s=>!String.IsNullOrEmpty(s.Key)).Select(s=>s.Id+"/"+s.Key+"/"+s.Hold));
             now+=";"+opts.DoubleTapMs+";"+String.Join(",",opts.Gestures.Select(g=>g.Signature));
             if(config==now)return;config=now;Clear();
-            Add(opts.StopKey,app.Stop);Add(opts.MuteKey,()=>app.Mute(!app.State.Muted));Add(opts.CleanKey,()=>app.Voice(0));Add(opts.RandomKey,()=>app.RandomPad());
+            var stop=Add(opts.StopKey,app.Stop);
+            var mute=Add(opts.MuteKey,()=>app.Mute(!app.State.Muted));
+            ConfigureEmergency(opts.GlobalKeys?stop:null,opts.GlobalKeys?mute:null);
+            Add(opts.CleanKey,()=>app.Voice(0));Add(opts.RandomKey,()=>app.RandomPad());
             for(int i=1;i<opts.VoiceKeys.Length;i++){
                 int id=i;
                 Add(opts.VoiceKeys[i],()=>app.HoldVoice("key/"+id,id,true),()=>app.HoldVoice("key/"+id,id,false));
@@ -132,6 +174,7 @@ namespace Relay
                 foreach(var b in bindings){
                     if(b.Vk==5||b.Vk==6)continue;
                     if(b.Vk==123){app.Message("F12 is reserved by Windows. Choose another shortcut.");continue;}
+                    if(b==stop||b==mute)continue;
                     if(RegisterHotKey(handle,++code,b.Mods|0x4000,(uint)b.Vk))registered[code]=b;
                     else app.Message("Shortcut already in use · "+b.Name);
                 }
@@ -145,8 +188,8 @@ namespace Relay
                 }
             }
         }
-        void Add(string name,Action down,Action up=null,GestureLatch latch=null,bool voiceGesture=false,Action lost=null){
-            if(String.IsNullOrWhiteSpace(name))return;
+        Binding Add(string name,Action down,Action up=null,GestureLatch latch=null,bool voiceGesture=false,Action lost=null){
+            if(String.IsNullOrWhiteSpace(name))return null;
             uint mods=0;Key key=Key.None;
             int side=name=="Mouse 4"?5:name=="Mouse 5"?6:0;
             if(side==0)foreach(string tok in name.Split('+')){
@@ -154,11 +197,12 @@ namespace Relay
                 if(t=="ctrl"||t=="control")mods|=2;
                 else if(t=="alt")mods|=1;
                 else if(t=="shift")mods|=4;
-                else if(!Enum.TryParse<Key>(t.Length==1&&char.IsDigit(t[0])?"D"+t:t,true,out key))return;
+                else if(!Enum.TryParse<Key>(t.Length==1&&char.IsDigit(t[0])?"D"+t:t,true,out key))return null;
             }
             int vk=side==0?KeyInterop.VirtualKeyFromKey(key):side;
-            if(vk<=0||bindings.Exists(x=>x.Vk==vk&&x.Mods==mods)){app.Message("Duplicate or unknown shortcut · "+name);return;}
-            bindings.Add(new Binding{Vk=vk,Mods=mods,Down=down,Up=up,Lost=lost,Name=name,Latch=latch,VoiceGesture=voiceGesture});
+            if(vk<=0||bindings.Exists(x=>x.Vk==vk&&x.Mods==mods)){app.Message("Duplicate or unknown shortcut · "+name);return null;}
+            var binding=new Binding{Vk=vk,Mods=mods,Down=down,Up=up,Lost=lost,Name=name,Latch=latch,VoiceGesture=voiceGesture};
+            bindings.Add(binding);return binding;
         }
         bool Editing(){return window.StudioHasFocus||!window.IsEnabled||window.IsActive&&(window.IsCapturingKey||Keyboard.FocusedElement is TextBoxBase||Keyboard.FocusedElement is System.Windows.Controls.PasswordBox);}
         void Press(Binding b){
@@ -208,7 +252,7 @@ namespace Relay
         }
         IntPtr Hook(IntPtr hwnd,int message,IntPtr wp,IntPtr lp,ref bool handled){
             if(message==0x312){
-                Binding b;if(registered.TryGetValue(wp.ToInt32(),out b)){Press(b);handled=true;}
+                Binding b;if(registered.TryGetValue(wp.ToInt32(),out b)){if(!BeforeCut())Press(b);handled=true;}
             }else if(message==0xfe&&wp.ToInt32()==2)Cancel();
             else if(message==0xff&&(mouse||held.Count>0)){
                 Raw r;uint size=(uint)Marshal.SizeOf(typeof(Raw));
@@ -242,6 +286,13 @@ namespace Relay
             app.FollowProfile(exe,Cancel);
         }
         public void Dispose(){
+            disposed=true;
+            emergencyKeys?.Dispose();emergencyKeys=null;
+            window.Activated-=ActiveChanged;window.Deactivated-=ActiveChanged;
+            window.IsEnabledChanged-=EnabledChanged;
+            window.ShortcutFocusChanged-=ObserveFocus;
+            window.RemoveHandler(Keyboard.GotKeyboardFocusEvent,new KeyboardFocusChangedEventHandler(FocusChanged));
+            window.RemoveHandler(Keyboard.LostKeyboardFocusEvent,new KeyboardFocusChangedEventHandler(FocusChanged));
             timer.Stop();Clear();
             Microsoft.Win32.SystemEvents.SessionSwitch-=SessionChanged;
             app.CancelGestures-=Cancel;

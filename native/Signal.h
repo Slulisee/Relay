@@ -15,8 +15,12 @@ struct SignalPeaks {
         mix=std::max(mix,other.mix);monitor=std::max(monitor,other.monitor);
     }
 };
+struct InputLevels {
+    float left=0,right=0,correlation=0;
+    uint64_t callback=0;
+};
 class SignalMeter {
-    // At most one four-number update per block. Only the control thread
+    // One publication per block. Only the control thread
     // walks the 10 ms buckets. The clock keeps moving if the host stalls.
     static constexpr unsigned bins=100;
     static uint64_t clockTick()noexcept{
@@ -40,14 +44,18 @@ class SignalMeter {
     };
     std::array<Bucket,bins> history{};
     Bucket latest;
-    std::atomic<uint64_t> first{0};
+    std::atomic<float> left{0},right{0},correlation{0};
+    std::atomic<uint64_t> first{0},callback{0};
     std::atomic<uint64_t> sequence{0},state{0};
     // Only the callback touches this accumulator. A new route can reuse a
     // bucket in the same tick without carrying over any prior peak.
     uint64_t lastTick=0,lastFlags=0;
     SignalPeaks running{};
 public:
-    void publish(uint64_t flags,SignalPeaks p,uint64_t tick=clockTick())noexcept{
+    void publishBlock(uint64_t flags,SignalPeaks p,InputLevels input)noexcept{
+        publish(flags,p,clockTick(),input);
+    }
+    void publish(uint64_t flags,SignalPeaks p,uint64_t tick=clockTick(),InputLevels input={})noexcept{
         const bool changed=!lastTick||lastFlags!=flags;
         if(changed||tick!=lastTick)running=p;
         else running.include(p);
@@ -57,11 +65,21 @@ public:
         std::atomic_thread_fence(std::memory_order_release);
         state.store(flags,std::memory_order_relaxed);
         if(changed)first.store(tick,std::memory_order_relaxed);
+        // Keep dry input and send levels in the same generation. STATUS can
+        // take longer to format than the time remaining in the current block.
+        callback.store(input.callback,std::memory_order_relaxed);
+        left.store(input.left,std::memory_order_relaxed);
+        right.store(input.right,std::memory_order_relaxed);
+        correlation.store(input.correlation,std::memory_order_relaxed);
         latest.set(tick,p);
         history[tick%bins].set(tick,running);
         sequence.store(before+2,std::memory_order_release);
     }
-    bool read(uint64_t flags,SignalPeaks& result,SignalPeaks* hold=nullptr,uint64_t at=0)const noexcept{
+    bool readBlock(uint64_t flags,SignalPeaks& result,InputLevels& input)const noexcept{
+        return read(flags,result,nullptr,0,&input);
+    }
+    bool read(uint64_t flags,SignalPeaks& result,SignalPeaks* hold=nullptr,uint64_t at=0,InputLevels* input=nullptr)const noexcept{
+        if(input)*input={};
         result={};
         if(hold)*hold={};
         for(int attempt=0;attempt<3;attempt++){
@@ -69,6 +87,9 @@ public:
             if(!before||(before&1))continue;
             if(state.load(std::memory_order_relaxed)!=flags)return false;
             const auto p=latest.get();
+            InputLevels dry;
+            if(input)dry={left.load(std::memory_order_relaxed),right.load(std::memory_order_relaxed),
+                          correlation.load(std::memory_order_relaxed),callback.load(std::memory_order_relaxed)};
             SignalPeaks held=p;
             if(hold){
                 const auto start=first.load(std::memory_order_relaxed);
@@ -82,6 +103,7 @@ public:
             }
             std::atomic_thread_fence(std::memory_order_acquire);
             if(before==sequence.load(std::memory_order_relaxed)){
+                if(input)*input=dry;
                 result=p;if(hold)*hold=held;return true;
             }
         }

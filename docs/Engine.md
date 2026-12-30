@@ -1,5 +1,13 @@
 # Relay native audio engine
 
+## Global Stop and Mute
+
+When enabled, two keyboard shortcuts use [RegisterHotKey](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-registerhotkey) with a null window and repeat suppression. Windows delivers [WM_HOTKEY](https://learn.microsoft.com/en-us/windows/win32/inputdev/wm-hotkey) to the [registration thread](../desktop/EmergencyKeys.cs). The thread sleeps between messages and checks the registered ID and chord. It has no ordinary keyboard hook. [The controller](../desktop/EmergencyControl.cs) submits a cut on the emergency connection. WPF cancels ownership and delayed work, then sends the matching release behind old requests on the ordinary connection.
+
+The [native control thread](../native/Commands.cpp) handles `CUT ticket 0` for Stop and `CUT ticket 1` for Mute. A positive integer ticket holds off PLAY, CLOCK, SOLO, PHRASE PLAY, arm and unmute until `CUTEND ticket` on the normal queue. This closes the race where an older start arrives after Stop. A stale release has no effect. If a client lost the reply, a new cut followed by its own release supersedes the old ticket. Releasing a ticket never unmutes or arms. The existing STOP and MUTE commands remain available.
+
+The worker never sends an unmute. The desktop accepts it only on a fresh press after a confirmed muted status, while the binding and engine still match and the request is at most 250 ms old. A disabled window, editing a text field in Relay, assigning a shortcut or working in Clip Studio suppresses the worker. Other controls use their normal input paths.
+
 ## Audio clock
 
 [Scene editor](Scenes.md#keep-short-cues-in-time) · [Desktop submission](../desktop/UI/SceneClock.cs) · [Control thread](../native/Commands.cpp) · [Callback](../native/Timeline.inl) · [Protocol tests](../native/tests/ClockProtocol.py)

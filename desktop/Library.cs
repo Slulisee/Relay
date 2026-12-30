@@ -13,7 +13,50 @@ namespace Relay
 {
     public partial class Controller
     {
+        // Deleted IDs can still be saved by a scene, controller or Stream Deck.
+        // Keep the sequence outside undo snapshots, in the same commit as the rows.
         int nextId=1;
+        int AllocatePadId(){
+            if(nextId<1)throw new InvalidDataException("Invalid pad counter. Restore a known-good library backup.");
+            if(nextId>=Storage.FirstPreviewId)throw new InvalidDataException("This library has no more pad identifiers.");
+            return nextId++;
+        }
+        void LoadPadSequence(){
+            var stored=db.ReadPadSequence();
+            int floor=1;
+            if(stored!=null&&(!int.TryParse(stored,NumberStyles.None,CultureInfo.InvariantCulture,out floor)||
+                floor<1||floor>Storage.FirstPreviewId)){
+                // Keep existing pads available. Never guess a lower counter.
+                nextId=0;return;
+            }
+            nextId=Math.Max(floor,db.HighestPadId+1);
+            // Old releases kept just the surviving rows. Count missing references
+            // before NormalizeReady or any subsequent edit can discard them.
+            void Reserve(int id){if(id>=nextId&&id<Storage.FirstPreviewId)nextId=id+1;}
+            foreach(var scene in Settings.Scenes){
+                Reserve(scene.ReleasePadId);
+                foreach(var cue in scene.Cues){
+                    if(cue.Kind=="Play"||cue.Kind=="Stop"||cue.Kind=="Ramp")Reserve(cue.Id);
+                    if(cue.Kind=="Pick"&&cue.Choices!=null)foreach(int id in cue.Choices)Reserve(id);
+                }
+            }
+            if(Settings.Setlists!=null)foreach(var list in Settings.Setlists){
+                if(list?.Tracks==null)continue;
+                foreach(var row in list.Tracks){
+                    if(row==null)continue;
+                    Reserve(row.Pad);
+                    if(row.Alternates!=null)foreach(int id in row.Alternates)Reserve(id);
+                }
+            }
+            foreach(var g in Settings.Gestures)if(g.Target=="Play pad"||g.Target=="Preview pad")Reserve(g.Id);
+            if(Settings.ControlMap!=null)foreach(var value in Settings.ControlMap.Values){
+                if(value!=null&&(value.StartsWith("pad/",StringComparison.Ordinal)||value.StartsWith("preview/",StringComparison.Ordinal))&&
+                    int.TryParse(value.Substring(value.IndexOf('/')+1),out var id))Reserve(id);
+            }
+            if(Settings.ReadyPads!=null)foreach(int id in Settings.ReadyPads)Reserve(id);
+            if(nextId>floor)SavePadSequence();
+        }
+        void SavePadSequence(){if(nextId>0)db.Set("nextPadId",nextId.ToString(CultureInfo.InvariantCulture));}
         sealed class Snapshot {
             public List<string> Boards;
             public List<Pad> Pads;
@@ -31,6 +74,7 @@ namespace Relay
             Watches=Settings.WatchedFolders.Select(x=>x.Clone()).ToList(),Profiles=new Dictionary<string,string>(Settings.AppBoards)
         };}
         void WriteOrder(){
+            SavePadSequence();
             db.Set("boards",Wire.Json(Boards));db.Set("order",Wire.Json(Pads.Select(p=>p.Id).ToArray()));
             Settings.SelectedBoard=Board;db.Set("settings",Wire.Json(Settings));
         }
@@ -40,6 +84,7 @@ namespace Relay
         }
         bool Edit(Action change,bool undo=false,Action commit=null){
             var before=SnapshotNow();
+            int previousId=nextId;
             try{
                 change();
                 var old=before.Pads.ToDictionary(p=>p.Id);
@@ -54,6 +99,7 @@ namespace Relay
                 });
                 if(!undo){history.Add(before);if(history.Count>25)history.RemoveAt(0);}
             }catch(Exception e){
+                nextId=previousId;
                 Restore(before);Settings.WatchedFolders=before.Watches;Settings.AppBoards=before.Profiles;
                 Message("Library unchanged · "+e.Message);return false;
             }
@@ -181,8 +227,8 @@ namespace Relay
             return Edit(()=>Pads[idx]=p);
         }
         public void Duplicate(Pad p){
-            var n=p.Clone();n.Id=nextId++;n.Name=Media.SafeName(n.Name+" copy");n.Key="";n.Uses=0;n.LastUsed=0;
-            Edit(()=>Pads.Insert(Pads.FindIndex(x=>x.Id==p.Id)+1,n));
+            var n=p.Clone();n.Name=Media.SafeName(n.Name+" copy");n.Key="";n.Uses=0;n.LastUsed=0;
+            Edit(()=>{n.Id=AllocatePadId();Pads.Insert(Pads.FindIndex(x=>x.Id==p.Id)+1,n);});
         }
         public void Delete(Pad p){StopPad(p);Edit(()=>Pads.RemoveAll(x=>x.Id==p.Id));}
         // A missing three-character run rules a field out. A bit collision
@@ -450,6 +496,32 @@ namespace Relay
             catch(Exception e){Message(e.GetBaseException().Message);}
             finally{State.Busy=false;State.Activity="";jobs.Release();Refresh();}
         }
+        // Track only files this job actually moved. The same content may
+        // already belong to a different board, a missing pad or an undo entry.
+        void ReleaseUnusedImports(HashSet<string> created){
+            if(created.Count==0)return;
+            foreach(var pad in Pads){
+                created.Remove(pad.Hash);
+                if(created.Count==0)return;
+            }
+            foreach(var snapshot in history)foreach(var pad in snapshot.Pads){
+                created.Remove(pad.Hash);
+                if(created.Count==0)return;
+            }
+            foreach(string hash in created){
+                try{File.Delete(media.Content(hash));}
+                catch(Exception e)when(e is IOException||e is UnauthorizedAccessException){
+                    if(!closing)Message("Could not remove unused audio · "+e.Message);
+                }
+            }
+        }
+        void ImportJob(string title,Func<HashSet<string>,Task> run){
+            Job(title,async ()=>{
+                var created=new HashSet<string>();
+                try{await run(created);}
+                finally{ReleaseUnusedImports(created);}
+            });
+        }
         IEnumerable<string> Expand(string root){
             Offline.Checkpoint();
             if(File.Exists(root)){yield return root;yield break;}
@@ -470,7 +542,7 @@ namespace Relay
         public void Import(string[] paths){
             if(paths.Length==1&&paths[0].EndsWith(".relaypack",StringComparison.OrdinalIgnoreCase)){ImportPack(paths[0]);return;}
             string board=Destination();
-            Job("Importing audio",async ()=>{
+            ImportJob("Importing audio",async created=>{
                 var files=await Task.Run(()=>paths.SelectMany(Expand).Distinct(StringComparer.OrdinalIgnoreCase).ToArray());
                 var batch=new List<Pad>();var errors=new List<string>();
                 int at=0;var seen=new HashSet<string>(Pads.Where(x=>x.Board==board).Select(x=>x.Hash+"\n"+x.Name));
@@ -478,34 +550,34 @@ namespace Relay
                     await Offline.Ready();
                     State.Activity="Importing "+(++at)+" / "+files.Length;Meters?.Invoke();
                     try{
-                        var p=await Task.Run(()=>media.Import(file,board));
+                        var p=await Task.Run(()=>media.Import(file,board,created));
                         p.Color=Media.Palette[(at-1)%Media.Palette.Length];
                         if(seen.Add(p.Hash+"\n"+p.Name))batch.Add(p);
                     }catch(Exception e){errors.Add(Path.GetFileName(file)+" · "+e.Message);}
                 }
-                Append(batch,board);
+                if(batch.Count!=0&&!Append(batch,board))return;
                 RememberErrors(errors);
                 Message(batch.Count+" added · "+(files.Length-batch.Count-errors.Count)+" duplicates · "+errors.Count+" failed"+(errors.Count>0?" · "+errors[0]:""));
             });
         }
-        void Append(List<Pad> list,string board){
-            if(closing||list.Count==0)return;
-            Edit(()=>{
+        bool Append(List<Pad> list,string board){
+            if(closing||list.Count==0)return false;
+            return Edit(()=>{
                 if(!Boards.Contains(board))Boards.Add(board);
                 Board=board;
-                foreach(var p in list){p.Id=nextId++;p.Board=board;Pads.Add(p);}
+                foreach(var p in list){p.Id=AllocatePadId();p.Board=board;Pads.Add(p);}
             });
         }
         public void Generate(string name){
             int id=Array.IndexOf(Effects,name);
             if(id<0)return;
             int seed=rng.Next();string board=Destination();
-            Job("Synthesizing "+name,async ()=>{var p=await Task.Run(()=>media.Generate(id,board,seed));Append(new List<Pad>{p},board);});
+            ImportJob("Synthesizing "+name,async created=>{var p=await Task.Run(()=>media.Generate(id,board,seed,created));Append(new List<Pad>{p},board);});
         }
         public void Speak(string text,string voice,int rate){
             if(String.IsNullOrWhiteSpace(text)||text.Length>3000){Message("Use 1 to 3,000 characters for speech.");return;}
             string board=Destination();
-            Job("Rendering speech",async ()=>{
+            ImportJob("Rendering speech",async created=>{
                 var p=await Task.Run(()=>{
                     string wav=media.Temp(".wav");
                     try{
@@ -513,7 +585,7 @@ namespace Relay
                             if(!String.IsNullOrWhiteSpace(voice))t.SelectVoice(voice);
                             t.Rate=Math.Max(-10,Math.Min(10,rate));t.SetOutputToWaveFile(wav);t.Speak(text);
                         }
-                        return media.Import(wav,board);
+                        return media.Import(wav,board,created);
                     }finally{if(File.Exists(wav))File.Delete(wav);}
                 });
                 p.Transcript=text;p.Name=Media.SafeName(text.Substring(0,Math.Min(40,text.Length)));p.Tags="speech";p.Source="";
@@ -521,8 +593,8 @@ namespace Relay
             });
         }
         public void Relink(Pad p,string path){
-            Job("Checking replacement",async ()=>{
-                var replacement=await Task.Run(()=>media.Import(path,p.Board));
+            ImportJob("Checking replacement",async created=>{
+                var replacement=await Task.Run(()=>media.Import(path,p.Board,created));
                 var copy=p.Clone();
                 copy.Hash=replacement.Hash;copy.Peaks=replacement.Peaks;copy.File=replacement.File;
                 copy.Missing=false;copy.Source=path;copy.Duration=replacement.Duration;
@@ -585,24 +657,27 @@ namespace Relay
         }
         internal async Task<bool> ReviewImport(string path){
             var files=new Dictionary<string,string>();
+            var created=new HashSet<string>();
             try{
                 var contents=await Task.Run(()=>ReadPack(path,files));
                 string name=UniqueName(contents.First().Board);
                 if(closing||ReviewPack==null||!ReviewPack(name,contents))return false;
-                await Task.Run(()=>CommitMedia(files));
+                await Task.Run(()=>CommitMedia(files,created));
                 if(closing||ReservedName(name))return false;
-                Append(contents,name);
-                if(!Boards.Contains(name))return false;
+                if(!Append(contents,name))return false;
                 Message("Imported "+contents.Count+" sounds · Assign hotkeys in the editor.");
                 return true;
-            }finally{foreach(var tmp in files.Keys)if(File.Exists(tmp))File.Delete(tmp);}
+            }finally{
+                ReleaseUnusedImports(created);
+                foreach(var tmp in files.Keys)if(File.Exists(tmp))File.Delete(tmp);
+            }
         }
-        void CommitMedia(Dictionary<string,string> files){
+        void CommitMedia(Dictionary<string,string> files,HashSet<string> created=null){
             foreach(var pair in files){
                 Offline.Checkpoint();
                 string dest=media.Content(pair.Value);
                 if(Media.Digest(pair.Key)!=pair.Value)throw new IOException("Asset changed during review.");
-                if(!File.Exists(dest))File.Move(pair.Key,dest);
+                if(!File.Exists(dest)){File.Move(pair.Key,dest);created?.Add(pair.Value);}
                 else if(Media.Digest(dest)!=pair.Value)throw new IOException("Asset failed verification.");
             }
         }

@@ -101,7 +101,7 @@ namespace Relay
             }
             return null;
         }
-        public Pad Import(string path,string board){
+        public Pad Import(string path,string board,HashSet<string> created=null){
             path=Path.GetFullPath(path);
             if(!Extensions.Contains(Path.GetExtension(path).ToLowerInvariant())||!File.Exists(path))throw new IOException("Unsupported or missing media.");
             var target=Temp(".f32");
@@ -118,18 +118,18 @@ namespace Relay
                 var p=new Pad{Name=SafeName(Path.GetFileNameWithoutExtension(path)),Board=board,Source=path};
                 AnalyseFile(p,target);
                 p.Hash=Digest(target);p.File=Content(p.Hash);
-                if(!File.Exists(p.File))File.Move(target,p.File);
+                if(!File.Exists(p.File)){File.Move(target,p.File);created?.Add(p.Hash);}
                 else if(Digest(p.File)!=p.Hash)throw new IOException("Asset failed verification.");
                 return p;
             }finally{if(File.Exists(target))File.Delete(target);}
         }
-        public Pad Store(float[] a,string name,string board,string source){
+        public Pad Store(float[] a,string name,string board,string source,HashSet<string> created=null){
             var p=new Pad{Name=SafeName(name),Board=board,Source=source,Duration=a.Length/96000.0};
             Analyse(p,a);
             string tmp=Temp(".f32");
             try{
                 WriteRaw(tmp,a);p.Hash=Digest(tmp);p.File=Content(p.Hash);
-                if(!File.Exists(p.File))File.Move(tmp,p.File);
+                if(!File.Exists(p.File)){File.Move(tmp,p.File);created?.Add(p.Hash);}
                 else if(Digest(p.File)!=p.Hash)throw new IOException("Stored asset failed integrity check. Relink it.");
             }finally{if(File.Exists(tmp))File.Delete(tmp);}
             return p;
@@ -348,7 +348,7 @@ namespace Relay
             }finally{if(File.Exists(tmp))File.Delete(tmp);}
         }
 
-        public Pad Generate(int id,string board,int seed){
+        public Pad Generate(int id,string board,int seed,HashSet<string> created=null){
             // Original procedural non-musical cues. No downloads or sampled media.
             if(id<0||id>=Names.Length)throw new ArgumentOutOfRangeException();
             double[] lengths={1.4,2.4,.85,1.3,1.2,3.8,.55,5,.25,.25,.49,.5,6,6,.45,1.2,.9,1.5,2.8,7,.82,.8,.93,3};
@@ -388,7 +388,7 @@ namespace Relay
                 }
                 samples[2*i]=samples[2*i+1]=(float)(Math.Tanh(x)*.40*Math.Min(1,Math.Min(t*500,(duration-t)*45)));
             }
-            var p=Store(samples,Names[id],board,"");
+            var p=Store(samples,Names[id],board,"",created);
             p.Tags="generated "+(new[]{7,12,13,19,23}.Contains(id)?"ambience":"effect");
             p.Color=Palette[id%Palette.Length];return p;
         }

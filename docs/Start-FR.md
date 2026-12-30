@@ -2,7 +2,7 @@
 
 Relay permet de déclencher des sons et de transformer votre voix. Pour commencer, un casque suffit. Pour envoyer le résultat à une application de discussion, utilisez Voicemeeter Potato ou un câble audio virtuel.
 
-[Télécharger pour Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.8.5) · [Manuel en anglais](Handbook.md) · [Accueil](../README.md)
+[Télécharger pour Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.8.6) · [Manuel en anglais](Handbook.md) · [Accueil](../README.md)
 
 ## Installation
 
@@ -30,6 +30,12 @@ Quittez les appels et arrêtez les diffusions. Laissez la sortie désactivée et
 Si les deux canaux portent le même micro, choisissez le canal gauche. En cas d’opposition de phase, gardez un seul canal. Après avoir changé de micro, vérifiez le canal à nouveau. **Vérifier B1** affiche aussi le niveau d’entrée Windows.
 
 **Tout arrêter** interrompt les sons. Le micro peut rester audible. Pour un échange privé, coupez le micro sur le matériel ou sur le bus principal B1 de Potato. Une capture du son du bureau peut inclure les aperçus au casque.
+
+## Arrêter les sons et couper le micro
+
+Activez les raccourcis globaux dans le panneau des raccourcis. **Ctrl+Maj+F10** arrête les sons sans changer la voix sélectionnée. **Ctrl+Maj+F11** coupe la sortie. Attendez la confirmation avant d’appuyer de nouveau. Les pads restent désactivés à la réouverture du micro. Ces deux raccourcis clavier globaux fonctionnent même si l’éditeur est occupé.
+
+Un nouveau son ne reprend plus le numéro d’un pad supprimé. Après une mise à jour, vérifiez les sons manquants dans les scènes et les boutons externes, notamment ceux du Stream Deck.
 
 ## Raccourcis et dépannage
 

@@ -1095,8 +1095,12 @@ void Mixer::render(Block& b,uint64_t state)noexcept {
     protect(l,r,b.frames,peak,touched);
     metrics.left=left;metrics.right=right;
     metrics.b1=(state&Mute)?0:peak;metrics.a1=local;
-    metrics.signal.publish(state,{state&Mute?0.f:speech,state&Mute?0.f:pads,state&Mute?0.f:peak,local});
-    metrics.correlation=ll>0&&rr>0?clean(lr/std::sqrt(ll*rr)):0;
+    const float correlation=ll>0&&rr>0?clean(lr/std::sqrt(ll*rr)):0;
+    metrics.correlation=correlation;
+    // The host records duration and advances callbacks just after process().
+    // Include this block's number so calibration can deduplicate it reliably.
+    metrics.signal.publishBlock(state,{state&Mute?0.f:speech,state&Mute?0.f:pads,state&Mute?0.f:peak,local},
+                                {left,right,correlation,metrics.callbacks.load(std::memory_order_relaxed)+1});
     metrics.voice=fx?effect.id:0;
     int count=0;
     for(int i=0;i<=Preview;i++){

@@ -71,7 +71,7 @@ namespace Relay
                     main.StateChanged+=(s,e)=>{if(main.WindowState==WindowState.Minimized){app.CancelCheck(true);if(app.Settings.MinimizeToTray)main.Hide();}};
                     main.IsVisibleChanged+=(s,e)=>{app.Hidden=!main.IsVisible;if(app.Hidden)app.CancelCheck(true);};
                     main.Closing+=(s,e)=>{
-                        if((app.State.Muted||app.State.Recording||app.CheckingMix)&&MessageBox.Show(main,
+                        if((app.CheckMuteOnExit||app.State.Recording||app.CheckingMix)&&MessageBox.Show(main,
                             Loc.Text("Exit Relay? Recording will stop and any app mute will end. Voicemeeter may resume your original microphone."),
                             Loc.Text("Exit Relay"),MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)e.Cancel=true;
                     };

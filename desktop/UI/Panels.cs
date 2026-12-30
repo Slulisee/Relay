@@ -19,7 +19,12 @@ namespace Relay
         Border openPanel;
         UIElement panelOpener;
         int openerPad,openerPart,panelGeneration;
-        bool keyGrab;
+        internal event Action ShortcutFocusChanged;
+        bool grabbing;
+        bool keyGrab {
+            get{return grabbing;}
+            set{if(grabbing==value)return;grabbing=value;ShortcutFocusChanged?.Invoke();}
+        }
         Action panelTick,panelCleanup;
         TextBlock panelTitle;
         DockPanel panelFrame;

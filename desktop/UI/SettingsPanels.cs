@@ -116,7 +116,7 @@ namespace Relay
                 if(windows&&((output!=""&&!app.Outputs.ContainsKey(output))||(cue!=""&&!app.Outputs.ContainsKey(cue))||(mic!=""&&!app.Inputs.ContainsKey(mic))))
                 { Message("A selected device is unavailable. Refresh the list and choose a device.");return; }
                 bool changedRoute=windows!=S.Standalone||windows&&(mic!=S.MicDevice||cue!=S.MonitorDevice||output!=S.OutputDevice);
-                if(Live.Muted&&(changedRoute||!Live.Attached)&&!Confirm("Reconnecting can expose the original mic. Mute the physical mic or the mixer's master output before continuing."))return;
+                if(app.CheckMuteOnExit&&(changedRoute||!Live.Attached)&&!Confirm("Reconnecting can expose the original mic. Mute the physical mic or the mixer's master output before continuing."))return;
                 if(Live.Armed)app.Arm(false);
                 S.Standalone=windows;S.MicDevice=mic;S.MonitorDevice=cue;S.OutputDevice=output;
                 app.ConfirmInputChannel(channel,center,channelSelected);channelSelected=false;
@@ -124,7 +124,7 @@ namespace Relay
                 UpdateStatus(true);
             },"link",Mint,MintInk);
             var detach=Btn("Disconnect",()=>{
-                if(Live.Muted&&!Confirm("Disconnecting can restore the original mic. Check hardware or mixer mute first."))return;
+                if(app.CheckMuteOnExit&&!Confirm("Disconnecting can restore the original mic. Check hardware or mixer mute first."))return;
                 app.Disconnect();
             });
             Footer(Pair(detach,apply));

@@ -65,6 +65,13 @@ namespace Relay
         }
         public string Read(string k){return Sql("SELECT v FROM meta WHERE k=?",k).FirstOrDefault();}
         public void Set(string k,string v){Sql("INSERT OR REPLACE INTO meta(k,v) VALUES(?,?)",k,v);}
+        // The last three cache keys below one billion belong to private previews.
+        internal const int FirstPreviewId=999999997;
+        internal int HighestPadId {get;private set;}
+        internal string ReadPadSequence(){
+            // A damaged value must not be truncated at a NUL and parsed as a lower ID.
+            return Sql("SELECT CASE WHEN typeof(v)='text' AND length(v) BETWEEN 1 AND 9 AND instr(v,char(0))=0 THEN v ELSE '' END FROM meta WHERE k='nextPadId'").FirstOrDefault();
+        }
         void Transaction(Action a){
             Sql("BEGIN IMMEDIATE");
             try{a();Sql("COMMIT");}
@@ -403,6 +410,9 @@ namespace Relay
             // Read only row identities first. Never fetch the large JSON / waveform
             // bodies for warm hits. A corrupt or deleted side row misses individually.
             var allIds=Sql("SELECT id FROM pads ORDER BY id").Select(int.Parse).ToArray();
+            if(allIds.Length!=0&&(allIds[0]<1||allIds[allIds.Length-1]>=FirstPreviewId))
+                throw new InvalidDataException("Invalid pad identifier. Restore a known-good library backup.");
+            HighestPadId=allIds.Length==0?0:allIds[allIds.Length-1];
             // A library may move here from a Windows version without trigram
             // support. A newly created, empty index is not evidence of no hits.
             if(Fts){
@@ -440,7 +450,10 @@ namespace Relay
                 }
             }
             var all=new List<Pad>(allIds.Length);
-            foreach(int id in ids){Pad p;if(byId.TryGetValue(id,out p)){all.Add(p);byId.Remove(id);}}
+            foreach(int id in ids){
+                if(id>HighestPadId&&id<FirstPreviewId)HighestPadId=id;
+                Pad p;if(byId.TryGetValue(id,out p)){all.Add(p);byId.Remove(id);}
+            }
             all.AddRange(byId.Values);
             return all;
         }

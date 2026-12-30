@@ -4,13 +4,13 @@
 
 A free Windows soundboard and live voice changer. Preview a clip in your headphones, perform it through your chat mic, and get back to a clean voice with one key. No account, subscription or cloud processing.
 
-**[Download the Windows x64 preview](https://github.com/Slulisee/Relay/releases/tag/v0.8.5)** · [Installation and handbook](docs/Handbook.md) · [What's been tested](docs/Testing.md) · [MIT license](LICENSE)
+**[Download the Windows x64 preview](https://github.com/Slulisee/Relay/releases/tag/v0.8.6)** · [Installation and handbook](docs/Handbook.md) · [What's been tested](docs/Testing.md) · [MIT license](LICENSE)
 
 ![Relay's eight starter pads in the Paper theme, rendered in the offline test harness](docs/images/board.png)
 
 ## First sound in headphones
 
-1. Get **RelaySetup.exe** from [Releases](https://github.com/Slulisee/Relay/releases/tag/v0.8.5) and choose **Install Relay**. The installer follows Windows and has a four-language selector. The preview is unsigned. Checksums and a portable ZIP are included with the release.
+1. Get **RelaySetup.exe** from [Releases](https://github.com/Slulisee/Relay/releases/tag/v0.8.6) and choose **Install Relay**. The installer follows Windows and has a four-language selector. The preview is unsigned. Checksums and a portable ZIP are included with the release.
 2. Open **Audio setup → Windows audio**. Choose headphones for the monitor and leave the broadcast output empty. Click **Connect** in the panel.
 3. Click the **headphones** on Glass ping. You should hear a short cue locally. Use **Enable Local** to play the board without a broadcast device.
 
@@ -26,7 +26,13 @@ A free Windows soundboard and live voice changer. Preview a clip in your headpho
 
 Run **Check microphone**, select the correct voice channel and apply the route. Enable the output only when ready. An ordinary pad press now sends audio. The headphones button remains local. **Stop sounds** stops clips, **Clean** removes voice processing. Use a hardware or mixer master mute for privacy because the original Potato mic can return on disconnect.
 
-## New in 0.8.5
+## New in 0.8.6
+
+- **Stop sounds and Mute while the editor is busy.** With [global shortcuts](docs/Handbook.md#stop-and-mute-while-playing) enabled, the two keyboard commands go straight to the engine. A delayed sound can't restart while Relay clears the queue. Wait for mute confirmation before pressing again to unmute.
+- **Deleted pads stay missing.** A new recording gets its own number even after restarting Relay. An old scene pointing to a deleted sound needs a replacement before it can play. [Check your assignments after an upgrade](docs/Handbook.md#after-deleting-a-sound).
+- Failed imports now clean up newly copied audio and preserve shared sounds. The private preview meters also read input and output from the same audio block. [Tests and limits](docs/Testing.md#086-global-shortcuts-pad-numbers-and-meters) cover the changes.
+
+## Cue timing in 0.8.5
 
 **[Audio clock](docs/Scenes.md#keep-short-cues-in-time)** keeps short sounds, fades and stops in time when the desktop is busy. Turn it on in the scene editor. Click a marker to edit the cue, or click the ruler to set a start time. In the time field, use ↑ or ↓ for one millisecond and hold Shift for ten.
 

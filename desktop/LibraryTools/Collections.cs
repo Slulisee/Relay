@@ -168,6 +168,7 @@ namespace Relay
         }
         internal async Task<int> ScanFolders(){
             if(scanning||Deferred()||!await jobs.WaitAsync(0))return 0;
+            var created=new HashSet<string>();
             int epoch=watchEpoch;
             scanning=true;Interlocked.Exchange(ref wakeAt,0);
             rescan=time.ElapsedMilliseconds+60000;
@@ -211,7 +212,7 @@ namespace Relay
                             CanonicalFolder(f.DirectoryName);
                             using(var lease=File.Open(item.File,FileMode.Open,FileAccess.Read,FileShare.Read)){
                                 if(Stamp(f)!=item.Stamp)return null;
-                                var loaded=media.Import(item.File,item.Target.Board);
+                                var loaded=media.Import(item.File,item.Target.Board,created);
                                 return Stamp(f)==item.Stamp?loaded:null;
                             }
                         });
@@ -226,7 +227,7 @@ namespace Relay
                 if(Deferred()||epoch!=watchEpoch){SignalScan();return 0;}
                 if(done.Count>0){
                     bool ok=batch.Count>0?Edit(()=>{
-                        foreach(var p in batch){p.Id=nextId++;Pads.Add(p);}
+                        foreach(var p in batch){p.Id=AllocatePadId();Pads.Add(p);}
                     },false,()=>db.RememberFiles(done)):true;
                     if(!ok)return 0;
                     if(batch.Count==0)db.Tx(()=>db.RememberFiles(done));
@@ -236,7 +237,10 @@ namespace Relay
                 LastWatchResult=DateTime.Now.ToString("HH:mm:ss")+"   +"+batch.Count+"   ·   "+failures.Count+" !";
                 if(batch.Count>0||failures.Count>0)Message("Folder scan · "+LastWatchResult);
                 return batch.Count;
-            }finally{jobs.Release();scanning=false;}
+            }finally{
+                try{ReleaseUnusedImports(created);}
+                finally{jobs.Release();scanning=false;}
+            }
         }
     }
 }

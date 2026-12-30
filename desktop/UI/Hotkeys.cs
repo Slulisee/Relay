@@ -78,6 +78,7 @@ namespace Relay
                 Put(g,T(name,14,Ink));Put(g,BindingButton(key,name,set),1);return g;
             };
             for(int i=0;i<controls.Length;i++){int j=i;Add(panel,binding(ControlLabels[i],controls[i],text=>controls[j]=text),6);}
+            Add(panel,Note("Wait for Mute to be confirmed before pressing again. Unmuting leaves pads disarmed.",Muted,12),6);
             var gestures=S.Gestures.ToList();
             int gap=S.DoubleTapMs;
             AddGestures(panel,gestures,controls,voices,x=>gap=x);

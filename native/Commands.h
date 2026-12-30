@@ -31,6 +31,9 @@ class Controller {
     // Access only on the control thread. One pending selection, latest edits win.
     uint64_t stagedSerial=0;
     Args stagedVoice;
+    // Control thread only. Keep earlier desktop requests out of the mixer
+    // until the regular connection has drained through the matching CUTEND.
+    int cutTicket=0;
     uint64_t stamp=0,lastCallback=0,lastTick=0,interruptions=0;
     uint64_t initialMisses=0,initialDrops=0,initialOverflows=0;
     std::string health(int version)const;

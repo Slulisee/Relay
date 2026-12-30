@@ -2,7 +2,7 @@
 
 Mit Relay kannst du Sounds über dein Mikrofon abspielen und deine Stimme verändern. Zum Ausprobieren reichen Kopfhörer. Für den Sprachchat brauchst du Voicemeeter Potato oder ein virtuelles Audiokabel.
 
-[Download für Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.8.5) · [Handbuch auf Englisch](Handbook.md) · [Zurück zur Übersicht](../README.md)
+[Download für Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.8.6) · [Handbuch auf Englisch](Handbook.md) · [Zurück zur Übersicht](../README.md)
 
 ## Installation
 
@@ -30,6 +30,12 @@ Beende zuerst Anrufe und Streams. Lass die Live-Ausgabe aus und wähle **Mikrofo
 Zeigen beide Kanäle dasselbe Mikrofonsignal, wähle **Mikro links**. Bei einer Warnung vor Gegenphase verwende nur einen Eingang. Nach einem Mikrofonwechsel prüfst du den Kanal erneut. Unter **B1 prüfen** siehst du auch den Windows-Eingangspegel.
 
 **Alles stoppen** beendet die Sounds. Das Mikrofon kann weiterhin zu hören sein. Für eine sichere Stummschaltung nutze den Schalter am Mikrofon oder den B1-Master in Potato. Eine Aufnahme des Desktops kann auch die Vorschau erfassen.
+
+## Stoppen und stummschalten
+
+Aktiviere bei Bedarf unter **Hotkeys** die globalen Kürzel. **Strg+Umschalt+F10** stoppt Sounds und behält die gewählte Stimme bei. **Strg+Umschalt+F11** schaltet die Ausgabe stumm. Warte vor dem nächsten Tastendruck auf die Bestätigung. Nach dem Entstummen bleiben die Pads deaktiviert. Diese beiden globalen Tastaturkürzel reagieren auch, wenn der Editor beschäftigt ist.
+
+Gelöschte Pads behalten ihre Nummer für alte Verweise. Prüfe nach einem Update fehlende Szenensounds und externe Tasten, besonders am Stream Deck.
 
 ## Beim Spielen
 

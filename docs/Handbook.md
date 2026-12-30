@@ -2,12 +2,12 @@
 
 Start with headphones and a low monitor level. Pick **one** route below. If other people are listening, wait until you can test privately before enabling a send. Even with Relay disarmed, your existing mixer may still carry your microphone.
 
-[Download the Windows build](https://github.com/Slulisee/Relay/releases/tag/v0.8.5) · [Installation](#installation) · [Headphones only](#headphones-only) · [Voicemeeter Potato](#voicemeeter-potato) · [Windows with a virtual cable](#windows-with-a-virtual-cable) · [Troubleshooting](#troubleshooting)
+[Download the Windows build](https://github.com/Slulisee/Relay/releases/tag/v0.8.6) · [Installation](#installation) · [Headphones only](#headphones-only) · [Voicemeeter Potato](#voicemeeter-potato) · [Windows with a virtual cable](#windows-with-a-virtual-cable) · [Troubleshooting](#troubleshooting)
 
 ## Installation
 
 1. Use a Windows 11 x64 PC with desktop audio and .NET Framework 4.8 or later. Windows 10, Windows on ARM, macOS and Linux have no validated release. Windows N users may need the [Media Feature Pack](https://support.microsoft.com/en-us/windows/media-feature-pack-for-windows-n-8622b390-4ce6-43c9-9b42-549e5328e407).
-2. On the [release page](https://github.com/Slulisee/Relay/releases/tag/v0.8.5), expand **Assets** and get **RelaySetup.exe**. The GitHub source archives are for developers. The preview installer is unsigned. If Windows reports an unknown publisher, check the source and verify the download against **SHA256SUMS.txt**. Keep security controls in place.
+2. On the [release page](https://github.com/Slulisee/Relay/releases/tag/v0.8.6), expand **Assets** and get **RelaySetup.exe**. The GitHub source archives are for developers. The preview installer is unsigned. If Windows reports an unknown publisher, check the source and verify the download against **SHA256SUMS.txt**. Keep security controls in place.
 3. Double-click **RelaySetup.exe**. Choose whether to add a desktop shortcut, then **Install Relay**. It installs in `%LOCALAPPDATA%\Programs\Relay` for the current account and adds a Start menu entry. No mixer or driver is installed or reconfigured.
 4. For a portable copy, extract **Relay-Windows-x64.zip** to a writable folder and run **Relay.exe**. Keep the helper programs next to it. Both editions normally use the same local library.
 5. The first launch builds eight starter sounds locally. Press **F1** for the guide. The program opens disarmed. The upper **Connect** button opens **Audio setup**. The panel has a second **Connect** button to apply your route.
@@ -188,6 +188,22 @@ In the editor, Left and Right move the trim start. Hold Shift to move the end. Y
 | Ctrl+Shift+F10 / F11 / F9 | Stop sounds / mute toggle / Clean on new installs |
 
 Upgrading preserves old bindings. Windows reserves F12, so replace an old Ctrl+Shift+F12 binding in **Hotkeys** before using global keys. Global shortcuts start off. Enable them under **Hotkeys**, resolve any conflicts and test from another window. App profiles can select a board for a foreground game and [pause background work](Library.md#pause-background-work-during-a-game). MIDI and XInput controllers are opt-in. The [controller guide](https://github.com/Slulisee/Relay/blob/main/docs/Controllers.md) covers assignments and feedback. The [remote guide](https://github.com/Slulisee/Relay/blob/main/docs/Remote.md) covers a session-only local web controller and pairing. A remote cannot enable output or unmute.
+
+## Stop and mute while playing
+
+To control Relay from another application, open **Hotkeys**, enable **Global hotkeys**, choose two distinct keyboard shortcuts and select **Save shortcuts**. Check any conflict in Activity. Global shortcuts start off. Try the following with a generated sound and headphones before joining a call.
+
+1. Start a loop. Press **Ctrl+Shift+F10** to stop sounds. Clips, previews and future scene cues stop. A selected voice stays active.
+2. Press **Ctrl+Shift+F11** to mute Relay's output. Wait for the muted state before pressing again. Repeating while the first mute is pending keeps it muted. A delayed unmute request expires after 250 ms. If you still see Mute active, use the on-screen control or press again.
+3. Unmuting returns you to disarmed output. Enable pads again when ready.
+
+These are the default bindings on a new installation. Only the two **global keyboard** shortcuts have an independent Windows message queue. They still respect text entry in Relay, shortcut recording, disabled windows and Clip Studio focus. Other pad keys, mouse buttons, local shortcuts, Clean, MIDI and gamepad controls still rely on the desktop. An external app or Windows may reserve a key. The app mute depends on the active route. A disconnected Potato insert can pass the original microphone. Use a hardware or mixer master mute for privacy.
+
+## After deleting a sound
+
+A scene, setlist, shortcut or external button can still reference a deleted pad number. Relay 0.8.6 keeps a running counter in the library so new sounds keep separate numbers across restarts. A new recording won't replace a deleted sound in an existing scene. Use **Check sounds** and edit missing cues. Reassign controls that still point to the old pad. Undoing a deletion restores the original pad with its own number.
+
+**Upgrading from an older library?** Relay checks the saved rows and internal references before allocating new numbers. It cannot infer numbers held solely by external buttons, nor detect every assignment that already changed in an older version. Check Stream Deck, remote, MIDI and gamepad buttons and preview important scenes before going live. Keep the matching data backup when reverting to an older version.
 
 ## Save, move and remove
 

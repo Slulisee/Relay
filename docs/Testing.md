@@ -1,6 +1,6 @@
 # Build, tests and remaining work
 
-Relay 0.8.5 is a **Windows x64 preview**. Use these results as examples from specific runs. It has separate simulated-host and hardware tests. No test in the default build opens a real audio callback or arms a real microphone.
+Relay 0.8.6 is a **Windows x64 preview**. Use these results as examples from specific runs. It has separate simulated-host and hardware tests. No test in the default build opens a real audio callback or arms a real microphone.
 
 ## Build from a checkout
 
@@ -24,6 +24,15 @@ The last command opens a separate simulation library and synthetic host. Exit th
 The extensions suite runs 50 [OBS checks](../tests/ObsTests.cs) against a fake WebSocket server on loopback. It requires Node.js 22+ and free loopback port 47632. The VST3 build and packaging retrieve pinned interface headers on first use and check a fixed SHA-256 digest. The Stream Deck packaging command installs a pinned Elgato CLI under build. For the optional Windows ML comparison see [voice test requirements](Voices.md). FFmpeg with libopus and a Windows desktop speech recognizer enable the optional codec and dictation checks.
 
 Packaging creates `dist\RelaySetup.exe`, a portable ZIP and SHA256SUMS.txt. The Stream Deck plugin is separate and included in the hashes if built first. Build the installer from a clean checkout. The installer refuses a staging payload whose file list disagrees with its allowlist.
+
+## 0.8.6 global shortcuts, pad numbers and meters
+
+- [Signal tests](../native/tests/SignalTests.inl) publish 200,000 changing sets of input levels, correlation and output peaks. The status panel now reads them and the calibration sample number from one audio block. Previously, a poll during a callback could show different input and B1 levels during [private scene playback](../tests/SceneAuditionTests.cs).
+
+- [Emergency control](../tests/EmergencyTests.cs) sends Stop and Mute to the same entry point as the global keyboard worker, with the WPF dispatcher deliberately blocked. A second connection observes the simulated engine. The test covers old previews, overlapping commands, exit and disconnect warnings, the first Mute immediately after reconnect, delayed loading, stale unmute attempts, preserving a selected voice and explicit rearming. It runs without registering keys.
+- [Native command ordering](../native/tests/CutBarrier.py) delays the normal control connection and checks 1,024 status replies and 516 stale commands per action. A newer ticket supersedes the older one. The test also checks disconnect, lost ownership, a private phrase and recovery.
+- A separate private Windows desktop trial posted Windows hotkey messages directly to Relay's own registered targets. During a 500 ms UI stall, the 0.8.5 baseline let a 293 ms cue play. The 0.8.6 candidate stopped before the cue for both shortcuts. This isolates message delivery and simulated mixing. Physical key latency, the audio device and the receiving app remain separate checks.
+- [Pad identity](../tests/PadIdentityTests.cs) checks a deleted highest pad across restart, legacy scene and controller references, imports, undo, failed writes, reserved identifiers and folder scans. Rejected audio and board imports must remove newly copied audio while preserving existing files through a cold restart. A deleted number known only to an external application cannot be recovered during migration.
 
 ## 0.8.5 scene timing
 

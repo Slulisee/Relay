@@ -35,7 +35,9 @@ namespace Relay
                 return;
             }
             var window=clipWindow=new StudioWindow(this,source);
-            window.Closed+=(s,e)=>{if(clipWindow==window)clipWindow=null;};
+            window.Activated+=(s,e)=>ShortcutFocusChanged?.Invoke();
+            window.Deactivated+=(s,e)=>ShortcutFocusChanged?.Invoke();
+            window.Closed+=(s,e)=>{if(clipWindow==window)clipWindow=null;ShortcutFocusChanged?.Invoke();};
             window.Show();
         }
 

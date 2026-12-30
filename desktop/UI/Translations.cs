@@ -375,7 +375,11 @@ App profiles|App-Profile|Profils par appli|Perfiles de aplicaciones
 Executable file name|Name der EXE-Datei|Nom du fichier exécutable|Nombre del archivo ejecutable
 Executable|Anwendung|Exécutable|Ejecutable
 Profile board|Profilboard|Tableau associé|Tablero del perfil
+Invalid pad counter. Restore a known-good library backup.|Ungültiger Pad-Zähler. Stelle eine intakte Sicherung der Bibliothek wieder her.|Compteur de pads incorrect. Restaurez une sauvegarde fiable de la bibliothèque.|Contador de pads no válido. Restaura una copia fiable de la biblioteca.
+Invalid pad identifier. Restore a known-good library backup.|Ungültige Pad-ID. Stelle eine intakte Sicherung der Bibliothek wieder her.|Identifiant de pad incorrect. Restaurez une sauvegarde fiable de la bibliothèque.|Identificador de pad no válido. Restaura una copia fiable de la biblioteca.
+This library has no more pad identifiers.|In dieser Bibliothek sind keine Pad-IDs mehr frei.|Tous les identifiants de pad de cette bibliothèque sont utilisés.|No quedan identificadores de pad en esta biblioteca.
 Save shortcuts|Kürzel speichern|Enregistrer les raccourcis|Guardar atajos
+Wait for Mute to be confirmed before pressing again. Unmuting leaves pads disarmed.|Warte vor dem nächsten Tastendruck auf die Bestätigung der Stummschaltung. Die Pads bleiben nach dem Entstummen deaktiviert.|Attendez la confirmation de la coupure du micro avant d’appuyer à nouveau. Les pads restent désactivés à la réouverture du micro.|Espera a que se confirme el silencio antes de volver a pulsar. Los pads siguen desactivados al reactivar el micrófono.
 Left mic|Mikro links|Micro gauche|Micro izquierdo
 Right mic|Mikro rechts|Micro droit|Micro derecho
 Headphones|Kopfhörer|Casque|Auriculares

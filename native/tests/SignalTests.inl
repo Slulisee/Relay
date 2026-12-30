@@ -11,7 +11,11 @@ void signalTests(){
         std::fill_n(f.b.read[40],512,.125f);std::fill_n(f.b.read[41],512,-.0625f);
         SignalPeaks p;
         auto block=[&]{
-            m.process(f.b);CHECK(m.metrics.signal.read(m.status.load(),p));
+            m.process(f.b);
+            InputLevels dry;
+            CHECK(m.metrics.signal.readBlock(m.status.load(),p,dry));
+            CHECK(dry.callback==m.metrics.callbacks.load()+1);
+            CHECK(near(dry.left,m.metrics.left)&&near(dry.right,m.metrics.right)&&near(dry.correlation,m.metrics.correlation));
             float left=0,local=0;
             for(int i=0;i<f.b.frames;++i){
                 left=std::max({left,std::abs(f.b.write[40][i]),std::abs(f.b.write[41][i])});
@@ -93,19 +97,36 @@ void signalTests(){
     std::cout<<"PASS one-sample peaks at three rates between polls, independent maxima, same-tick reset, expiry, sparse ring wrap and stalled clock\n";
 
     SignalMeter signal;
-    std::atomic<bool> done=false;
+    std::atomic<bool> done=false,observed=false;
     std::thread writer([&]{
-        for(int i=1;i<=200000;++i){const float n=float(i);signal.publish(1,{n,n+1,n+2,n+3});}
+        const auto limit=std::chrono::steady_clock::now()+std::chrono::seconds(5);
+        for(int i=1;i<=200000;++i){
+            const float n=float(i);
+            signal.publishBlock(1,{n,n+1,n+2,n+3},{n+4,n+5,-n,uint64_t(i)});
+            if(i==100000)while(!observed&&std::chrono::steady_clock::now()<limit)std::this_thread::yield();
+        }
         done=true;
     });
     bool coherent=true;
     do{
         SignalPeaks p,held;
+        InputLevels dry;
+        if(signal.readBlock(1,p,dry)){
+            coherent&=dry.callback==uint64_t(p.speech)&&dry.left==p.speech+4&&dry.right==p.speech+5&&
+                dry.correlation==-p.speech&&p.mix==p.speech+2&&p.monitor==p.speech+3;
+            if(dry.callback<=100000&&!observed)observed=true;
+        }
         if(signal.read(1,p,&held))coherent&=p.speech+1==p.pads&&p.speech+2==p.mix&&p.speech+3==p.monitor&&
             held.speech==p.speech&&held.pads==p.pads&&held.mix==p.mix&&held.monitor==p.monitor;
     }while(!done);
-    writer.join();CHECK(coherent);
-    std::cout<<"PASS 200,000 four-peak publications with concurrent reads\n";
+    writer.join();CHECK(coherent&&observed);
+    SignalPeaks finalPeaks;
+    InputLevels finalInput;
+    CHECK(signal.readBlock(1,finalPeaks,finalInput)&&finalInput.left==200004&&finalInput.right==200005&&
+          finalInput.callback==200000&&finalInput.correlation==-200000&&finalPeaks.mix==200002&&finalPeaks.monitor==200003);
+    CHECK(!signal.readBlock(2,finalPeaks,finalInput)&&!finalPeaks.mix&&!finalPeaks.monitor&&
+          !finalInput.callback&&!finalInput.left&&!finalInput.right&&!finalInput.correlation);
+    std::cout<<"PASS 200,000 four-peak publications with concurrent reads, coherent dry inputs, correlation and sends\n";
 
     PacketCounts c;
     auto input=std::make_unique<PacketQueue>(),output=std::make_unique<PacketQueue>();

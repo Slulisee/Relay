@@ -131,7 +131,9 @@ namespace Relay
                 if(app.State.Preview)snapshots++;
                 if(app.State.Armed||app.State.Playing!=0||app.State.Voice!=0||app.RunningScene!=null||
                    app.ScenePrompt!=null||Math.Abs(app.State.Left-app.State.B1)>.00001)
-                    throw new Exception("Private mix touched live state");
+                    throw new Exception($"Private mix touched live state at {i}: armed={app.State.Armed}, playing={app.State.Playing}, "+
+                        $"voice={app.State.Voice}, scene={app.RunningScene!=null}, prompt={app.ScenePrompt!=null}, "+
+                        $"left={app.State.Left:R}, B1={app.State.B1:R}, A1={app.State.A1:R}");
             }
             Check(snapshots>24,"private across speech, loop and ending with raw B1 unchanged");
             await Until(()=>!app.PhrasePlaying&&!app.State.Preview,"natural finish");

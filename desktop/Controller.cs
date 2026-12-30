@@ -101,8 +101,8 @@ namespace Relay
                 }else{
                     p.File=media.Content(p.Hash);p.Missing=!File.Exists(p.File);
                 }
-                nextId=Math.Max(nextId,p.Id+1);
             }
+            LoadPadSequence();
             NormalizeReady();
             db.EnablePadView();
             if(db.Read("seed")==null){
@@ -110,14 +110,14 @@ namespace Relay
                 db.Tx(()=>{
                     for(int i=0;i<8;i++){
                         var p=media.Generate(i,Boards[0],702+i);
-                        p.Id=nextId++;p.Favorite=i<2;
+                        p.Id=AllocatePadId();p.Favorite=i<2;
                         if(i==7){p.Mode="Loop";p.GainDb=-5;}
                         Pads.Add(p);db.Put(p);
                     }
                     WriteOrder();db.Set("seed","1");
                 });
             }
-            if(db.Read("release")!="0.8.5")db.Set("release","0.8.5");
+            if(db.Read("release")!="0.8.6")db.Set("release","0.8.6");
             PrimeSearch();
         }
         internal void Start(){
@@ -138,11 +138,13 @@ namespace Relay
         }
         string EnginePath {get{return Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"RelayEngine.exe");}}
         void SetEngine(Process process){
+            SetShortcutRoute(null);
             engine?.Dispose();loader?.Dispose();emergency?.Dispose();voicePrep?.Dispose();audio?.Dispose();
             audio=process;
             string suffix=simulated?"-test-"+testTag:"";
             engine=new Link(suffix,audio);loader=new Link(suffix,audio);emergency=new Link(suffix,audio);
             voicePrep=new Link(suffix,audio);
+            if(!retainedMute)SetShortcutRoute(emergency);
         }
         void StartChild(){
             var exe=EnginePath;
@@ -258,14 +260,15 @@ namespace Relay
             var source=engine;
             try{
                 clock.Interval=TimeSpan.FromMilliseconds(Hidden?230:State.Attached?35:210);
-                int requested=armGeneration;
+                int requested=armGeneration,stamp=PollStamp();
                 var r=await source.Send("STATUS");
-                if(!closing&&source==engine){observedArmGeneration=requested;ApplyState(r);}
+                if(!closing&&source==engine){observedArmGeneration=requested;ApplyState(r);ConfirmShortcutState(stamp,State.Muted);}
             }catch(Exception e){if(source==engine)Fail(e);}
             finally{polling=false;}
         }
         void Fail(Exception e){
             if(closing)return;
+            ResetShortcutConfirmation();
             if(State.Attached)CancelCheck(true);
             if(State.Attached||State.Armed||State.Recording||Settings.Replay!=0||HasCaptureReview||CaptureReviewBusy)ClearCaptureSession();
             ClearReady();
@@ -327,7 +330,7 @@ namespace Relay
         public async void Connect(){await ConnectAsync();}
         internal async Task<bool> ConnectAsync(){
             if(connecting||engine==null)return false;
-            connecting=true;CancelCheck(true);ClearCaptureSession();ClearReady();loaded.Clear();Settings.Listen=false;
+            connecting=true;ResetShortcutConfirmation();CancelCheck(true);ClearCaptureSession();ClearReady();loaded.Clear();Settings.Listen=false;
             try {
                 if(audio!=null&&audio.HasExited){retainedMute=false;StartChild();}
                 else if(retainedMute)await RestartAfterMute();
@@ -352,17 +355,17 @@ namespace Relay
                 }
                 return State.Attached;
             }catch(Exception e){Message(e.Message);State.Note=e.Message;return false;}
-            finally{connecting=false;Refresh();}
+            finally{connecting=false;ResetShortcutConfirmation();Refresh();}
         }
         public async void Disconnect(){
             if(connecting)return;
-            connecting=true;CancelCheck(true);ClearCaptureSession();
+            connecting=true;ResetShortcutConfirmation();CancelCheck(true);ClearCaptureSession();
             try{
                 if(retainedMute)await RestartAfterMute();
                 else await Send("DETACH");
                 attached=false;Poll();
             }catch(Exception e){Message(e.Message);}
-            finally{connecting=false;}
+            finally{connecting=false;ResetShortcutConfirmation();}
         }
         public async void Arm(bool yes){await ArmAsync(yes);}
         int armRequests;
@@ -401,24 +404,41 @@ namespace Relay
             Purge();Settings.Listen=false;Settings.Voice=Settings.Replay=0;replayMode=-1;
             if(!State.Loopback)State.Recording=false;
         }
-        public async void Mute(bool yes){
+        public void Mute(bool yes){ChangeMute(yes,null);}
+        async void ChangeMute(bool yes,int? expected){
             if(closing||emergency==null)return;
             if(retainedMute){Message(State.Note);return;}
             // Keep mute and explicit unmute ordered on a dedicated pipe. A
             // worker cold start, decoder, or status query must not stall mute.
             Task<string[]> pending=null;
-            try{pending=emergency.Send("MUTE",yes?1:0);}catch(IOException){}
-            CancelCheck(true);ClearCaptureSession();
+            var source=emergency;
+            lock(keyGate){
+                if(!yes&&(activeCuts!=0||expected.HasValue&&muteChanges!=expected.Value))return;
+                ++muteChanges;++mutePending;canUnmute=false;
+                if(yes)checkMute=true;
+                try{pending=source.Send("MUTE",yes?1:0);}
+                catch(Exception e)when(e is IOException||e is InvalidOperationException){}
+            }
             try{
+                CancelCheck(true);ClearCaptureSession();
                 if(pending==null)throw new IOException();
-                await pending;Poll();
+                await pending;
             }catch(Exception e){
-                if(closing)return;
-                if(yes&&await Send("MUTE",1)){Poll();return;}
+                if(closing||source!=emergency)return;
+                if(yes&&await Send("MUTE",1))return;
                 Message(yes?"Mute not confirmed. Check hardware mute.":e.Message);
+            }finally{
+                if(!closing&&source==emergency){
+                    lock(keyGate){--mutePending;++muteChanges;}
+                    Poll();
+                }
             }
         }
         public async void Stop(){
+            ClearStoppedSounds();
+            await Send("STOP");Meters?.Invoke();
+        }
+        void ClearStoppedSounds(){
             CancelCheck();EndReviewPreview();
             ClearTalk();ResetGestures();
             CancelSetlist(bulkStop:true);
@@ -428,7 +448,6 @@ namespace Relay
                 int previous=CurrentVoice();voiceHolds.Clear();
                 if(previous!=CurrentVoice())UpdateVoice();
             }
-            await Send("STOP");Meters?.Invoke();
         }
         int cleanRevision;
         public void Voice(int id){
@@ -537,7 +556,7 @@ namespace Relay
             if(closing)return;
             CancelCheck(true);
             InvalidateCaptureReview();
-            closing=true;Offline.Close();preloading?.Cancel();clock?.Stop();saveTimer?.Stop();CloseWatchers();
+            closing=true;SetShortcutRoute(null);Offline.Close();preloading?.Cancel();clock?.Stop();saveTimer?.Stop();CloseWatchers();
             CancelSetlist(bulkStop:true);
             CancelScene(bulkStop:true);
             CancelLoopback();

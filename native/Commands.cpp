@@ -400,16 +400,25 @@ std::string Controller::status()const{
     const auto& m=mixer.metrics;
     auto flags=mixer.status.load();
     const bool current=currentTelemetry(mixer,flags);
+    InputLevels input;
+    SignalPeaks peaks;
+    if(current){
+        if(!m.signal.readBlock(flags,peaks,input)){
+            std::this_thread::yield();
+            m.signal.readBlock(flags,peaks,input);
+        }
+        if(flags!=mixer.status.load()||!currentTelemetry(mixer,flags)){peaks={};input={};}
+    }
     std::ostringstream result;
     result<<std::setprecision(7)<<"OK\t"<<phase<<'\t'<<field(note)<<'\t'<<m.rate.load()<<'\t'<<m.frames.load()
-        <<'\t'<<bool(flags&Live)<<'\t'<<bool(flags&Mute)<<'\t'<<(current?m.left.load():0)<<'\t'<<(current?m.right.load():0)
-        <<'\t'<<(current?m.b1.load():0)<<'\t'<<(current?m.a1.load():0)<<'\t'<<(current?m.count.load():0)
+        <<'\t'<<bool(flags&Live)<<'\t'<<bool(flags&Mute)<<'\t'<<input.left<<'\t'<<input.right
+        <<'\t'<<peaks.mix<<'\t'<<peaks.monitor<<'\t'<<(current?m.count.load():0)
         <<'\t'<<(current?m.voice.load():0)<<'\t'<<(current&&m.preview.load())
         <<'\t'<<m.misses.load()<<'\t'<<m.lastUs.load()<<'\t';
     bool first=true;
     if(current)for(auto& t:m.tokens){auto token=t.load();if(!token)break;if(!first)result<<',';first=false;result<<token;}
-    result<<'\t'<<neuralStatus()<<'\t'<<(current?m.correlation.load():0)<<'\t'<<m.drops.load()<<'\t'<<m.overflows.load()
-          <<'\t'<<m.callbacks.load()<<'\t'<<m.peakUs.load()<<'\t'<<mixer.history.mode()
+    result<<'\t'<<neuralStatus()<<'\t'<<input.correlation<<'\t'<<m.drops.load()<<'\t'<<m.overflows.load()
+          <<'\t'<<(input.callback?input.callback:m.callbacks.load())<<'\t'<<m.peakUs.load()<<'\t'<<mixer.history.mode()
           <<'\t'<<(mixer.silenceUntilReady.load()!=0)<<'\t'<<streamer.streams()<<'\t'<<(current?m.guardGain.load():1);
     result<<'\t';
     const int rate=m.rate.load();
@@ -676,6 +685,31 @@ std::string Controller::dispatch(const Args& a,std::unique_ptr<Clip>& incoming,u
     if(op=="QUIT"){arity(1);auto r=close();if(r=="OK")quitting=true;return r;}
     require(!ownerGone,"The previous Relay session is muted. Reconnect to continue.");
     require(!quitting,"Engine closing");
+    const auto interrupted="Playback interrupted. Try again.";
+    const auto mute=[&](bool on){
+        require(attached,"No active route");
+        require(!locked||on,"Unlock Windows before unmuting");
+        require(!cutTicket||on,interrupted);
+        mixer.changeFlags(on?uint64_t(Mute):0ULL,Live|Mute,true);
+    };
+    if(op=="CUT"){
+        arity(3);
+        const int ticket=id(a[1]);
+        if(flag(a[2]))mute(true);
+        else mixer.stopSounds();
+        // A second emergency supersedes a lost client. A failed request
+        // must leave the preceding ticket intact.
+        cutTicket=ticket;
+        return "OK";
+    }
+    if(op=="CUTEND"){
+        arity(2);
+        if(id(a[1])==cutTicket)cutTicket=0;
+        return "OK";
+    }
+    if(cutTicket&&(op=="PLAY"||op=="CLOCK"||op=="SOLO"||
+                   (op=="PHRASE"&&a.size()>1&&a[1]=="PLAY")))
+        return string("ERR\t")+interrupted;
     if(op=="PHRASE")return tryPhrase(a);
     if(op=="LOCK"||op=="UNLOCK"||op=="SUSPEND"){
         arity(1);
@@ -747,15 +781,13 @@ std::string Controller::dispatch(const Args& a,std::unique_ptr<Clip>& incoming,u
         return "OK";
     }
     if(op=="MUTE"){
-        arity(2);auto on=flag(a[1]);
-        require(attached,"No active route");
-        require(!locked||on,"Unlock Windows before unmuting");
-        mixer.changeFlags(on?uint64_t(Mute):0ULL,Live|Mute,true);
+        arity(2);mute(flag(a[1]));
         return "OK";
     }
     if(op=="ARM"){
         arity(2);
         if(!flag(a[1])){mixer.changeFlags(0,Live,true);return "OK";}
+        require(!cutTicket,interrupted);
         require(!phrase.busy(),"Finish the current recording or preview first.");
         poll(true);
         require(attached&&phase=="attached"&&!locked&&!mixer.fault,"Check the route first");
