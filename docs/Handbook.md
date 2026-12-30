@@ -2,12 +2,12 @@
 
 Start with headphones and a low monitor level. Pick **one** route below. If other people are listening, wait until you can test privately before enabling a send. Even with Relay disarmed, your existing mixer may still carry your microphone.
 
-[Download the Windows build](https://github.com/Slulisee/Relay/releases/tag/v0.9.2) · [Installation](#installation) · [Headphones only](#headphones-only) · [Voicemeeter Potato](#voicemeeter-potato) · [Windows with a virtual cable](#windows-with-a-virtual-cable) · [My timbres](#my-timbres) · [Phone remote](#phone-remote) · [App replay](#app-replay) · [Crash recovery](#recover-after-a-desktop-crash) · [Troubleshooting](#troubleshooting)
+[Download the Windows build](https://github.com/Slulisee/Relay/releases/tag/v0.9.3) · [Installation](#installation) · [Headphones only](#headphones-only) · [Voicemeeter Potato](#voicemeeter-potato) · [Windows with a virtual cable](#windows-with-a-virtual-cable) · [Soundcheck](#soundcheck) · [Keyboard and controllers](#keyboard-and-controllers) · [My timbres](#my-timbres) · [Phone remote](#phone-remote) · [App replay](#app-replay) · [Crash recovery](#recover-after-a-desktop-crash) · [Troubleshooting](#troubleshooting)
 
 ## Installation
 
 1. Use a Windows 11 x64 PC with desktop audio and .NET Framework 4.8 or later. Windows 10, Windows on ARM, macOS and Linux have no validated release. Windows N users may need the [Media Feature Pack](https://support.microsoft.com/en-us/windows/media-feature-pack-for-windows-n-8622b390-4ce6-43c9-9b42-549e5328e407).
-2. On the [release page](https://github.com/Slulisee/Relay/releases/tag/v0.9.2), expand **Assets** and get **RelaySetup.exe**. The GitHub source archives are for developers. The preview installer is unsigned. If Windows reports an unknown publisher, check the source and verify the download against **SHA256SUMS.txt**. Keep security controls in place.
+2. On the [release page](https://github.com/Slulisee/Relay/releases/tag/v0.9.3), expand **Assets** and get **RelaySetup.exe**. The GitHub source archives are for developers. The preview installer is unsigned. If Windows reports an unknown publisher, check the source and verify the download against **SHA256SUMS.txt**. Keep security controls in place.
 3. Double-click **RelaySetup.exe**. Choose whether to add a desktop shortcut, then **Install Relay**. It installs in `%LOCALAPPDATA%\Programs\Relay` for the current account and adds a Start menu entry. No mixer or driver is installed or reconfigured.
 4. For a portable copy, extract **Relay-Windows-x64.zip** to a writable folder and run **Relay.exe**. Keep the helper programs next to it. Both editions normally use the same local library.
 5. The first launch builds eight starter sounds locally. Press **F1** for the guide. The program opens disarmed. The upper **Connect** button opens **Audio setup**. The panel has a second **Connect** button to apply your route.
@@ -34,7 +34,7 @@ Use this route to explore voices and sounds without installing anything else.
 
 1. In **Audio setup**, choose **Windows audio**. Choose a physical microphone or the pads-only input. Set **Monitor · A1** to your headphones. Leave **Broadcast output · B1** at **No output · local only**.
 2. Click **Connect** at the bottom. Click the **headphones** on a pad. It should play locally. Click the headphones again to stop the preview.
-3. Choose **Enable Local** to operate the pad grid without a broadcast device. Keep **Monitor on** to hear pads. For live microphone audition, complete the [channel check](#check-your-microphone), then use **Listen**. Never monitor your mic through loudspeakers.
+3. Use [Soundcheck](#soundcheck) to test your headphones and, if selected, your mic. Then choose **Enable Local** to operate the pad grid without a broadcast device. Keep **Monitor on** to hear pads. For live microphone audition, use **Listen**. Never monitor your mic through loudspeakers.
 4. To let another Windows app hear you, follow one of the next two routes. Ordinary physical microphone inputs do not accept audio playback.
 
 ## Voicemeeter Potato
@@ -49,7 +49,7 @@ physical mic → Potato hardware input 1 → B1 → Relay voice + pads → B1 ma
 1. Open [Voicemeeter Potato](https://vb-audio.com/Voicemeeter/potato.htm). Set **A1** to headphones. Verify your physical mic is the first hardware input. Its **B1** button must be on. Other strips, including the game and chat return, must have **B1** off. Do not select B1 as a new microphone strip.
 2. In your game, Discord or OBS mic source, select **Voicemeeter Out B1**. Keep your speaker output separate. Remove duplicate microphone sources from the receiving app. Keep desktop or A1 loopback capture out of the mix if previews should stay private.
 3. In Relay choose **Audio setup → Voicemeeter Potato → Connect**. Check the route and meter. No sound is sent by pressing a pad while disarmed. Try a pad's headphones icon first.
-4. Do the channel check below. When alone in a test session, choose **Enable B1**. Speak, trigger a short pad and stop it. Verify the app's input meter responds to each. Choose **Dispatch**, speak again, then **Clean**. A dry second voice usually means the mic was also routed directly to the chat or recording app.
+4. Run [Soundcheck](#soundcheck) before enabling B1. When alone in a test session, choose **Enable B1**. Speak, trigger a short pad and stop it. Verify the app's input meter responds to each. Choose **Dispatch**, speak again, then **Clean**. A dry second voice usually means the mic was also routed directly to the chat or recording app.
 5. **B1 active** disarms Relay's live controls. **Disconnect** releases the insert and Potato continues running. **Stop sounds** stops pads and previews. It leaves the selected voice in place.
 
 ### Play pads while your mic strip is muted
@@ -80,11 +80,25 @@ physical mic → Relay → CABLE Input (playback) → CABLE Output (recording) �
 3. Choose **Connect**, check your microphone channel and use the headphones icon on a pad. The receiving meter should stay silent on private preview. Choose **Enable Send** to send the mix. Test speech and a pad in the receiving app.
 4. If you need only a soundboard, choose the pads-only input. To return to normal, disarm, disconnect and reselect your physical mic in the other app.
 
+## Soundcheck
+
+Leave calls and stop streaming first. **Potato can still send your original mic to B1 while Relay is disarmed.** Make sure nobody is capturing your headphone output.
+
+1. Connect your route in **Audio setup**. Apply any pending edits. Leave live output off and finish any recording or preview. Open **Audio setup → Soundcheck** or press **F1** on the board and choose **Soundcheck**.
+2. Check the monitor at the top. On Potato it should show **A1**. On Windows audio, check the playback device. Turn your headphone volume down, then choose **Test headphones**.
+3. Listen for three quiet pulses over three seconds, **left, center, right**. The highlighted label follows playback. If a side is missing or reversed, choose **Stop preview** and check your headphones and output selection. Relay sends these pulses only to the monitor. You can run this step with the Windows pads-only input.
+4. With a microphone selected and unmuted, choose **Check microphone**. Stay quiet for two seconds, then speak normally for four. Relay compares levels and how closely the left and right signals match. This check saves no recording.
+5. If the suggested side matches your mic, choose **Use left mic** or **Use right mic**. This applies the choice and leaves output off. If both sides match, confirm left only if you know the signal is your microphone. If unsure, isolate the mic and repeat. A changed input or a new connection requires a fresh check.
+
+**Try my voice** opens a separate rehearsal that can record a short phrase. To practice the steps without access to a device, start `Relay.exe --simulate`. Simulation shows example readings and plays no physical sound.
+
 ## Check your microphone
 
 **[Check B1](https://github.com/Slulisee/Relay/blob/main/docs/RouteCheck.md)** under **Audio setup** shows how many Windows recording sessions are using B1, plus the Windows recording level and mute state when available. If your pads sound quieter than expected, compare this gain with the Potato master before turning anything up. **Peak · 1 s** reads the endpoint level without opening a stream or sending a tone. A zero count cannot guarantee that nobody is listening.
 
-Connect and leave live output off. Open **Audio setup → Check microphone**. Finish the check or close Audio setup before enabling output. On Potato a dry microphone may still reach B1, so leave calls and stop streams first. Stay quiet for two seconds and speak normally for four. The L and R meters show the two channels. Select **Left mic** or **Right mic** if that is where the voice is. If the two meters mirror each other and you know only one microphone is connected, choose **Left mic** and confirm the result in headphones. Use **Both channels** only for matched audio. An opposite-polarity warning means adding the two channels can cancel your voice. Select one channel or correct the routing and repeat the check. After changing microphones or upgrading from a version that did not identify your input, confirm the channel again before using effects. A mono warning blocks selecting or rearming a sum for that input in this session. **Original stereo** preserves the input without enabling effects. **Center mic in Clean** is useful for a mono mic wired to one side. Choose **Apply route**. Applying a route while active returns you to disarmed.
+You can run the same six-second check directly from **Audio setup → Check microphone**. Finish the check or close the panel before enabling output. For manual selection, use **Voice input → Left mic** or **Right mic**, then **Apply route**. Applying a route while active disarms output. After changing microphones or upgrading from a version that did not identify your input, confirm the channel again before using effects.
+
+**Original stereo** preserves the input without voice processing. **Center mic in Clean** is useful for a single mic wired to one side. Use **Both channels** only for matched audio. An opposite-polarity warning means adding the channels could cancel your voice. Relay blocks the mono sum for that input. Choose one channel or correct the routing and repeat [Soundcheck](#soundcheck).
 
 **[Speech reference](https://github.com/Slulisee/Relay/blob/main/docs/SpeechLevel.md)** is optional. First apply the channel and leave live output off. Choose **Measure · 10 s**. Stay quiet for 1.5 seconds and then speak in short phrases. Choose **Use reference** if the reading looks reasonable. Open a pad with **F2**, choose **Match speech level**, adjust **Below speech**, then **Set draft gain**. Audition and save. This estimates peaks, so recheck with headphones. A disarmed board can still pass a dry mic through Potato. Measure in private.
 
@@ -140,7 +154,7 @@ For rolling microphone history choose **Mic → Instant replay → 5 s**, **15 s
 
 ### App replay
 
-Use Relay 0.9.2 on Windows 11 x64 with the matching `RelayCapture.exe` next to `Relay.exe`. [Windows process capture](Testing.md#090-app-replay) requires build 20348 or later and access to the selected app. Relay never falls back to recording the whole desktop. App capture is unavailable in **Simulation**.
+Use Relay 0.9.3 on Windows 11 x64 with the matching `RelayCapture.exe` next to `Relay.exe`. [Windows process capture](Testing.md#090-app-replay) requires build 20348 or later and access to the selected app. Relay never falls back to recording the whole desktop. App capture is unavailable in **Simulation**.
 
 1. Connect **Windows audio** or **Voicemeeter Potato** in **Audio setup**. A [headphones-only connection](#headphones-only) works. Leave live output off for a private test. Potato may still pass your ordinary mic to B1. Relay mute and a muted Potato mic strip block app replay. Finish any recording or mix check and save or discard a pending review.
 2. Open **Capture → Mic → Instant replay** and select **Off** if needed. Wait for the change to finish. Choose **App replay → Choose an app…**. Check the process name and number (PID). The app and its children are included together. A browser can include more than the tab you want.
@@ -239,6 +253,12 @@ Open **Voice studio → My timbres**. The name at the top is the **Active profil
 
 ## Keyboard and controllers
 
+Press **F1** on the board to open the Quick guide. Focus starts on the heading. Use **Page Up** and **Page Down** to read, or **Home** and **End** to jump to the beginning or end from the heading. **Tab** and **Shift+Tab** move between controls. Press **Enter** on **Audio setup** or **Soundcheck** to open it. **Escape** closes the panel and usually returns to the control you started from. **Search handbook** puts focus in the search field.
+
+To pick a mic channel by keyboard, open **Audio setup** and tab to **Voice input**. Press **Enter**, use the arrow keys to highlight a channel and press **Enter** again. The manual choice takes effect when you choose **Apply route** or **Connect**.
+
+Under **Preferences → Appearance & language**, choose a language, theme, accent, pad style and size. **Reduce motion** hides the moving progress bar on each pad and keeps its playing indicator visible.
+
 Use **Ctrl+K**, type a few letters and press **Down** to focus the first match. In a narrow window this returns you to the board. **Escape** closes an open panel, exits selection mode or stops a preview before it clears the query. The **Clear search** button also returns focus to the field. In selection mode, Enter changes the selection. The button tells you the next action and reports its selection state. Press **Escape** before triggering a pad again.
 
 In the editor, Left and Right move the trim start. Hold Shift to move the end. You can also type the times directly. Screen readers can query the current zoom, trim boundaries and level meters. To find an earlier message, open **Activity**. If the voice strip is hidden, **Preferences → Sound levels** includes Listen for the microphone and Monitor for pads.
@@ -265,7 +285,7 @@ You can use one phone as a controller on a **trusted private network**. Relay ru
 ### Pair on the same network
 
 1. Keep output disarmed for setup. Connect the phone to Wi-Fi on the same private IPv4 subnet as the PC. The PC may use Wi-Fi or Ethernet. Open the **Phone remote** icon in the top bar or use **Preferences → Remote control → Pair a phone**.
-2. Select the PC address on that network and choose **Start pairing**. Relay listens on that address over HTTPS on TCP port **47633** for this session. It leaves the firewall unchanged. If you see no address, check the connection and try **Refresh addresses**. Do not forward the port to the internet or use a public or guest network.
+2. Select the PC address on that network and choose **Start pairing**. Keep the panel open while **Preparing certificate…** is visible. You can cancel here or close the panel to stop setup. Once the QR code appears, Relay listens on the chosen address over HTTPS on TCP port **47633** for this session. It leaves the firewall unchanged. If you see no address, check the connection and try **Refresh addresses**. Do not forward the port to the internet or use a public or guest network.
 3. Scan the QR code on your own PC or type the complete HTTPS address into the phone browser. The QR code contains the address only. Relay creates a new self-signed TLS certificate each session. Your browser may warn that it cannot establish trust.
 4. **Before entering the code**, open the certificate details in the phone browser. Compare the certificate’s SHA-256 fingerprint with both lines shown on the PC. All 64 hexadecimal digits must match. **If the browser cannot show the fingerprint, blocks the connection or shows a different value, stop and choose Cancel pairing on the PC.** Keep security checks enabled. Do not install a root certificate. You can still use the separate [local bridge](#this-pc-and-usb).
 5. After verifying the fingerprint, choose **Show code** on the PC. Enter all eight digits on the phone, including any leading zeroes, then tap **Connect**. The code expires two minutes after pairing starts. Five wrong attempts also end pairing. Start again with a fresh session and check its new fingerprint.
@@ -285,7 +305,9 @@ Wait for **Phone connected** on the PC. On the phone, try **Find a sound** while
 | **Stop sounds** | Stop sounds and previews. Your mic may still be audible. |
 | **Mute** | Mute Relay’s connected output. Only the PC can enable output or unmute it. |
 
-Use **Disconnect** on the phone or **Revoke access** on the PC when done. Closing the desktop panel keeps access open. If the connection drops, check playback on the PC and use **Stop sounds** there if needed. Access expires after two minutes without contact, eight hours from the start of the session or when Relay quits. If you reload the browser, start a new pairing on the PC.
+If you see **Too many requests**, pause for a second. The browser releases held pads and retries the status check. It keeps the pairing and skips missed taps. **Stop sounds** and **Mute** remain available. If the connection drops, Relay releases a phone-held pad after about four seconds without confirmation that it is still pressed. Other sounds can keep playing. Check the PC and use **Stop sounds** there if needed.
+
+Use **Disconnect** on the phone or **Revoke access** on the PC when done. Once pairing has started, closing the desktop panel hides the code and leaves the session open. Reopen **Phone remote** to cancel a pending code or revoke access. Access expires after two minutes without contact, eight hours from the start of the session or when Relay quits. If you reload the browser, start a new pairing on the PC.
 
 The phone workflow was tested with simulated audio and local browser sessions. It has not been verified on physical Android or iOS devices. Mobile browsers differ in how they expose certificate details.
 
@@ -336,7 +358,7 @@ Share copy renders a single stereo pass at 48 kHz with the trim, reverse, speed,
 
 **Mute the microphone at the hardware first.** Leave calls and stop streaming before testing. If Relay’s audio engine also stops, Potato restarts or the audio connection fails, your original microphone may reach B1 again. A missing window or a silent meter alone cannot confirm privacy.
 
-| What was running when the desktop exited? | What to expect in Relay 0.9.2 |
+| What was running when the desktop exited? | What to expect in Relay 0.9.3 |
 |---|---|
 | Potato with **B1 active**, **Pads only** enabled or **App mute** on | The surviving engine stops playback, disarms the board and keeps B1 muted while it receives valid audio from Potato. Use the recovery steps below. |
 | Potato with output disarmed and App mute off | The engine disconnects. Potato can continue carrying your original mic. Reopen Relay and connect normally. |

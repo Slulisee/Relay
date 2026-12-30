@@ -491,9 +491,13 @@ namespace Relay
             Ui.Show(setup,!compact&&(rail||w>775));Ui.Show(pin,!compact&&w>890);
             Ui.Show(settingsBtn,!compact);LayoutPhone(w);
             Ui.Show(routeBar,!compact);Ui.Show(meters,!compact&&S.ShowMeters&&w>800);
-            header.Padding=compact?new Thickness(11,7,11,6):new Thickness(25,18,23,14);
+            // At minimum window height the frame can leave only 27 DIP in
+            // Audio setup. Reclaim vertical padding so a full row can focus.
+            bool shortWindow=!compact&&chrome.ActualHeight>0&&chrome.ActualHeight<530;
+            header.Padding=compact?new Thickness(11,7,11,6):shortWindow?new Thickness(25,7,23,6):new Thickness(25,18,23,14);
+            tools.Padding=shortWindow?new Thickness(25,7,25,6):new Thickness(25,16,25,14);
             arm.MinWidth=compact?136:40;
-            transport.Padding=compact?new Thickness(12,5,12,5):new Thickness(25,11,25,13);
+            transport.Padding=compact?new Thickness(12,5,12,5):shortWindow?new Thickness(25,5,25,6):new Thickness(25,11,25,13);
             status.FontSize=compact?13:14;
             stop.Padding=new Thickness(compact?5:13,0,compact?5:13,0);
             Ui.Show(nowPlaying,!compact||w>=540);Ui.Show(detail,!compact&&status.Text.IndexOf('\n')<0);

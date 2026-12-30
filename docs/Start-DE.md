@@ -2,7 +2,7 @@
 
 Mit Relay kannst du Sounds über dein Mikrofon abspielen und deine Stimme verändern. Zum Ausprobieren reichen Kopfhörer. Für den Sprachchat brauchst du Voicemeeter Potato oder ein virtuelles Audiokabel.
 
-[Download für Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.9.2) · [Handbuch auf Englisch](Handbook.md) · [Zurück zur Übersicht](../README.md)
+[Download für Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.9.3) · [Handbuch auf Englisch](Handbook.md) · [Zurück zur Übersicht](../README.md)
 
 ## Installation
 
@@ -30,6 +30,12 @@ Beende zuerst Anrufe und Streams. Lass die Live-Ausgabe aus und wähle **Mikrofo
 Zeigen beide Kanäle dasselbe Mikrofonsignal, wähle **Mikro links**. Bei einer Warnung vor Gegenphase verwende nur einen Eingang. Nach einem Mikrofonwechsel prüfst du den Kanal erneut. Unter **B1 prüfen** siehst du auch den Windows-Eingangspegel.
 
 **Alles stoppen** beendet die Sounds. Das Mikrofon kann weiterhin zu hören sein. Für eine sichere Stummschaltung nutze den Schalter am Mikrofon oder den B1-Master in Potato. Eine Aufnahme des Desktops kann auch die Vorschau erfassen.
+
+## Relay 0.9.3 · Soundcheck
+
+Öffne nach dem Verbinden **F1 → Soundcheck**. Verlasse Anrufe, lass die Ausgabe aus und stelle den Kopfhörer leiser. **Hörtest starten** spielt drei leise Töne nur im Kopfhörermix ab, von links über die Mitte nach rechts. Potato kann das Mikrofon weiterhin direkt an B1 senden.
+
+Wähle **Mikrofon prüfen**. Bleib zwei Sekunden still und sprich vier Sekunden lang. Passt der Vorschlag, klicke auf **Linkes Mikro wählen** oder **Rechtes Mikro wählen**. Die Ausgabe bleibt aus. Bei unklaren Werten oder nach einem Gerätewechsel prüfst du erneut. Relay speichert dabei keine Sprache.
 
 ## Relay 0.9.2 · Meine Klangfarben
 

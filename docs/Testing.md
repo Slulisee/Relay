@@ -1,6 +1,6 @@
 # Build, tests and remaining work
 
-Relay 0.9.2 is a **Windows x64 preview**. Use these results as examples from specific runs. It has separate simulated-host and hardware tests. No test in the default build opens a real audio callback or arms a real microphone.
+Relay 0.9.3 is a **Windows x64 preview**. The results below describe individual runs. The default build tests use generated audio. Hardware checks are separate.
 
 ## Build from a checkout
 
@@ -24,6 +24,33 @@ The last command opens a separate simulation library and synthetic host. Exit th
 The extensions suite runs 50 [OBS checks](../tests/ObsTests.cs) against a fake WebSocket server on loopback. It requires Node.js 22+ and free loopback ports 47632 and 47633. The VST3 build and packaging retrieve pinned interface headers on first use and check a fixed SHA-256 digest. The Stream Deck packaging command installs a pinned Elgato CLI under build. For the optional Windows ML comparison see [voice test requirements](Voices.md). FFmpeg with libopus and a Windows desktop speech recognizer enable the optional codec and dictation checks.
 
 Packaging creates `dist\RelaySetup.exe`, a portable ZIP and SHA256SUMS.txt. The Stream Deck plugin is separate and included in the hashes if built first. Build the installer from a clean checkout. The installer refuses a staging payload whose file list disagrees with its allowlist.
+
+## 0.9.3 Soundcheck, keyboard access and held scenes
+
+Build the Release binaries first. Run these checks from the project root. The keyboard tests need permission to create a private Windows desktop. They leave the visible desktop in place.
+
+```powershell
+.\tests\SoundcheckTests.ps1
+.\tests\InputCalibrationTests.ps1
+.\tests\KeyboardTests.ps1
+.\tests\AccessLayoutTests.ps1
+.\tests\SceneStress.ps1
+```
+
+- [Soundcheck](../tests/SoundcheckTests.cs) verifies the generated three-second stereo pattern, including the silent gaps and equal-power center. A hidden panel uses the simulated engine to check monitor playback, unchanged dry B1 levels and cancellation during loading or on close. A generated right-channel reading requires confirmation and leaves output disarmed. The test rejects stale choices after changes to the input, connection or arm state. The [calibration tests](../tests/InputCalibrationTests.cs) cover additional meter patterns.
+- [Keyboard navigation](../tests/KeyboardTests.cs) and [layout](../tests/AccessLayoutTests.cs) use generated libraries and WPF keyboard events. The layout test checks focus, scrolling, reduced motion and the path from **F1** to the handbook, Audio setup and Soundcheck in English, German, French and Spanish. It also checks labels, control sizes and accessible names at 200% in four window sizes from 612 × 482 to 1,150 × 810 logical pixels. Add `-Frames` to the layout or Soundcheck command to save offscreen views.
+- The [held scene test](../tests/SceneStress.cs) runs 1,000 pairs on an isolated simulated engine. MIDI notes and gamepad button states enter the production input handlers directly. Each cycle releases the older scene, checks the surviving voice and loop, then simulates unplugging the other controller. Distinct pad levels identify the actual combination in the mix. Ten extra rounds cover unplugging the newer controller first, Clean while both pads continue, Stop, mute and explicit rearming. One full run verified 3,161 mix observations and 2,080 unique pad starts in 78 seconds. Use `-Smoke` for four cycles and one extra round.
+
+These checks do not measure headphone wiring, speech intelligibility, physical USB disconnect timing or screen reader output. For a private listening check, follow [Soundcheck](Handbook.md#soundcheck). Test a screen reader separately with [keyboard navigation](Handbook.md#keyboard-and-controllers).
+
+### Phone pairing and interrupted controls
+
+Stop any running bridge first. Run `tests/PhoneTests.ps1` with loopback ports 47632 and 47633 available. For the optional Chromium check, follow [remote verification](Remote.md#verify).
+
+- [Phone tests](../tests/PhoneTests.cs) exercise a real HTTPS connection on the local PC with simulated audio. They check that a malformed release from another client cannot stop a pad, a malformed release from the paired client clears its own holds and a release can still get through when ordinary requests reach the limit.
+- [Browser tests](../tests/PhoneWeb.cjs) simulate three consecutive rate-limit responses. The browser must pause between attempts, keep the session, leave Stop and Mute available and recover without a new code. The browser uses a disposable loopback certificate and simulated touch.
+
+To check desktop cancellation manually, start pairing in **Simulation** and choose **Cancel pairing** while **Preparing certificate…** is visible. A QR code should never appear for the cancelled attempt. After the QR code appears, closing the panel hides the code and leaves pairing open. Use **Cancel pairing** to end it. Simulation accepts connections only on this PC. Verification with a real phone, camera, Wi-Fi network and browser certificate viewer remains separate.
 
 ## 0.9.2 phone and timbre checks
 

@@ -107,7 +107,7 @@ namespace Relay
             !State.Armed&&armRequests==0&&observedArmGeneration==armGeneration;
         internal bool BeginChannelCheck(){
             if(!CanCheckChannel||CheckingChannel)return false;
-            CheckingChannel=true;
+            micAttempt++;CheckingChannel=true;
             return true;
         }
         internal void EndChannelCheck(){CheckingChannel=false;}

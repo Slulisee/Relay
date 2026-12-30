@@ -2,7 +2,7 @@
 
 Relay permite reproducir sonidos y cambiar tu voz. Para probarlo a solas basta con unos auriculares. Para enviar la mezcla al chat necesitas Voicemeeter Potato o un cable de audio virtual.
 
-[Descarga para Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.9.2) · [Manual en inglés](Handbook.md) · [Inicio](../README.md)
+[Descarga para Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.9.3) · [Manual en inglés](Handbook.md) · [Inicio](../README.md)
 
 ## Instalación
 
@@ -30,6 +30,12 @@ Cierra las llamadas y detén las emisiones. Deja la salida desactivada y pulsa *
 Si ambos canales llevan la misma señal de micrófono, elige el canal izquierdo. Si hay una advertencia de polaridad opuesta, usa un solo canal. Vuelve a comprobarlo tras cambiar el micrófono. **Comprobar B1** también muestra el nivel de entrada de Windows.
 
 **Parar sonidos** detiene los clips. El micrófono puede seguir abierto. Para tener privacidad, silencia el micrófono físico o la salida principal B1 de Potato. Si grabas el audio del escritorio, la grabación puede incluir las escuchas privadas.
+
+## Relay 0.9.3 · Prueba de audio
+
+Después de conectar el audio, abre **F1 → Prueba de audio**. Sal de las llamadas, deja la salida desactivada y baja el volumen de los auriculares. **Probar auriculares** reproduce tres pulsos suaves solo en el retorno, de izquierda a derecha pasando por el centro. Potato aún puede enviar tu micro sin efectos a B1.
+
+Elige **Probar micrófono**. Guarda silencio dos segundos y habla durante cuatro. Si reconoces el canal, pulsa **Usar micro izquierdo** o **Usar micro derecho**. La salida sigue desactivada. Repite la prueba si cambias de dispositivo o el resultado es dudoso. Relay no guarda tu voz durante la prueba.
 
 ## Relay 0.9.2 · Mis timbres
 

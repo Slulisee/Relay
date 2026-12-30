@@ -85,7 +85,12 @@ namespace Relay
             };
             search.TextChanged+=(s,e)=>refresh();
             Add(panel,Field(search),0);Add(panel,results);refresh();
-            Footer(Btn("Quick guide",OpenGuide));search.Focus();
+            Footer(Btn("Quick guide",OpenGuide));
+            // The input can first receive focus after WPF lays out the new panel.
+            int version=panelGeneration;
+            search.Loaded+=(s,e)=>{
+                if(version==panelGeneration&&IsActive&&panelTitle.IsKeyboardFocused)search.Focus();
+            };
         }
     }
 }

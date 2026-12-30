@@ -19,6 +19,7 @@ Refresh addresses|Adressen aktualisieren|Actualiser les adresses|Actualizar dire
 Simulation uses this PC only. A phone cannot connect.|Die Simulation läuft nur auf diesem PC. Ein Handy kann sich nicht verbinden.|La simulation reste sur ce PC. Aucun téléphone ne peut se connecter.|La simulación solo funciona en este PC. No se puede conectar un móvil.
 Pairing opens HTTPS port 47633 for this session. Relay leaves firewall settings unchanged.|Zum Koppeln öffnet Relay für diese Sitzung den HTTPS-Port 47633. Die Firewall-Einstellungen bleiben unverändert.|L’association ouvre le port HTTPS 47633 pour cette session. Relay ne modifie pas le pare-feu.|La vinculación abre el puerto HTTPS 47633 para esta sesión. Relay no cambia el cortafuegos.
 Start pairing|Kopplung starten|Démarrer l’association|Iniciar vinculación
+Preparing certificate…|Zertifikat wird erstellt…|Création du certificat…|Creando el certificado…
 Pairing could not start. Refresh the address list and check that port 47633 is available.|Kopplung fehlgeschlagen. Aktualisiere die Adressen und prüfe, ob Port 47633 frei ist.|Échec de l’association. Actualisez les adresses et vérifiez que le port 47633 est libre.|No se pudo iniciar la vinculación. Actualiza las direcciones y comprueba que el puerto 47633 esté libre.
 Scan or enter this address|Scannen oder Adresse eingeben|Scanner ou saisir cette adresse|Escanea o escribe esta dirección
 Pairing time left|Verbleibende Zeit|Temps restant|Tiempo restante

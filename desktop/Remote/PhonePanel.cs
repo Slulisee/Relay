@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Net;
 using System.Net.NetworkInformation;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -159,6 +160,57 @@ namespace Relay
             phoneUpdate();
         }
 
+        Task PreparePhone(IPAddress selected,Func<IPAddress,bool,PhoneSession> create){
+            var panel=PanelView("Phone remote");
+            bool simulation=app.Fake;
+            int attempt=panelGeneration;
+            phonePanelOpen=true;
+            Add(panel,T("Preparing certificate…",19,Ink,true),0);
+            Add(panel,Loc.Raw(selected.ToString(),16,Muted),6);
+            var cancel=Btn("Cancel pairing",OpenPhone,"stop",RedDim,Red);
+            AutomationProperties.SetAutomationId(cancel,"CancelPhoneStart");
+            Footer(cancel);
+            void Hidden(object sender,DependencyPropertyChangedEventArgs e){if(!IsVisible)ClosePanel();}
+            IsVisibleChanged+=Hidden;
+            panelCleanup=()=>{
+                IsVisibleChanged-=Hidden;phonePanelOpen=false;
+                Layout();
+            };
+            Layout();
+            // Only the dispatcher can open a listener. The worker owns the
+            // temporary certificate until that exact panel accepts it.
+            var ui=Dispatcher;
+            return Task.Run(async()=>{
+                PhoneSession identity=null;
+                try{
+                    try{identity=create(selected,simulation);}
+                    catch(Exception){/* Report the failure only if this panel is still open. */}
+                    if(ui.HasShutdownStarted||ui.HasShutdownFinished)return;
+                    await ui.InvokeAsync(()=>{
+                        if(ui.HasShutdownStarted||!phonePanelOpen||attempt!=panelGeneration||phoneBridge!=null)return;
+                        if(identity!=null){
+                            try{
+                                phoneBridge=new RemoteBridge(app,selected,identity);
+                                identity=null;
+                            }catch(Exception){/* Address unavailable or port already in use. */}
+                        }
+                        if(phoneBridge==null){
+                            OpenPhone();
+                            Message("Pairing could not start. Refresh the address list and check that port 47633 is available.");
+                            return;
+                        }
+                        phoneEnded=false;
+                        if(phoneTimer==null){
+                            phoneTimer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(250)};
+                            phoneTimer.Tick+=(s,e)=>PhoneTick();
+                        }
+                        phoneTimer.Start();UpdatePhoneButton();OpenPhone();
+                    },DispatcherPriority.Background).Task.ConfigureAwait(false);
+                }catch(OperationCanceledException){/* Dispatcher shutdown. */}
+                finally{identity?.Dispose();}
+            });
+        }
+
         void ChoosePhoneAddress(StackPanel panel){
             if(phoneEnded){
                 Add(panel,T("Phone access ended",19,Ink,true),0);
@@ -174,16 +226,10 @@ namespace Relay
                     PhoneSession.Addresses().Select(a=>a.Address).Distinct().ToArray();
             }catch(NetworkInformationException){options=new IPAddress[0];}
             IPAddress selected=null;
+            int generation=panelGeneration;
             var start=Btn("Start pairing",()=>{
-                if(selected==null||phoneBridge!=null)return;
-                try{phoneBridge=new RemoteBridge(app,selected);}
-                catch(Exception){Message("Pairing could not start. Refresh the address list and check that port 47633 is available.");return;}
-                phoneEnded=false;
-                if(phoneTimer==null){
-                    phoneTimer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(250)};
-                    phoneTimer.Tick+=(s,e)=>PhoneTick();
-                }
-                phoneTimer.Start();UpdatePhoneButton();OpenPhone();
+                if(selected==null||phoneBridge!=null||!phonePanelOpen||generation!=panelGeneration)return;
+                _=PreparePhone(selected,(ip,simulation)=>new PhoneSession(ip,simulation));
             },"phone",Mint,MintInk);
             start.IsEnabled=false;
             AutomationProperties.SetAutomationId(start,"StartPhone");

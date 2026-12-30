@@ -108,6 +108,23 @@ namespace Relay
                 await Wait(()=>app.State.Voice==3,"Phone sets voice");
                 await Call("/v1/down?id="+pad.Id+"&source=pressed",200,auth);
                 await Wait(()=>app.IsPlaying(pad)&&app.State.Voice==1,"Hold starts sound and its scene voice");
+                await Call("/v1/up?source=%2F",401,auth,client:"other");
+                Check(phone.HeldCount==1&&app.IsPlaying(pad),"Malformed release from a different client cannot cut the hold");
+                await Call("/v1/up?source=%2F",400,auth);
+                await Wait(()=>phone.HeldCount==0&&!app.IsPlaying(pad)&&app.State.Voice==3,"Malformed authenticated release ends this client's hold");
+                await Call("/v1/down?id="+pad.Id+"&source=pressed",200,auth);
+                await Wait(()=>app.IsPlaying(pad)&&app.State.Voice==1,"Hold before request burst");
+                await Task.Delay(1050);
+                // Fill the counter without timing a burst of 40 TLS handshakes.
+                for(int i=0;i<40;i++)if(!phone.Phone.Check("127.0.0.1","fixture",true))throw new Exception("Unexpected rate limit");
+                await Call("/v1/state",429,auth);
+                await Call("/v1/up?source=pressed",200,auth);
+                for(int i=0;i<7;i++)if(!phone.Phone.Check("127.0.0.1","fixture",true,out _,true))throw new Exception("Missing release reserve");
+                Check(!phone.Phone.Check("127.0.0.1","fixture",true,out bool limited,true)&&limited&&phone.Phone.Paired,"Reserve bounded and 429 does not unpair");
+                await Wait(()=>phone.HeldCount==0&&!app.IsPlaying(pad)&&app.State.Voice==3,"Release remains available at normal request limit");
+                await Task.Delay(1050);
+                await Call("/v1/down?id="+pad.Id+"&source=pressed",200,auth);
+                await Wait(()=>app.IsPlaying(pad)&&app.State.Voice==1,"Hold before disconnect");
                 await Call("/v1/leave",200,auth);
                 await Wait(()=>phone.Closed&&!app.IsPlaying(pad)&&app.State.Voice==3,"Leaving releases holds and restores preceding voice");
                 phone=new RemoteBridge(app,IPAddress.Loopback);

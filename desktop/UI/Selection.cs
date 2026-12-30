@@ -131,6 +131,7 @@ namespace Relay
         {
             var panel=PanelView("Quick guide");
             Add(panel,Note("One button sends a sound. The separate headphones icon auditions it locally. Relay starts disarmed. A disconnected route never queues a send.",Mint),0);
+            Add(panel,Btn("Soundcheck",OpenSoundcheck,"phones",LilacDim,Lilac));
             Add(panel,Pair(Btn("Audio setup",OpenRoutes,"link"),Btn("Hotkeys",OpenHotkeys,"tune")));
             Add(panel,Pair(Btn("Voice studio",OpenStudio,"wave"),Btn("Scenes",OpenScenes,"board")));
             Add(panel,Btn("Search handbook",OpenManual,"search",Ink,Bg));

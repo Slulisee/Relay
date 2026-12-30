@@ -31,11 +31,16 @@ namespace Relay
             int channel=S.Channel;
             bool channelSelected=false;
             var inputRevision=app.InputRevision;
+            bool MatchesRoute()=>windows==S.Standalone&&(!windows||mic==S.MicDevice&&cue==S.MonitorDevice&&output==S.OutputDevice);
             var statusText=Note("",Mint);
             var metrics=Note("",Muted,12);
             Add(panel,Box(Col(statusText,Space(metrics,0,5)),Bg,12,10),0);
             var mixCheck=Btn("Mix check",OpenMixReview,"phones");
             Add(panel,Pair(Btn("Signal check",OpenSignal,"wave",MintDim,Mint),mixCheck),6);
+            Add(panel,Btn("Soundcheck",()=>{
+                if(!MatchesRoute()||center!=S.Center||channelSelected){Message("Apply your route edits first.");return;}
+                OpenSoundcheck();
+            },"phones",LilacDim,Lilac),6);
             var routes=Col();
             var simulator=app.Fake?Btn("Mute test strip",()=>{
                 if(app.Fake&&Live.Attached)app.SimulateStripMute(!Live.StripMuted);
@@ -84,11 +89,15 @@ namespace Relay
             Add(panel,Labeled("Audio system",Pick("Audio system",defaults.ToList(),defaults[windows?1:0],x=>{windows=x==defaults[1];drawDevices();})),6);
             Add(panel,routes);drawDevices();
             Section(panel,"Microphone channel");
+            Controller.MicChoice suggested=null;
+            var confirmMic=Btn("Use left mic",null,"check",Mint,MintInk);
+            void ClearChoice(){suggested=null;Ui.Show(confirmMic,false);}
+            ClearChoice();
             drawChannel=()=>{
                 choose.Children.Clear();
                 var choices=Channels.Take(app.MonoUnsafe?3:4).ToList();
                 choose.Children.Add(Pick("Voice input",choices,Channels[Math.Max(0,Math.Min(3,channel))],x=>{
-                    channel=Array.IndexOf(Channels,x);channelSelected=true;
+                    ClearChoice();channel=Array.IndexOf(Channels,x);channelSelected=true;
                 }));
                 Add(choose,Switch("Center mic in Clean",center,v=>center=v));
             };
@@ -99,6 +108,17 @@ namespace Relay
             Add(panel,levels,14);
             var calText=Note(app.MonoUnsafe?InputCalibration.PhaseWarning:InputCalibration.Intro,app.MonoUnsafe?Gold:Muted);
             Ui.LiveRegion(calText);
+            void calResult(string message,string color){
+                calText.Text=message;calText.Foreground=B(color);Ui.Announce(calText);
+            }
+            confirmMic.Click+=(o,e)=>{
+                var choice=suggested;ClearChoice();
+                if(!MatchesRoute()||!app.UseMicChoice(choice,center)){
+                    calResult(InputCalibration.Changed,Gold);return;
+                }
+                channel=S.Channel;channelSelected=false;drawChannel();
+                calResult(channel==1?"Left mic confirmed. Output is still off.":"Right mic confirmed. Output is still off.",Mint);
+            };
             bool prompted=false;
             var cal=Btn("Check microphone",null,"mic");
             var clock=new Stopwatch();InputCalibration check=null;long lastReading=0;
@@ -113,12 +133,12 @@ namespace Relay
                 {Message("Connect the new devices before checking the channel.");return;}
                 if(Live.Muted){Message(InputCalibration.Unmute);return;}
                 if(!app.BeginChannelCheck()){Message(InputCalibration.Disable);return;}
-                check=new InputCalibration();lastReading=app.InputSample;calText.Foreground=B(Muted);
+                ClearChoice();check=new InputCalibration();lastReading=app.InputSample;calText.Foreground=B(Muted);
                 clock.Restart();cal.IsEnabled=false;calText.Text="Stay quiet for 2 seconds…";
                 prompted=false;Ui.Announce(calText);
             };
             var checkB1=Btn("Check B1",OpenRouteCheck,"link");
-            Add(panel,calText);Add(panel,Pair(cal,checkB1));
+            Add(panel,calText);Add(panel,confirmMic,6);Add(panel,Pair(cal,checkB1));
             var reference=Btn("Speech reference",()=>{
                 if(!app.CanUseMic){Message(Controller.MutedStripNotice);return;}
                 if(channel==3&&app.MonoUnsafe){Message(InputCalibration.PhaseWarning);return;}
@@ -157,6 +177,7 @@ namespace Relay
             panelTick=()=>{
                 if(app.HasRetainedMute){RecoveryPanel(allowPads);return;}
                 if(lastList!=signature())drawDevices();
+                if(suggested!=null&&(!MatchesRoute()||!app.CanConfirmMic(suggested)))ClearChoice();
                 var st=Live;
                 if(inputRevision!=app.InputRevision){
                     inputRevision=app.InputRevision;EndCheck();
@@ -205,6 +226,11 @@ namespace Relay
                     EndCheck();
                     var verdict=check.Finish();
                     app.RecordMicAssessment(verdict);
+                    suggested=app.RecommendMic(verdict);
+                    if(suggested!=null){
+                        Look(confirmMic,suggested.Channel==1?"Use left mic":"Use right mic","check",Mint,MintInk);
+                        Ui.Show(confirmMic,true);
+                    }
                     calText.Text=app.MonoUnsafe?InputCalibration.PhaseWarning:InputCalibration.Describe(verdict);
                     calText.Foreground=B(app.MonoUnsafe||verdict==InputVerdict.Ambiguous||verdict==InputVerdict.Insufficient?Gold:Mint);
                     Ui.Announce(calText);

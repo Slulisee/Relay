@@ -5,7 +5,7 @@ Relay has two independent switches. **Pair a phone** opens an encrypted connecti
 ## Pair a phone on Wi-Fi
 
 1. Put the phone and PC on the same trusted private network. The PC may use Ethernet. Stay off guest Wi-Fi. Leave live output off while pairing.
-2. Click the **phone** icon, or open **Preferences → Remote control → Pair a phone**. Select the PC address for that network. Choose **Start pairing**. Relay listens on that address on TCP port 47633. It leaves Windows Firewall settings alone.
+2. Click the **phone** icon, or open **Preferences → Remote control → Pair a phone**. Select the PC address for that network. Choose **Start pairing**. You can cancel or leave the panel while Relay prepares the session. Relay listens on that address on TCP port 47633. It leaves Windows Firewall settings alone.
 3. Scan the QR code with your phone camera or type the complete HTTPS address into a browser. The QR contains only the address. A new temporary, self-signed certificate identifies each session. The browser may show an untrusted-site warning.
 4. **Before sharing any code**, view the certificate details in the browser. Compare the entire SHA-256 fingerprint with the one in Relay. Ignore spaces and separators. If the certificate differs, details are unavailable or the browser blocks the connection, cancel pairing. Leave certificate trust and browser protections unchanged. You can still use the local bridge or the USB route.
 5. On the PC, press **Show code**. Type the eight digits into the verified page and tap **Connect**. Relay hides the code once the phone connects. Codes expire in two minutes or after five incorrect eight-digit attempts. Use **Cancel pairing** and start again for a new code.
@@ -65,13 +65,13 @@ Example state with abbreviated lists follows.
 {"armed":true,"muted":false,"voice":0,"pads":[{"id":"12","name":"Rain","playing":false}],"voices":[{"id":0,"name":"Clean"}]}
 ~~~
 
-Poll state about once per second while holding controls. A client can optionally include `X-Relay-Held` with comma-separated active sources. Sending an empty header renews no holds. Missing heartbeats expire after four seconds on the desktop event loop. Clients should send explicit up requests on release, focus loss or disconnect, preserving down-before-up ordering. Another client's heartbeat does not extend a hold.
+Poll state about once per second while holding controls. Phone clients must include `X-Relay-Held` with comma-separated active sources to renew their holds. The local bridge also supports older clients that omit this header. Sending an empty header renews no holds. Missing heartbeats expire after four seconds on the desktop event loop. Clients should send explicit up requests on release, focus loss or disconnect, preserving down-before-up ordering. Another client's heartbeat does not extend a hold.
 
 A successful POST returns `{"ok":true}` when the desktop accepts the request. Actual playback still follows cooldowns, loading deadlines and device availability. Watch state for live feedback. Expect 400 for malformed inputs, 401 for a missing or invalid token, 403 for a rejected host or origin, 404 for an unknown action or pad, 405 for a wrong method and 409 for conflicting state. Avoid automatically retrying play requests.
 
 ## Phone transport
 
-The [listener](../desktop/Remote/Phone.cs) accepts clients on the selected private subnet only. The HTTPS server uses TLS 1.2 with a session-specific RSA certificate. The phone posts its code in an `X-Relay-Code` header and its random client identifier to `/v1/pair`. Success returns a one-session bearer token. Later requests need the same client and peer address. Relay accepts up to 40 authenticated requests per second. The authorization check runs again when dispatching on the desktop. `POST /v1/leave` revokes the phone. The loopback bridge remains independent.
+The [listener](../desktop/Remote/Phone.cs) accepts clients on the selected private subnet only. The HTTPS server uses TLS 1.2 with a session-specific RSA certificate. The phone posts its code in an `X-Relay-Code` header and its random client identifier to `/v1/pair`. Success returns a one-session bearer token. Later requests need the same client and peer address. In each one-second window Relay accepts 40 authenticated requests and reserves eight more for releasing a hold, stopping, muting or leaving. A 429 response means the client should slow down. Wait before refreshing state and never replay a pad press automatically. The phone stays paired. The authorization check runs again when dispatching on the desktop. `POST /v1/leave` revokes the phone. The loopback bridge remains independent.
 
 The browser requests 24 pads at a time with zero-based `X-Relay-Page`. The optional `X-Relay-Search` header contains a URL-encoded name fragment up to 64 decoded characters. The result includes a Boolean `more`. Existing local integrations can omit both headers to keep the original full state.
 

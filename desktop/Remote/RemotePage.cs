@@ -72,7 +72,7 @@ footer{position:fixed;bottom:0;left:0;right:0;background:var(--panel);border-top
 }
 @media(min-width:555px){#pads{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(min-width:760px){#pads{grid-template-columns:repeat(4,minmax(0,1fr))}#pads button{min-height:171px}.bar{height:66px}}
-@media(max-width:365px){#pads{gap:7px}#pads button{padding:10px;min-height:120px}.dock button{font-size:14px}.dock{gap:6px}#stop{flex:1.55}.dock svg{display:none}.logo{font-size:22px}.logo svg{width:24px}#status{font-size:12px}}
+@media(max-width:365px){#pads{gap:7px}#pads button{padding:10px;min-height:120px}.dock button{font-size:14px;padding-inline:4px}.dock{gap:6px}#stop{flex:1.8;gap:5px}.dock svg{display:none}.logo{font-size:22px}.logo svg{width:24px}#status{font-size:12px}}
 @media(max-height:500px) and (orientation:landscape){header{height:50px}#shortcuts{margin-top:0}.voice{min-height:60px;padding:5px 12px}.bar{height:44px}.dock button{min-height:44px}footer{padding-top:6px;padding-bottom:max(6px,env(safe-area-inset-bottom))}}
 @media(forced-colors:active){button,.voice{border:1px solid ButtonText!important}button[aria-pressed=true]{outline:3px solid Highlight;outline-offset:-5px}}
 </style><script defer src='/controller.js'></script></head><body>
@@ -113,7 +113,7 @@ const remote=t('Remote|Fernsteuerung|Télécommande|Control');
 const disconnected=t('Session ended. Start pairing again on your PC.|Sitzung beendet. Kopple am PC erneut.|Session terminée. Relancez le jumelage sur le PC.|Sesión finalizada. Vuelve a vincular desde el PC.');
 const colors=['#fe9c68','#a8bafc','#dade75','#ffadd0','#bda6ef','#8dd2c0','#f7c05f','#96c9ec'];
 const keys=new Map(), buttons=new Map(), touches=new Map();
-let token='',serial=0,generation=0,pending=false,timer=0,live=false,page=0,search='',revision=0,debounce=0,pins='',retry=0;
+let token='',serial=0,generation=0,pending=false,timer=0,live=false,page=0,search='',revision=0,debounce=0,pins='',retry=0,pauseUntil=0;
 function art(k,hero=false){
   const n=hero?'0 -18 88 88':'-2 -2 92 56';
   let s='<svg aria-hidden=""true"" class=""'+(hero?'poster':'print')+'"" viewBox=""'+n+'"" preserveAspectRatio=""'+(hero?'xMidYMid':'xMinYMid')+' meet"" fill=""currentColor"">';
@@ -180,6 +180,7 @@ async function request(path,post=false,auth=token,code=''){
     const res=await fetch('/v1/'+path,{method:post?'POST':'GET',headers,credentials:'omit',cache:'no-store',redirect:'error',keepalive:post,signal:abort?.signal});
     if(!res.ok){
       const error=Error(res.status===401?(code?t('Check the code or restart pairing.|Code prüfen oder Kopplung neu starten.|Vérifiez le code ou recommencez.|Comprueba el código o vuelve a vincular.'):disconnected):
+        res.status===429?t('Too many requests. Try again in a second.|Zu viele Anfragen. Warte eine Sekunde.|Trop de demandes. Réessayez dans une seconde.|Demasiadas solicitudes. Vuelve a intentarlo en un segundo.'):
         res.status===409?t('Check live output and mic selection on the PC.|Prüfe Live-Ausgabe und Mikrofon am PC.|Vérifiez la sortie et le micro sur le PC.|Revisa la salida y el micro en el PC.'):
         t('Relay declined this action.|Relay hat die Aktion abgelehnt.|Action refusée par Relay.|Relay rechazó la acción.'));
       error.status=res.status;throw error;
@@ -187,17 +188,27 @@ async function request(path,post=false,auth=token,code=''){
     return await res.json();
   }finally{if(timeout)clearTimeout(timeout);}
 }
-function problem(e){by('error').textContent=e.status||e.name==='Error'?e.message:t('Connection lost. Check Relay on the PC.|Verbindung verloren. Prüfe Relay am PC.|Connexion perdue. Vérifiez Relay sur le PC.|Conexión perdida. Revisa Relay en el PC.');}
+function problem(e){
+  if(e.status===429&&token){
+    // Never replay a tap later. Keep stop, mute, disconnect and releases available.
+    pauseUntil=Date.now()+1000;live=false;releaseAll();
+    for(const b of buttons.values())b.disabled=true;
+    for(const b of by('shortcuts').children)b.disabled=true;
+    by('voice').disabled=by('clean').disabled=true;
+    soon();
+  }
+  by('error').textContent=e.status||e.name==='Error'?e.message:t('Connection lost. Check Relay on the PC.|Verbindung verloren. Prüfe Relay am PC.|Connexion perdue. Vérifiez Relay sur le PC.|Conexión perdida. Revisa Relay en el PC.');
+}
 function action(path){
   by('error').textContent='';const g=generation;
   return request(path,true).then(()=>{if(g===generation)soon();},e=>{if(g===generation)problem(e);});
 }
-function soon(){clearTimeout(timer);timer=setTimeout(refresh,100);}
+function soon(delay=100){clearTimeout(timer);timer=setTimeout(refresh,Math.max(delay,pauseUntil-Date.now()));}
 function press(id,k){
   if(keys.has(k)||!live)return;
   const source='touch.'+(++serial), auth=token;
   const down=action('down?id='+encodeURIComponent(id)+'&source='+source);
-  keys.set(k,{source,up:()=>down.then(()=>request('up?source='+source,true,auth)).catch(problem)});
+  keys.set(k,{source,up:()=>down.then(()=>request('up?source='+source,true,auth)).catch(e=>{if(auth===token)problem(e);})});
 }
 function release(k){const press=keys.get(k);keys.delete(k);if(press)press.up();}
 function finishTouch(k,tap){
@@ -210,7 +221,7 @@ function disconnect(){
   const old=token;generation++;clearTimeout(timer);clearTimeout(debounce);releaseAll();token='';live=false;pending=false;
   if(phone&&old)request('leave',true,old).catch(()=>{});
   by('disconnect').hidden=true;by('filter').hidden=true;by('find').setAttribute('aria-expanded','false');
-  page=0;search='';retry=0;revision++;pins='';by('shortcuts').replaceChildren();by('error').textContent='';
+  page=0;search='';retry=0;pauseUntil=0;revision++;pins='';by('shortcuts').replaceChildren();by('error').textContent='';
   buttons.clear();by('pads').replaceChildren();by('voice').replaceChildren();by('filter').value='';
   by('controls').hidden=true;by('pair').hidden=false;by('status').textContent=remote;by('status').dataset.live='false';
 }
@@ -307,15 +318,17 @@ function display(s){
 }
 async function refresh(){
   if(!token||pending||document.hidden)return;
+  if(Date.now()<pauseUntil){soon();return;}
   clearTimeout(timer);pending=true;const g=generation,r=revision;
   try{
     const state=await request('state');
-    if(g===generation&&r===revision){
-      if(retry)by('error').textContent='';
-      retry=0;display(state);
+    if(g===generation&&r===revision&&Date.now()>=pauseUntil){
+      if(retry||pauseUntil)by('error').textContent='';
+      retry=0;pauseUntil=0;display(state);
     }
   }catch(e){
     if(g!==generation)return;
+    if(e.status===429){problem(e);return;}
     live=false;releaseAll();
     if(e.status===401||++retry>=3||by('controls').hidden)disconnect();
     else{
@@ -328,7 +341,7 @@ async function refresh(){
   }finally{
     if(g===generation){
       pending=false;
-      timer=setTimeout(refresh,r!==revision?20:keys.size?550:850);
+      soon(r!==revision?20:keys.size?550:850);
     }
   }
 }

@@ -20,7 +20,7 @@ using static Relay.KeyboardTrial;
 
 namespace Relay
 {
-    internal static class KeyboardTrial
+    internal static partial class KeyboardTrial
     {
         [DllImport("user32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
         static extern IntPtr CreateDesktop(string name,IntPtr device,IntPtr mode,uint flags,uint access,IntPtr security);
@@ -79,7 +79,12 @@ namespace Relay
                 string exe=typeof(KeyboardTrial).Assembly.Location;
                 if(!CreateProcess(exe,new StringBuilder("\""+exe+"\" "+DesktopName),IntPtr.Zero,IntPtr.Zero,false,0x08000000,IntPtr.Zero,Stage,ref startup,out child))
                     throw new Win32Exception(Marshal.GetLastWin32Error());
-                if(WaitForSingleObject(child.Process,90000)!=0)throw new TimeoutException("Private UI timed out.");
+#if RELAY_ACCESS_LAYOUT
+                const int timeout=240000; // Four languages and optional 192-DPI image encodes.
+#else
+                const int timeout=90000;
+#endif
+                if(WaitForSingleObject(child.Process,timeout)!=0)throw new TimeoutException("Private UI timed out.");
                 if(!GetExitCodeProcess(child.Process,out result))throw new Win32Exception(Marshal.GetLastWin32Error());
                 if(File.Exists(output))Console.Write(File.ReadAllText(output));
                 return result;
@@ -96,7 +101,11 @@ namespace Relay
                 if(!GetUserObjectInformation(GetThreadDesktop(GetCurrentThreadId()),2,actual,actual.Capacity*2,out used)||actual.ToString()!=expected)
                     throw new InvalidOperationException("Desktop isolation not verified, no UI shown.");
                 Log("Verified private desktop. No display switch or input injection.");
+#if RELAY_ACCESS_LAYOUT
+                WithKeyboardState(false,ExerciseAccessLayout);
+#else
                 WithKeyboardState(false,Exercise);
+#endif
                 Log("Checks "+Checks+", defects "+Defects);
                 result=Defects==0?0:2;
             }catch(Exception e){Log(e.ToString());result=1;}
@@ -191,6 +200,9 @@ namespace Relay
             if(focused==null)throw new InvalidOperationException("No keyboard focus for "+key);
             var target=PresentationSource.FromVisual(focused);
             if(target==null||Window.GetWindow(focused)!=this)throw new InvalidOperationException("Focus outside the private test window");
+            return RaiseKey(focused,target,key);
+        }
+        static bool RaiseKey(UIElement focused,PresentationSource target,Key key){
             bool handled=false;
             foreach(var pair in new[]{new[]{Keyboard.PreviewKeyDownEvent,Keyboard.KeyDownEvent},new[]{Keyboard.PreviewKeyUpEvent,Keyboard.KeyUpEvent}}){
                 var ev=new KeyEventArgs(Keyboard.PrimaryDevice,target,Environment.TickCount,key){RoutedEvent=pair[0]};

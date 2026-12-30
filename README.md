@@ -4,13 +4,13 @@
 
 A free Windows soundboard and live voice changer. Preview a clip in your headphones, perform it through your chat mic, and get back to a clean voice with one key. No account, subscription or cloud processing.
 
-**[Download the Windows x64 preview](https://github.com/Slulisee/Relay/releases/tag/v0.9.2)** · [Installation and handbook](docs/Handbook.md) · [What's been tested](docs/Testing.md) · [MIT license](LICENSE)
+**[Download the Windows x64 preview](https://github.com/Slulisee/Relay/releases/tag/v0.9.3)** · [Installation and handbook](docs/Handbook.md) · [What's been tested](docs/Testing.md) · [MIT license](LICENSE)
 
 ![Relay's eight starter pads in the Paper theme, rendered in the offline test harness](docs/images/board.png)
 
 ## First sound in headphones
 
-1. Get **RelaySetup.exe** from [Releases](https://github.com/Slulisee/Relay/releases/tag/v0.9.2) and choose **Install Relay**. The installer follows Windows and has a four-language selector. The preview is unsigned. Checksums and a portable ZIP are included with the release.
+1. Get **RelaySetup.exe** from [Releases](https://github.com/Slulisee/Relay/releases/tag/v0.9.3) and choose **Install Relay**. The installer follows Windows and has a four-language selector. The preview is unsigned. Checksums and a portable ZIP are included with the release.
 2. Open **Audio setup → Windows audio**. Choose headphones for the monitor and leave the broadcast output empty. Click **Connect** in the panel.
 3. Click the **headphones** on Glass ping. You should hear a short cue locally. Use **Enable Local** to play the board without a broadcast device.
 
@@ -24,9 +24,19 @@ A free Windows soundboard and live voice changer. Preview a clip in your headpho
 
 **Voicemeeter is optional.** Windows needs a render-to-capture bridge for other apps to receive the mix. Relay does not install a virtual mic driver. [VB-CABLE](https://vb-audio.com/Cable/) is one separate option.
 
-Run **Check microphone**, select the correct voice channel and apply the route. Enable the output only when ready. An ordinary pad press now sends audio. The headphones button remains local. **Stop sounds** stops clips, **Clean** removes voice processing. Use a hardware or mixer master mute for privacy because the original Potato mic can return on disconnect.
+Press **F1 → Soundcheck** and run **Check microphone**. If the correct side appears, confirm it. Enable the output only when ready. An ordinary pad press now sends audio. The headphones button remains local. **Stop sounds** stops clips, **Clean** removes voice processing. Use a hardware or mixer master mute for privacy because the original Potato mic can return on disconnect.
 
-## New in 0.9.2
+## New in 0.9.3
+
+**Check your headphones and mic in one place.** Connect the route, leave calls and keep live output off. Lower your headphone volume. In **F1 → Soundcheck**, select **Test headphones** to follow three quiet pulses from left through center to right. Relay sends these only to the monitor. In Potato, the original microphone can still reach B1.
+
+Choose **Check microphone**. Stay quiet for two seconds and speak for four. If Relay finds a clear channel, confirm it with **Use left mic** or **Use right mic**. The output stays off and the check saves no speech. If the result is unclear, check your routing and try again. A new input needs a new check.
+
+<img src="docs/images/soundcheck.png" width="370" alt="Soundcheck in Graphite with the center pulse highlighted on the A1 monitor in simulation">
+
+**Keyboard and phone.** Page Down works from the guide title. Search handbook places the cursor in the search box. You can leave the phone pairing screen during setup without waiting for the temporary certificate.
+
+## Phone control and personal voices in 0.9.2
 
 **Use your phone as a controller.** Click the phone icon or open **Preferences → Remote control → Pair a phone**. Choose this PC’s private address, start pairing and follow the [certificate and pairing steps](docs/Remote.md#pair-a-phone-on-wi-fi). The QR code contains only a local address. Tap a voice shortcut, hold a pad or stop playback from the browser. Enable output and unmute on the PC.
 

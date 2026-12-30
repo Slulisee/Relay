@@ -2,7 +2,7 @@ using System.Collections.Generic;
 namespace Relay {
     internal static partial class Loc {
         static IEnumerable<string> SignalTables(){
-            yield return @"Signal check|Signalprüfung|Diagnostic audio|Diagnóstico de audio
+            yield return @"Signal check|Signalprüfung|Diagnostic audio|Probar señal
 Save recent audio|Letzte Sekunden sichern|Garder l’audio récent|Guardar audio reciente
 Connect in Audio setup. Keep pads disarmed while you check the mic and timing.|In den Audioeinstellungen verbinden. Lass die Live-Ausgabe beim Prüfen von Mikrofon und Timing aus.|Connectez-vous dans les réglages audio. Laissez la diffusion coupée pour vérifier le micro et les délais.|Conecta en la configuración de audio. Mantén el envío desactivado para comprobar el micrófono y los tiempos.
 Microphone → Relay → monitor|Mikrofon → Relay → Kopfhörer|Micro → Relay → casque|Micrófono → Relay → auriculares

@@ -2,7 +2,7 @@
 param([switch]$Load)
 $ErrorActionPreference='Stop'
 $src=(Resolve-Path -LiteralPath "$PSScriptRoot\..").Path
-$out=Join-Path ([System.IO.Path]::GetTempPath()) ('Relay-WorkerWake-'+[guid]::NewGuid().ToString('N'))
+$out=Join-Path (Join-Path $src '..\build') ('Relay-WorkerWake-'+[guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $out | Out-Null
 $finder=Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Microsoft Visual Studio\Installer\vswhere.exe'
 $vs=& $finder -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath

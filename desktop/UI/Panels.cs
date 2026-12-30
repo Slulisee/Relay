@@ -166,6 +166,19 @@ namespace Relay
             Ui.Dock(panelFrame,Space(Split(panelTitle,close),16,6,6,6));
             var content=Space(Col(),16,0,16,14);
             panelScroll=new ScrollViewer{Content=content,Focusable=false,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};
+            // The initial focus is on a fixed heading outside the scroll viewer.
+            // Let readers page through help without first tabbing to an action.
+            panelTitle.KeyDown+=(sender,e)=>{
+                if(sender!=panelTitle||panelScroll==null||Keyboard.Modifiers!=ModifierKeys.None)return;
+                switch(e.Key){
+                    case Key.PageDown:panelScroll.PageDown();break;
+                    case Key.PageUp:panelScroll.PageUp();break;
+                    case Key.Home:panelScroll.ScrollToTop();break;
+                    case Key.End:panelScroll.ScrollToBottom();break;
+                    default:return;
+                }
+                e.Handled=true;
+            };
             panelFrame.Children.Add(panelScroll);
             openPanel=Box(panelFrame,Sheet,0,14,Line);openPanel.Margin=new Thickness(3,0,23,4);
             Put(body,openPanel,1);LayoutPanel();

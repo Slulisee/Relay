@@ -19,11 +19,11 @@ namespace Relay
         internal readonly X509Certificate2 Certificate;
         readonly IPAddress bind,mask;
         readonly object gate=new object();
-        readonly Stopwatch clock=Stopwatch.StartNew();
+        readonly Stopwatch clock=new Stopwatch();
         string code,peer,client;
-        int mistakes,requests;
+        int mistakes,requests,reserve;
         long last,period;
-        bool revoked;
+        bool revoked,disposed;
         internal bool Paired {get{lock(gate)return peer!=null&&!ExpiredLocked();}}
         internal bool Expired {get{lock(gate)return ExpiredLocked();}}
         internal string Code {get{lock(gate)return ExpiredLocked()?"":code;}}
@@ -52,6 +52,9 @@ namespace Relay
             for(int i=0;i<4;i++)if((a[i]&m[i])!=(b[i]&m[i]))return false;
             return true;
         }
+        internal bool CanOpen(IPAddress ip,bool simulation){
+            lock(gate)return bind.Equals(ip)&&simulation==IPAddress.Loopback.Equals(ip)&&!ExpiredLocked()&&peer==null;
+        }
         internal PhoneSession(IPAddress ip,bool simulation){
             bind=ip;
             if(simulation){
@@ -74,16 +77,21 @@ namespace Relay
                 using(var temp=req.CreateSelfSigned(now.AddMinutes(-5),now.AddHours(9))){
                     // SChannel in .NET Framework requires a user key container. Import without
                     // PersistKeySet so Windows removes it when the last cert handle closes.
-                    Certificate=new X509Certificate2(temp.Export(X509ContentType.Pfx));
+                    var pfx=temp.Export(X509ContentType.Pfx);
+                    try{Certificate=new X509Certificate2(pfx);}
+                    finally{Array.Clear(pfx,0,pfx.Length);}
                 }
             }
-            using(var sha=SHA256.Create())Fingerprint=BitConverter.ToString(sha.ComputeHash(Certificate.RawData)).Replace("-","");
-            var bytes=new byte[4];
-            using(var rng=RandomNumberGenerator.Create()){
-                uint value;
-                do{rng.GetBytes(bytes);value=BitConverter.ToUInt32(bytes,0);}while(value>=4200000000U);
-                code=(value%100000000).ToString("D8",CultureInfo.InvariantCulture);
-            }
+            try{
+                using(var sha=SHA256.Create())Fingerprint=BitConverter.ToString(sha.ComputeHash(Certificate.RawData)).Replace("-","");
+                var bytes=new byte[4];
+                using(var rng=RandomNumberGenerator.Create()){
+                    uint value;
+                    do{rng.GetBytes(bytes);value=BitConverter.ToUInt32(bytes,0);}while(value>=4200000000U);
+                    code=(value%100000000).ToString("D8",CultureInfo.InvariantCulture);
+                }
+                clock.Start();
+            }catch{Certificate.Dispose();throw;}
         }
         internal bool Pair(string from,string id,string attempt){
             lock(gate){
@@ -96,17 +104,28 @@ namespace Relay
                 return true;
             }
         }
-        internal bool Check(string from,string id,bool count){
+        internal bool Check(string from,string id,bool count)=>Check(from,id,count,out _);
+        internal bool Check(string from,string id,bool count,out bool limited,bool release=false){
             lock(gate){
+                limited=false;
                 if(ExpiredLocked()||peer==null||from!=peer||id!=client)return false;
                 if(!count)return true;
                 var now=clock.ElapsedMilliseconds;
-                if(now-period>=1000){period=now;requests=0;}
-                if(++requests>40)return false;
+                if(now-period>=1000){period=now;requests=reserve=0;}
+                // Keep a small, finite allowance for stopping a sound during a burst.
+                if(requests<40)requests++;
+                else if(release&&reserve<8)reserve++;
+                else{limited=true;return false;}
                 last=now;return true;
             }
         }
         internal void Revoke(){lock(gate){revoked=true;code="";}}
-        public void Dispose(){Revoke();Certificate.Dispose();}
+        public void Dispose(){
+            lock(gate){
+                if(disposed)return;
+                disposed=revoked=true;code="";
+            }
+            Certificate.Dispose();
+        }
     }
 }

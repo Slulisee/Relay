@@ -18,6 +18,7 @@ if($LASTEXITCODE){throw 'Native transport smoke failed'}
 & "$root\tests\ShareTests.ps1"
 & "$root\tests\ProfileWorkTests.ps1"
 & "$root\tests\SceneEndTests.ps1"
+& "$root\tests\SceneStress.ps1"
 & "$root\tests\SceneActionTests.ps1"
 & "$root\tests\SceneRampTests.ps1"
 & "$root\tests\SceneClockTests.ps1"
@@ -66,6 +67,7 @@ if($LASTEXITCODE){throw 'Mix snapshot tests failed'}
 & "$root\tests\PriorityTests.ps1" -Config Release
 & "$root\tests\StorageFaultTests.ps1"
 & "$root\tests\InputCalibrationTests.ps1"
+& "$root\tests\SoundcheckTests.ps1"
 & "$root\tests\SpeechLevelTests.ps1"
 & "$root\tests\SetlistTests.ps1"
 & "$root\tests\PadPlaybackTests.ps1" -Config Release
@@ -75,6 +77,7 @@ if($LASTEXITCODE){throw 'Mix snapshot tests failed'}
 & "$root\tests\TimbreUiTests.ps1"
 & "$root\native\tests\WorkerWake.ps1"
 if($Extensions){
+    & "$root\tests\AccessLayoutTests.ps1"
     & "$root\tests\ObsTests.ps1"
     & "$root\tests\RemoteTests.ps1" -RequireWeb
     & "$root\tests\PhoneTests.ps1"

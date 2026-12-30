@@ -34,7 +34,9 @@ namespace Relay
         internal bool Closed {get{return closed;}}
         internal int HeldCount {get{return held.Count;}}
         sealed class Held {public Pad Pad;public int Token;public string Client;public long Time;}
-        public RemoteBridge(Controller controller,IPAddress phoneAddress=null){
+        public RemoteBridge(Controller controller,IPAddress phoneAddress=null):this(controller,phoneAddress,null){}
+        internal RemoteBridge(Controller controller,IPAddress phoneAddress,PhoneSession prepared){
+            if(prepared!=null&&!prepared.CanOpen(phoneAddress,controller.Fake))throw new ArgumentException("Invalid phone session.");
             listener=phoneAddress==null?new TcpListener(IPAddress.Loopback,Port):new TcpListener(phoneAddress,PhoneSession.Port);
             app=controller;
             byte[] random=new byte[16];
@@ -42,12 +44,12 @@ namespace Relay
             Token=BitConverter.ToString(random).Replace("-","");
             listener.ExclusiveAddressUse=true;
             try{
-                if(phoneAddress!=null)Phone=new PhoneSession(phoneAddress,controller.Fake);
+                if(phoneAddress!=null)Phone=prepared??new PhoneSession(phoneAddress,controller.Fake);
                 listener.Start(12);
-            }catch{listener.Stop();Phone?.Dispose();throw;}
-            timer.Interval=TimeSpan.FromMilliseconds(200);
-            timer.Tick+=Expire;timer.Start();
-            Task.Run((Func<Task>)Accept);
+                timer.Interval=TimeSpan.FromMilliseconds(200);
+                timer.Tick+=Expire;timer.Start();
+                Task.Run((Func<Task>)Accept);
+            }catch{Dispose();throw;}
         }
         public void Dispose(){
             if(closed)return;
@@ -74,6 +76,9 @@ namespace Relay
             }
         }
         void ReleaseAll(){foreach(string key in held.Keys.ToArray())Release(key);}
+        void ReleaseClient(string client){
+            foreach(var pair in held.ToArray())if(pair.Value.Client==client)Release(pair.Key);
+        }
         void Expire(object sender,EventArgs args){
             if(Phone!=null&&Phone.Expired){Dispose();return;}
             long now=clock.ElapsedMilliseconds;
@@ -92,7 +97,7 @@ namespace Relay
             }
         }
         static readonly Response Bad=new Response(400),Denied=new Response(403),Missing=new Response(404),
-            Conflict=new Response(409),Unavailable=new Response(503),Ok=new Response();
+            Conflict=new Response(409),Limited=new Response(429),Unavailable=new Response(503),Ok=new Response();
         static bool ValidKey(string s){
             return s!=null&&s.Length>=1&&s.Length<=64&&s.All(c=>c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'||c=='_'||c=='.'||c=='-');
         }
@@ -115,7 +120,9 @@ namespace Relay
                 Expire(null,EventArgs.Empty);
                 foreach(var entry in held){
                     var h=entry.Value;
-                    if(h.Client==client&&(heartbeat==null||heartbeat.Contains(entry.Key.Substring(client.Length+1))))
+                    // Legacy USB clients poll state without a list. A phone must explicitly
+                    // renew each pressed source, otherwise the dead-client lease expires.
+                    if(h.Client==client&&(heartbeat==null?Phone==null:heartbeat.Contains(entry.Key.Substring(client.Length+1))))
                         h.Time=clock.ElapsedMilliseconds;
                 }
                 return new Response(200,app.RemoteState(page,filter));
@@ -124,13 +131,14 @@ namespace Relay
                 if(!app.RemoteReady)return Conflict;
                 var pad=app.Pads.FirstOrDefault(x=>x.Id==number);
                 if(pad==null)return Missing;
-                if(pad.Missing||held.ContainsKey(key)||held.Count>=32)return Conflict;
+                if(pad.Missing||held.ContainsKey(key))return Conflict;
+                if(held.Count>=32)return Limited;
                 int token;
                 if(!app.RemoteDown(pad,out token))return Conflict;
                 if(token!=0)held[key]=new Held{Client=client,Pad=pad,Token=token,Time=clock.ElapsedMilliseconds};
                 return Ok;
             case "/v1/up":
-                if(query.Count!=1||!ValidKey(source))return Bad;
+                if(query.Count!=1||!ValidKey(source)){ReleaseClient(client);return Bad;}
                 Release(key);return Ok;
             case "/v1/voice":
                 if(query.Count!=1||!Number(id,out number)||number>=Controller.Voices.Length)return Bad;
@@ -184,41 +192,53 @@ namespace Relay
                 if(client=="default"||!headers.TryGetValue("X-Relay-Code",out pin)||!Phone.Pair(from,client,pin))return new Response(401);
                 return new Response(200,new{token=Token});
             }
-            if(!headers.TryGetValue("Authorization",out auth)||!Authorized(auth)||
-               Phone!=null&&!Phone.Check(from,client,true))return new Response(401);
+            if(!headers.TryGetValue("Authorization",out auth)||!Authorized(auth))return new Response(401);
+            bool up=target=="/v1/up"||target.StartsWith("/v1/up?",StringComparison.Ordinal);
+            bool release=first[0]=="POST"&&(up||target=="/v1/stop"||target=="/v1/mute"||target=="/v1/leave");
+            if(Phone!=null&&!Phone.Check(from,client,true,out bool limited,release))return limited?Limited:new Response(401);
             var parts=target.Split('?');
-            if(parts.Length>2)return Bad;
             var path=parts[0];
             if(first[0]!=(path=="/v1/state"?"GET":"POST"))return new Response(405);
             var query=new Dictionary<string,string>();
+            // Even a malformed release must retire stale holds. Run this only after
+            // authenticating, on the dispatcher and scoped to the requesting client.
+            Response Invalid(){
+                if(!up)return Bad;
+                query.Clear();
+                return Dispatch();
+            }
+            string[] heartbeat=null;
+            int page=Phone==null?-1:0;
+            string filter="",index,encoded;
+            if(parts.Length>2)return Invalid();
             if(parts.Length==2){
                 foreach(string pair in parts[1].Split('&')){
                     var kv=pair.Split('=');
-                    if(kv.Length!=2||query.ContainsKey(kv[0])||kv[0]!="id"&&kv[0]!="source")return Bad;
+                    if(kv.Length!=2||query.ContainsKey(kv[0])||kv[0]!="id"&&kv[0]!="source")return Invalid();
                     var value=Uri.UnescapeDataString(kv[1]);
-                    if(!ValidKey(value))return Bad;
+                    if(!ValidKey(value))return Invalid();
                     query.Add(kv[0],value);
                 }
             }
             string pressed;
-            string[] heartbeat=null;
             if(headers.TryGetValue("X-Relay-Held",out pressed)){
                 heartbeat=pressed.Length==0?new string[0]:pressed.Split(',');
-                if(heartbeat.Length>32||!heartbeat.All(ValidKey))return Bad;
+                if(heartbeat.Length>32||!heartbeat.All(ValidKey))return Invalid();
             }
-            int page=Phone==null?-1:0;
-            string filter="",index,encoded;
-            if(headers.TryGetValue("X-Relay-Page",out index)&&(!Number(index,out page)||page>100000))return Bad;
+            if(headers.TryGetValue("X-Relay-Page",out index)&&(!Number(index,out page)||page>100000))return Invalid();
             if(headers.TryGetValue("X-Relay-Search",out encoded)){
-                if(page<0||encoded.Length>768)return Bad;
+                if(page<0||encoded.Length>768)return Invalid();
                 filter=Uri.UnescapeDataString(encoded);
-                if(filter.Length>64||filter.Any(char.IsControl))return Bad;
+                if(filter.Length>64||filter.Any(char.IsControl))return Invalid();
             }
-            long start=clock.ElapsedMilliseconds;
-            if(closed||ui.HasShutdownStarted)return Unavailable;
-            var job=ui.InvokeAsync(()=>clock.ElapsedMilliseconds-start>1000||Phone!=null&&!Phone.Check(from,client,false)?Unavailable:Command(path,client,query,heartbeat,page,filter),DispatcherPriority.Normal);
-            if(!job.Task.Wait(1200)){job.Abort();return Unavailable;}
-            return job.Result;
+            return Dispatch();
+            Response Dispatch(){
+                long start=clock.ElapsedMilliseconds;
+                if(closed||ui.HasShutdownStarted)return Unavailable;
+                var job=ui.InvokeAsync(()=>clock.ElapsedMilliseconds-start>1000||Phone!=null&&!Phone.Check(from,client,false)?Unavailable:Command(path,client,query,heartbeat,page,filter),DispatcherPriority.Normal);
+                if(!job.Task.Wait(1200)){job.Abort();return Unavailable;}
+                return job.Result;
+            }
         }
         Response Read(Stream stream,string from){
             var buffer=new byte[8192];

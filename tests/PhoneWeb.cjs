@@ -24,10 +24,13 @@ async function run(){
         [...document.querySelectorAll('button,input,select')].filter(el=>el.offsetWidth&&el.offsetHeight<44).map(el=>el.id||el.textContent)}));
       assert(stats.width<=stats.inner,'content overflow '+name);assert.deepEqual(stats.small,[]);
     };
-    for(const lang of ['de','es','fr']){
+    for(const [lang,prefix] of [['de','Zu viele Anfragen.'],['es','Demasiadas solicitudes.'],['fr','Trop de demandes.']]){
       const test=await c.newPage();
       await test.addInitScript(locale=>Object.defineProperty(navigator,'language',{get:()=>locale}),lang);
       await test.goto(base);assert.equal(await test.locator('html').getAttribute('lang'),lang);
+      await test.route(base+'/v1/pair',r=>r.fulfill({status:429,body:'{}'}));
+      await test.fill('#token','12345678');await test.tap('#join');
+      await test.waitForFunction(text=>document.querySelector('#error').textContent.startsWith(text),prefix);
       await test.close();
     }
     await p.goto(base);
@@ -44,9 +47,27 @@ async function run(){
     await p.tap('#theme');
     for(const [width,height] of [[320,568],[844,390],[810,1080]]){
       await p.setViewportSize({width,height});await capture('size-'+width);
+      assert(await p.locator('#stop').evaluate(b=>{
+        const line=document.createRange();line.selectNodeContents(b);
+        return line.getClientRects().length===1&&b.scrollWidth<=b.clientWidth;
+      }),'Stop sounds must fit a single line at '+width);
     }
     await p.setViewportSize({width:393,height:852});
     console.log('PASS Four locales, phone pairing, 320px, 393px, tablet, landscape, light and dark, no browser token storage');
+    const attempts=[];
+    await p.route(base+'/v1/state',r=>{
+      attempts.push(Date.now());
+      return attempts.length<=3?r.fulfill({status:429,body:'{}'}):r.continue();
+    });
+    await p.waitForFunction(()=>document.querySelector('#error').textContent.startsWith('Too many requests.'));
+    assert(await p.locator('#voice').isDisabled());
+    assert(await p.locator('#stop').isEnabled()&&await p.locator('#mute').isEnabled());
+    await capture('backoff');
+    await p.waitForFunction(()=>!document.querySelector('#voice').disabled&&!document.querySelector('#error').textContent);
+    await p.unroute(base+'/v1/state');
+    assert(attempts.length>=4&&attempts.slice(1,4).every((time,i)=>time-attempts[i]>=980));
+    assert(await p.locator('#pair').isHidden());
+    console.log('PASS Localized 429, three bounded retries, no unpair, emergency actions stay enabled');
     await p.tap('#shortcuts button:nth-child(2)');
     await p.waitForFunction(()=>document.querySelector('#current').textContent==='Giant');
     await p.selectOption('#voice','4');

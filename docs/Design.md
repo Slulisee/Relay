@@ -2,6 +2,12 @@
 
 The original board put seven small commands beside search, repeated a multicolor waveform and a playback-mode badge on every pad, and gave almost every action the same rounded container. On a small window a library task competed with the two actions that matter most during a call, playing a sound and stopping it.
 
+## Finding your mic in Soundcheck
+
+The route comes first. The headphone test has a persistent three-position track with a dot for each channel position. The active point turns into a square, the label gains a play symbol and the background reverses. A center pulse goes to both sides. A one-second gap between starts makes the pattern easy to follow without a moving waveform. The indicators follow the player position. Only the listener can confirm that the right speaker played.
+
+The mic check separates measuring from changing the route. Two live meters show the level on each side. The action names the suggested side and appears only after enough evidence. The setup page retains the manual choices. Short spoken status updates at phase changes avoid reading every level sample. The design draws on [Windows button guidance](https://learn.microsoft.com/en-us/windows/apps/design/controls/buttons), [W3C guidance on status messages](https://www.w3.org/WAI/WCAG22/Understanding/status-messages.html) and the [Windows peak meter model](https://learn.microsoft.com/en-us/windows/win32/coreaudio/peak-meters). Screen-reader speech on a real desktop still needs assessment.
+
 ## Playing by sight on a phone
 
 Compare [Ableton Note’s pad grid](https://www.ableton.com/en/note/) with [TouchOSC’s customizable controls](https://hexler.net/touchosc/manual/complete). One emphasizes repeated performance gestures. The other lets performers choose their layout. Relay uses the desktop pad’s color, number and eight geometric prints on the phone, keeps three favorite voices beside the picker and keeps Stop sounds within reach while scrolling. The dark desktop voice strip shares the phone’s orange waveform and clear active state. A filled outline and dot distinguish a playing pad even without color.

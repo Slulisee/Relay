@@ -124,7 +124,7 @@ namespace Relay
                     WriteOrder();db.Set("seed","1");
                 });
             }
-            if(db.Read("release")!="0.9.2")db.Set("release","0.9.2");
+            if(db.Read("release")!="0.9.3")db.Set("release","0.9.3");
             PrimeSearch();
             buildShell?.Invoke();
         }
@@ -421,6 +421,7 @@ namespace Relay
         internal Task<bool> ArmAsync(bool yes){return ArmAsync(yes,false);}
         async Task<bool> ArmAsync(bool yes,bool pads){
             if(yes&&!pads&&State.StripMuted){Message("Use Enable pads to send sounds to B1.");return false;}
+            if(yes&&TestingHeadphones){Message("Stop the headphone test before enabling output.");return false;}
             if(yes&&CheckingChannel){Message(InputCalibration.Waiting);return false;}
             if(yes&&connecting){Message("Wait for the connection to finish.");return false;}
             if(yes&&!pads&&Settings.Channel==3&&MonoUnsafe){Message(InputCalibration.PhaseWarning);return false;}

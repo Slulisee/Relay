@@ -248,7 +248,7 @@ namespace Relay
             Append(new List<Pad>{pad},Boards.Contains(board)?board:Destination());
             return Pads.Contains(pad)?pad:null;
         }
-        internal async Task PreviewCaller(CallerResult result,bool review=false)
+        internal async Task PreviewCaller(CallerResult result,bool review=false,bool headphones=false)
         {
             // Dedicated cache key and fixed preview flag prevent caller drafts from
             // changing a live pad, activating a scene or being sent to a live bus.
@@ -261,7 +261,7 @@ namespace Relay
             CancelShareRender();
             int generation=revision,seq=++previewSeq;
             previewToken=me;
-            Func<bool> valid=()=>!closing&&!connecting&&State.Attached&&RouteKey()==connectedRoute&&revision==generation&&seq==previewSeq&&(!review||reviewPlayback&&!State.Armed&&!State.Muted&&!CheckingMix);
+            Func<bool> valid=()=>!closing&&!connecting&&State.Attached&&RouteKey()==connectedRoute&&revision==generation&&seq==previewSeq&&(!headphones||HeadphoneReady)&&(!review||reviewPlayback&&!State.Armed&&!State.Muted&&!CheckingMix);
             await loading.WaitAsync();
             string file=review?CheckFile(".f32"):media.Temp(".f32");
             try{

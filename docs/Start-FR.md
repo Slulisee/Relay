@@ -2,7 +2,7 @@
 
 Relay permet de déclencher des sons et de transformer votre voix. Pour commencer, un casque suffit. Pour envoyer le résultat à une application de discussion, utilisez Voicemeeter Potato ou un câble audio virtuel.
 
-[Télécharger pour Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.9.2) · [Manuel en anglais](Handbook.md) · [Accueil](../README.md)
+[Télécharger pour Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.9.3) · [Manuel en anglais](Handbook.md) · [Accueil](../README.md)
 
 ## Installation
 
@@ -30,6 +30,12 @@ Quittez les appels et arrêtez les diffusions. Laissez la sortie désactivée et
 Si les deux canaux portent le même micro, choisissez le canal gauche. En cas d’opposition de phase, gardez un seul canal. Après avoir changé de micro, vérifiez le canal à nouveau. **Vérifier B1** affiche aussi le niveau d’entrée Windows.
 
 **Tout arrêter** interrompt les sons. Le micro peut rester audible. Pour un échange privé, coupez le micro sur le matériel ou sur le bus principal B1 de Potato. Une capture du son du bureau peut inclure les aperçus au casque.
+
+## Relay 0.9.3 · Test audio
+
+Après connexion, ouvrez **F1 → Test audio**. Quittez les appels, laissez la sortie désactivée et baissez le volume du casque. **Tester le casque** joue trois sons discrets dans le retour uniquement, de gauche à droite en passant par le centre. Potato peut encore envoyer le micro brut à B1.
+
+Choisissez **Tester le micro**. Gardez le silence deux secondes, puis parlez quatre secondes. Si le résultat correspond à votre entrée, choisissez **Utiliser le micro gauche** ou **Utiliser le micro droit**. La sortie reste désactivée. En cas de doute ou après un changement de périphérique, recommencez. Relay ne conserve aucun enregistrement de voix pendant ce test.
 
 ## Relay 0.9.2 · Mes timbres
 
