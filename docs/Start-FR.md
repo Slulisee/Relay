@@ -2,7 +2,7 @@
 
 Relay permet de déclencher des sons et de transformer votre voix. Pour commencer, un casque suffit. Pour envoyer le résultat à une application de discussion, utilisez Voicemeeter Potato ou un câble audio virtuel.
 
-[Télécharger pour Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.8.2) · [Manuel en anglais](Handbook.md) · [Accueil](../README.md)
+[Télécharger pour Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.8.3) · [Manuel en anglais](Handbook.md) · [Accueil](../README.md)
 
 ## Installation
 
@@ -62,6 +62,10 @@ Sélectionnez plusieurs sons et ouvrez **Modifier → Égaliser les niveaux**. D
 - Quittez les appels, branchez votre casque, sélectionnez le canal du micro et laissez la sortie désactivée. Dans **Studio vocal → Essayer ma voix**, choisissez **Enregistrer 3 secondes**. Écoutez la même phrase avec plusieurs voix. Fermer le panneau efface la prise. Potato peut toujours transmettre le micro d’origine à B1.
 - Dans **Capture et rappel**, activez **Vérifier avant d’enregistrer**. Ajustez les limites et cliquez sur **Garder la sélection**.
 - Des sons manquent ? Dans **Bibliothèque → Récupérer les sons**, choisissez une sauvegarde ou un pack. Relay ne copie que les fichiers manquants qui correspondent exactement. Vos réglages restent intacts.
+
+## Annonces dans une scène
+
+Lancez une boucle avec **Lire un son**. Choisissez **Fondu**, le même son, 50 % et 350 ms. Sous **Lire un son → Utiliser un modèle vocal**, remplissez les champs puis cliquez sur **Écouter**. **Ajouter la réplique** enregistre aussi un son avec le texte complété. Enregistrez la scène séparément. Un second fondu à 100 % rétablit le volume initial.
 
 ## Changer de voix et préparer les sons
 

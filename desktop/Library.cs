@@ -180,6 +180,18 @@ namespace Relay
             Edit(()=>Pads.Insert(Pads.FindIndex(x=>x.Id==p.Id)+1,n));
         }
         public void Delete(Pad p){StopPad(p);Edit(()=>Pads.RemoveAll(x=>x.Id==p.Id));}
+        // A missing three-character run rules a field out. A bit collision
+        // only costs a normal substring check. Keep four small maps per row
+        // instead of retaining duplicate filenames or a posting list per tag.
+        static uint Runs(string s,int start=0){
+            if(s==null)return 0;
+            uint mask=0;
+            for(int i=start+2;i<s.Length;i++){
+                int key=((s[i-2]|32)*31+(s[i-1]|32))*17+(s[i]|32);
+                mask|=1u<<(key^(key>>5));
+            }
+            return mask;
+        }
         // The parser already lowercases each term. Compare its two ASCII forms
         // directly for short metadata rather than asking the runtime to fold
         // each field on every keystroke. Keep ordinal casing for all Unicode.
@@ -188,18 +200,21 @@ namespace Relay
             public readonly string Text;
             readonly string upper;
             public readonly bool Phrase;
+            readonly uint required;
             static readonly string alphabet=new string(Enumerable.Range(0,128).Select(n=>(char)n).ToArray());
             readonly bool needsUnicode;
             internal SearchPattern(string text){
                 Text=text;Phrase=text.IndexOf(' ')>=0;
                 if(text.Length>64)return;
-                if(text.All(c=>c<128))upper=text.ToUpperInvariant();
+                if(text.All(c=>c<128)){upper=text.ToUpperInvariant();required=Runs(text);}
                 // Ask the same runtime comparer about unusual case pairs.
                 // Do this once per term and keep surrogate pairs on the full path.
                 else if(!text.Any(char.IsSurrogate))
                     needsUnicode=text.Any(c=>c>=128&&alphabet.IndexOf(c.ToString(),StringComparison.OrdinalIgnoreCase)<0);
             }
             internal bool ExcludesAscii=>needsUnicode;
+            internal bool Possible(uint mask)=>(mask&required)==required;
+            internal bool CanVerify=>upper!=null&&Text.IndexOf('\0')<0;
             internal bool In(string field,bool ascii,int start=0){
                 if(field==null)return false;
                 if(ascii&&needsUnicode)return false;
@@ -226,35 +241,44 @@ namespace Relay
             public int Position,Uses;
             public long Last;
             readonly int fileStart;
-            public readonly bool Loop,Ascii;
+            internal readonly uint Tags,Board,Group,File;
+            public readonly bool Loop,Ascii,LabelsAscii;
             static bool ShortAscii(string value,int start=0){
                 if(value==null)return true;
                 if(value.Length-start>256)return false;
-                for(int i=start;i<value.Length;i++)if(value[i]>=128)return false;
+                for(int i=start;i<value.Length;i++)if(value[i]>=128||value[i]==0)return false;
                 return true;
             }
             internal bool FileContains(SearchPattern term){
+                if(!term.Possible(File))return false;
                 var path=Pad.Source??"";
                 return term.In(path,Ascii,Math.Min(fileStart,path.Length));
             }
             internal bool Contains(SearchPattern term){
                 if(Ascii&&term.ExcludesAscii)return false;
                 if(term.Phrase)return term.In(Storage.Words(Pad),false);
-                return term.In(Pad.Name,Ascii)||term.In(Pad.Tags,Ascii)||term.In(Pad.Transcript,Ascii)||
-                    term.In(Pad.Board,Ascii)||term.In(Pad.Key,Ascii)||FileContains(term);
+                return term.In(Pad.Board,Ascii)||term.In(Pad.Name,Ascii)||term.In(Pad.Transcript,Ascii)||
+                    term.In(Pad.Tags,Ascii)||term.In(Pad.Key,Ascii)||FileContains(term);
             }
             public SearchRow(Pad p,int n){
                 Pad=p;Position=n;
                 // The path already owns the filename. A search must exclude
                 // parent folders even when a quoted phrase spans fields.
                 fileStart=(p.Source??"").Length-Storage.FileLabel(p.Source).Length;
-                Ascii=ShortAscii(p.Name)&&ShortAscii(p.Tags)&&ShortAscii(p.Transcript)&&ShortAscii(p.Board)&&
+                LabelsAscii=ShortAscii(p.Name)&&ShortAscii(p.Tags);
+                Ascii=LabelsAscii&&ShortAscii(p.Transcript)&&ShortAscii(p.Board)&&
                     ShortAscii(p.Key)&&ShortAscii(p.Group)&&ShortAscii(p.Mode)&&ShortAscii(p.Source,fileStart);
+                if(Ascii){
+                    Tags=Runs(p.Tags);Board=Runs(p.Board);Group=Runs(p.Group);File=Runs(p.Source,fileStart);
+                }else Tags=Board=Group=File=uint.MaxValue;
                 Loop=(p.Mode??"").IndexOf("loop",StringComparison.OrdinalIgnoreCase)>=0;
                 Last=p.LastUsed;Uses=p.Uses;
             }
         }
         SearchRow[] catalog,rank;
+        // A three-character prefix proven absent from every non-ASCII row
+        // remains absent while refining a phrase on this catalog.
+        string excludedPrefix;
         static int CompareSearch(SearchRow a,SearchRow b){
             int d=b.Pad.Favorite.CompareTo(a.Pad.Favorite);
             if(d==0)d=b.Last.CompareTo(a.Last);
@@ -274,6 +298,7 @@ namespace Relay
                 }
             }
             if(reorder){
+                excludedPrefix=null;
                 rank=(SearchRow[])catalog.Clone();
                 Array.Sort(rank,CompareSearch);
             }
@@ -298,6 +323,51 @@ namespace Relay
                     }));
             });
         }
+        // Frequent words can force the trigram index to intersect many
+        // common runs. Try a short, necessary substring, then verify each
+        // candidate. Keep exact SQLite folding for all ambiguous text.
+        Storage.SearchIds FindIndexed(string term){
+            if(term.Length<6||term.Length>64||!db.Fts||char.IsDigit(term[0]))return db.Find(term);
+            var pattern=new SearchPattern(term);
+            if(!pattern.CanVerify||(pattern.Phrase&&term.Length<10))return db.Find(term);
+            var candidates=db.Find(pattern.Phrase?term.Substring(term.Length-5):term.Substring(0,3));
+            if(candidates==null)return db.Find(term);
+            if(candidates.Count==0)return candidates;
+            var result=new Storage.SearchIds();
+            Storage.SearchIds prefix=null;
+            string start=pattern.Phrase?term.Substring(0,3):null;
+            bool excluded=start!=null&&excludedPrefix==start;
+            int joined=0;
+            foreach(var r in catalog){
+                var p=r.Pad;
+                if(!candidates.Contains(p.Id))continue;
+                // A definite ASCII hit in the first two fields also counts
+                // for rows with accents or long transcripts further along.
+                if(r.LabelsAscii&&(pattern.In(p.Name,true)||pattern.In(p.Tags,true))){
+                    result.Add(p.Id);continue;
+                }
+                if(!r.Ascii){
+                    if(!pattern.Phrase)return db.Find(term);
+                    if(excluded)continue;
+                    if(prefix==null){
+                        prefix=db.Find(start);
+                        if(prefix==null||prefix.Contains(p.Id))return db.Find(term);
+                        excluded=!catalog.Any(other=>!other.Ascii&&prefix.Contains(other.Pad.Id));
+                        if(excluded)excludedPrefix=start;
+                    }else if(prefix.Contains(p.Id))return db.Find(term);
+                    continue;
+                }
+                if(pattern.In(p.Transcript,true)||pattern.In(p.Board,true)||pattern.In(p.Key,true)||
+                    r.FileContains(pattern)){result.Add(p.Id);continue;}
+                // A phrase can span fields. Bound temporary strings if the
+                // suffix happens to be much more common than the phrase.
+                if(pattern.Phrase){
+                    if(++joined>128)return db.Find(term);
+                    if(pattern.In(Storage.Words(p),true))result.Add(p.Id);
+                }
+            }
+            return result;
+        }
         public IEnumerable<Pad> Search(string query){
             query=(query??"").Trim();
             if(query.Length==0&&IsSmart(Board))query=Settings.SmartBoards[Board];
@@ -317,13 +387,13 @@ namespace Relay
                 string[] f=term.Split(new[]{':'},2);
                 if(f.Length==2){
                     var value=new SearchPattern(f[1]);
-                    if(f[0]=="tag"){items=items.Where(r=>value.In(r.Pad.Tags,r.Ascii));continue;}
-                    if(f[0]=="board"){items=items.Where(r=>value.In(r.Pad.Board,r.Ascii));continue;}
+                    if(f[0]=="tag"){items=items.Where(r=>value.Possible(r.Tags)&&value.In(r.Pad.Tags,r.Ascii));continue;}
+                    if(f[0]=="board"){items=items.Where(r=>value.Possible(r.Board)&&value.In(r.Pad.Board,r.Ascii));continue;}
                     if(f[0]=="key"){items=items.Where(r=>String.Equals(r.Pad.Key,f[1],StringComparison.OrdinalIgnoreCase));continue;}
                     if(f[0]=="loop"){items=items.Where(r=>r.Loop==(f[1]=="true"));continue;}
                     if(f[0]=="star"){items=items.Where(r=>r.Pad.Favorite==(f[1]=="true"));continue;}
                     if(f[0]=="missing"){items=items.Where(r=>r.Pad.Missing==(f[1]=="true"));continue;}
-                    if(f[0]=="group"){items=items.Where(r=>value.In(r.Pad.Group,r.Ascii));continue;}
+                    if(f[0]=="group"){items=items.Where(r=>value.Possible(r.Group)&&value.In(r.Pad.Group,r.Ascii));continue;}
                     if(f[0]=="file"){items=items.Where(r=>r.FileContains(value));continue;}
                     if(f[0]=="folder"){items=items.Where(r=>value.In(FolderFor(r.Pad.Board),false));continue;}
                     if(f[0]=="mode"){items=items.Where(r=>value.In(r.Pad.Mode,r.Ascii));continue;}
@@ -332,7 +402,7 @@ namespace Relay
                 if(term.Length>1&&(term[0]=='<'||term[0]=='>')&&double.TryParse(term.Substring(1).TrimEnd('s'),NumberStyles.Float,CultureInfo.InvariantCulture,out seconds)){
                     items=items.Where(r=>term[0]=='<'?Media.Seconds(r.Pad)<seconds:Media.Seconds(r.Pad)>seconds);continue;
                 }
-                var ids=db!=null&&Pads.Count>500?db.Find(term):null;
+                var ids=db!=null&&Pads.Count>500?FindIndexed(term):null;
                 if(ids!=null){
                     // A single indexed term gives the exact answer size. Avoid
                     // repeatedly growing a large result buffer on the UI thread.
@@ -341,7 +411,16 @@ namespace Relay
                 }
                 else {
                     var pattern=new SearchPattern(term);
-                    items=items.Where(r=>r.Contains(pattern));
+                    if(hit.Length==query.Length&&term.Length<3&&!pattern.ExcludesAscii&&
+                        catalog.Length>500&&catalog.Length<=65536){
+                        // Short terms bypass SQLite and may match every pad.
+                        // Walk metadata in catalog order, then use an 8 KiB
+                        // position map to allocate the ranked result just once.
+                        var positions=new Storage.SearchIds();
+                        foreach(var row in catalog)if(row.Contains(pattern))positions.Add(row.Position);
+                        capacity=positions.Count;
+                        items=items.Where(r=>positions.Contains(r.Position));
+                    }else items=items.Where(r=>r.Contains(pattern));
                 }
             }
             var matches=new List<Pad>(capacity);List<Pad> favorite=null,ordinary=null;

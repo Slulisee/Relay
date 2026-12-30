@@ -24,6 +24,7 @@ The check uses library records and the current sample rate, with 48 kHz assumed 
 | Cue | Action |
 |---|---|
 | Play sound | Starts the selected sound. Search by name or tag in **Find sound**, then open the chooser. A blank search uses your current board. The chooser shows the first 80 matches. |
+| Fade level | Changes the gain of this scene’s copies of a pad over time. [Try the example](#lower-a-bed-for-a-spoken-line). |
 | Pick one | Starts one of 2–12 different pads at the cue time. Rehearsing leaves the upcoming choice intact. |
 | Show prompt | Displays a short line inside Relay for 250–15,000 ms or until the scene ends. |
 | Stop sound | Releases that scene’s instances of the selected sound. |
@@ -31,6 +32,31 @@ The check uses library records and the current sample rate, with 48 kHz assumed 
 | Restore voice | Releases the temporary scene voice. Any other held voice remains eligible. |
 
 A live scene uses the same clip edits, gain, cooldown, groups and fade settings as the board. A play cue requests a fresh start even for toggle pads. Scene end releases the sounds it started, including loop pads. Leave time for the last sound to finish. A deleted or missing source causes a validation error. Restore the sound or remove its cue.
+
+## Lower a bed for a spoken line
+
+Try this four-cue scene with the starter **Room tone** loop. Allow about six seconds for the whole scene. The start times below are measured from the beginning of the scene.
+
+| At · ms | Action | What to set |
+|---|---|---|
+| 0 | Play sound | Choose Room tone and click **Add cue**. |
+| 300 | Fade level | Choose the same sound. Set **Target level** to 50% and **Fade time · ms** to 350. |
+| 700 | Play sound | Click **Use speech template**, pick **Welcome**, fill in the name, then click **Add spoken cue**. |
+| 2100 | Fade level | Set Room tone to 100% over 400 ms. Move this later for a longer announcement. |
+
+![A scene with a fade to half level](../docs/images/fade-level.png)
+
+A fade acts on all current copies of that sound started by this scene. Copies from the board or a different scene keep their level. A fade before a play does nothing. At the same timestamp put **Play sound** first. A later fade begins at the level reached so far. The range is 0–200% of the original level over 1–180,000 ms. Use **0%** to keep a loop moving silently or **Stop sound** to finish it. A pad with locked volume must be unlocked before setting a fade. Scene end can cut a fade short.
+
+### Add a spoken cue
+
+Choose **Play sound → Use speech template**. Relay lists [your saved templates](Speech.md#reusable-templates) and the two starter phrases. Fill each field once. **Preview** needs a connected monitor and plays privately. **Use a pad** returns to the regular sound picker. To replace a line, edit its Play cue, choose **Use speech template** and select **Replace with speech**.
+
+![Filling a saved template for a scene](../docs/images/spoken-cue.png)
+
+**Add spoken cue** renders the line locally with the chosen Windows voice and creates a pad with its filled transcript. While synthesis is running or paused by a game profile, **Cancel speech** returns to the filled fields. Save the scene separately. The pad remains in your library if you discard the scene. The filled values stay out of the template. An exported pad includes its transcript. If a voice is missing or a field is empty, the draft cue stays unchanged. Once created, a spoken cue works like any other recorded pad. Editing a template later leaves existing audio alone.
+
+To hear just the fade, rehearse the loop and the fade cues first. Rehearsal has one private preview at a time. To check overlapping sounds, save the scene and use **Voice studio → Try my voice → Hear scene** for the opening three seconds with a temporary phrase. Use **Check sounds** before a live performance.
 
 ## Alternate takes and an on-screen reminder
 

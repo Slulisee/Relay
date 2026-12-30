@@ -132,7 +132,7 @@ namespace Relay
             var position=Note(legend,Muted,12);
             Add(panel,position,5);
             var at=Entry("0","Cue start in milliseconds");at.MaxLength=6;
-            var kindNames=new Dictionary<string,string>{{"Play sound","Play"},{"Pick one","Pick"},{"Show prompt","Prompt"},
+            var kindNames=new Dictionary<string,string>{{"Play sound","Play"},{"Fade level","Ramp"},{"Pick one","Pick"},{"Show prompt","Prompt"},
                 {"Stop sound","Stop"},{"Hold voice","Voice"},{"Restore voice","Restore"}};
             string kind="Play";
             int target=0;
@@ -143,6 +143,18 @@ namespace Relay
             Add(promptFields,Labeled("Prompt text",Field(prompt)),0);
             Add(promptFields,Labeled("Display time · ms",Field(showMs)),6);
             Add(promptFields,Note("Use the same start time as a sound to show a reminder in Relay.",Muted,12),6);
+            var rampFields=Col();
+            var level=Ui.Range("Target level",0,2000,0,10);
+            var fadeTime=Entry("300","Fade time · ms");fadeTime.MaxLength=6;
+            Add(rampFields,RangeLabel(level,"Target level",x=>(x/10).ToString("0.#",Inv)+"%"),0);
+            var levels=Columns(-1,-1,-1);
+            Put(levels,Btn("0%",()=>level.Value=0),0);
+            Put(levels,Space(Btn("50%",()=>level.Value=500),5,0,5,0),1);
+            Put(levels,Btn("100%",()=>level.Value=1000),2);
+            Add(rampFields,levels,3);
+            Add(rampFields,Labeled("Fade time · ms",Field(fadeTime)),6);
+            Add(rampFields,Note("Play the sound first. Only this scene’s copies change. 100% restores the original level. 0% keeps playing silently.",Muted,12),6);
+            Action resetRamp=()=>{level.Value=0;fadeTime.Text="300";};
             var targetBox=Col();
             var editBox=Col();Add(panel,editBox,8);
             var rows=Col();
@@ -159,10 +171,14 @@ namespace Relay
                 }
                 foreach(var cue in draft.Cues)
                 {
-                    bool sound=cue.Kind=="Play"||cue.Kind=="Pick";
+                    bool sound=cue.Kind=="Play"||cue.Kind=="Pick"||cue.Kind=="Ramp";
                     string color=sound?Mint:(cue.Kind=="Voice"||cue.Kind=="Restore")?Lilac:Gold;
                     string action=kindNames.FirstOrDefault(k=>k.Value==cue.Kind).Key??cue.Kind;
                     var bar=new Border{Background=B(color),Height=sound?29:17,Width=4,CornerRadius=new CornerRadius(2),ToolTip=cue.At+" ms  ·  "+Loc.Text(action)};
+                    if(cue.Kind=="Ramp"){
+                        bar.Width=Math.Max(4,width*Math.Max(0,Math.Min(cue.RampMs,ms-cue.At))/(double)Math.Max(100,ms));
+                        bar.Height=6;bar.ToolTip=cue.At+" ms · "+SceneRampLabel(cue);
+                    }
                     Canvas.SetTop(bar,35-bar.Height);Canvas.SetLeft(bar,width*Math.Min(1,cue.At/(double)Math.Max(100,ms)));strip.Children.Add(bar);
                 }
                 strip.Children.Add(cursor);Ui.Show(cursor,false);
@@ -173,8 +189,13 @@ namespace Relay
                 if(Int32.TryParse(duration.Text,out ms)&&ms>0&&ms<=180000)
                     at.Text=Math.Min(ms-1,(int)(ms*e.GetPosition(strip).X/Math.Max(1,strip.ActualWidth))).ToString();
             };
-            Action targetPicker=()=>{
+            var commit=Btn("Add cue",null,"plus",MintDim,Mint);
+            SceneSpeech speech=null;
+            Action targetPicker=null;
+            targetPicker=()=>{
+                speech?.Dispose();speech=null;
                 targetBox.Children.Clear();
+                Look(commit,editing!=null?"Update cue":"Add cue",editing!=null?"check":"plus",MintDim,Mint);
                 if(kind=="Voice")
                 {
                     if(target<0||target>=Controller.Voices.Length)target=1;
@@ -182,7 +203,7 @@ namespace Relay
                 }
                 else if(kind=="Pick")BuildPickList(targetBox,choices);
                 else if(kind=="Prompt")Add(targetBox,promptFields,0);
-                else if(kind=="Play"||kind=="Stop")
+                else if(kind=="Play"||kind=="Stop"||kind=="Ramp")
                 {
                     var filter=Entry("","Find a pad by name or tag");
                     var sound=Btn("",null,"down",Bg,Ink,"Choose sound");
@@ -203,10 +224,15 @@ namespace Relay
                     };
                     Add(targetBox,Labeled("Find sound · blank uses board",Field(filter)),0);
                     Add(targetBox,sound,5);
+                    if(kind=="Ramp")Add(targetBox,rampFields,8);
+                    if(kind=="Play")Add(targetBox,Btn("Use speech template",()=>{
+                        targetBox.Children.Clear();
+                        speech=new SceneSpeech(this,targetBox,targetPicker);
+                        Look(commit,editing==null?"Add spoken cue":"Replace with speech","speech",MintDim,Mint);
+                    },"speech"),5);
                 }
                 else Add(targetBox,Note("Releases this scene’s voice and returns to the previous voice."),0);
             };
-            var commit=Btn("Add cue",null,"plus",MintDim,Mint);
             var cancel=Btn("Cancel edit",null);
             // Rebuilding a cue editor only replaces its two column labels so the
             // WPF controls shared with the draft have exactly one visual parent.
@@ -218,11 +244,13 @@ namespace Relay
                 string label=kindNames.FirstOrDefault(k=>k.Value==kind).Key;
                 pickSlot.Children.Add(Pick("Cue action",kindNames.Keys.ToList(),label,k=>{
                     if(kind==kindNames[k])return;
-                    choices.Clear();prompt.Text="";showMs.Text="2000";
-                    kind=kindNames[k];target=kind=="Voice"?1:0;targetPicker();
+                    choices.Clear();prompt.Text="";showMs.Text="2000";resetRamp();
+                    kind=kindNames[k];target=kind=="Voice"?1:0;
+                    if(kind=="Ramp"&&Int32.TryParse(at.Text,out int start))
+                        target=draft.Cues.Where(c=>c!=editing&&c.Kind=="Play"&&c.At<=start).OrderBy(c=>c.At).LastOrDefault()?.Id??0;
+                    targetPicker();
                 }));
                 targetPicker();
-                Look(commit,editing!=null?"Update cue":"Add cue",editing!=null?"check":"plus",MintDim,Mint);
                 Ui.Show(cancel,editing!=null);
             };
             Section(panel,"Cue list");Add(panel,rows,4);
@@ -233,22 +261,25 @@ namespace Relay
                 foreach(var item in draft.Cues.OrderBy(c=>c.At))
                 {
                     var cue=item;
-                    string padName=(cue.Kind=="Play"||cue.Kind=="Stop")?app.Pads.FirstOrDefault(p=>p.Id==cue.Id)?.Name??"Missing pad #"+cue.Id:"";
+                    string padName=(cue.Kind=="Play"||cue.Kind=="Stop"||cue.Kind=="Ramp")?app.Pads.FirstOrDefault(p=>p.Id==cue.Id)?.Name??"Missing pad #"+cue.Id:"";
                     string label=cue.Kind=="Voice"?Loc.Text("Voice")+" · "+Loc.Text(VoiceName(cue.Id)):
                         cue.Kind=="Restore"?Loc.Text("Restore voice"):
                         cue.Kind=="Pick"?Loc.Text("Pick one")+" · "+(cue.Choices?.Length??0):
                         cue.Kind=="Prompt"?Loc.Text("Show prompt")+" · "+cue.Prompt:
+                        cue.Kind=="Ramp"?SceneRampLabel(cue)+" · "+padName:
                         Loc.Text(cue.Kind)+" · "+padName;
                     var edit=Btn("",()=>{
                         choices.Clear();
                         if(cue.Kind=="Pick"&&cue.Choices!=null)choices.AddRange(cue.Choices.Take(12));
                         prompt.Text=cue.Kind=="Prompt"?cue.Prompt??"":"";
                         showMs.Text=cue.Kind=="Prompt"?cue.ShowMs.ToString():"2000";
+                        if(cue.Kind=="Ramp"){level.Value=cue.LevelPermille;fadeTime.Text=cue.RampMs.ToString();}
+                        else resetRamp();
                         editing=cue;at.Text=cue.At.ToString();kind=cue.Kind;target=cue.Id;editor();
                         panelScroll.ScrollToVerticalOffset(Math.Max(0,editBox.TranslatePoint(new Point(),panel).Y-8));
                     },"edit",Clear,Muted,Loc.Text("Edit cue")+" · "+label);
                     var remove=Btn("",()=>{
-                        if(editing==cue){editing=null;choices.Clear();prompt.Text="";showMs.Text="2000";editor();}
+                        if(editing==cue){editing=null;choices.Clear();prompt.Text="";showMs.Text="2000";resetRamp();editor();}
                         draft.Cues.Remove(cue);redraw();
                     },"close",Clear,Muted,Loc.Text("Remove cue")+" · "+label);
                     var row=Columns(76,-1,0);Put(row,T(Ms(cue.At),12,Muted,true));
@@ -258,7 +289,10 @@ namespace Relay
                     Add(rows,row,2);
                 }
             };
-            commit.Click+=(s,e)=>{
+            var cancelSpeech=Btn("Cancel speech",()=>speech?.Cancel(),"stop",RedDim,Red);
+            Ui.Show(cancelSpeech,false);
+            var sceneActions=Col();
+            commit.Click+=async(s,e)=>{
                 int ms,total;
                 if(!Int32.TryParse(duration.Text,out total)||total<100||total>180000){Message("Length must be 100 to 180,000 ms.");return;}
                 if(!Int32.TryParse(at.Text,out ms)||ms<0||ms>=total){Message("Choose a start inside this scene.");return;}
@@ -266,7 +300,25 @@ namespace Relay
                 if(editing==null&&draft.ReleasePadId!=0&&draft.Cues.Count==63){
                     Message("Keep one of the 64 cues free for the release sound.");return;
                 }
-                if((kind=="Play"||kind=="Stop")&&target<=0){Message("Choose a sound first.");return;}
+                if(kind=="Play"&&speech!=null){
+                    var render=speech;
+                    if(render.Busy)return;
+                    // Profile pause can park synthesis indefinitely. Keep a
+                    // keyboard-reachable way to cancel outside the frozen draft.
+                    bool restoreFocus=commit.IsKeyboardFocusWithin;
+                    panel.IsEnabled=false;Ui.Show(sceneActions,false);
+                    cancelSpeech.IsEnabled=true;Ui.Show(cancelSpeech,true);
+                    if(restoreFocus)cancelSpeech.Focus();
+                    Pad saved;
+                    try{saved=await render.Render(true,()=>cancelSpeech.IsEnabled=false);}
+                    finally{
+                        panel.IsEnabled=true;Ui.Show(cancelSpeech,false);Ui.Show(sceneActions,true);
+                        if(restoreFocus&&speech==render)commit.Focus();
+                    }
+                    if(saved==null||speech!=render)return;
+                    target=saved.Id;
+                }
+                if((kind=="Play"||kind=="Stop"||kind=="Ramp")&&target<=0){Message("Choose a sound first.");return;}
                 if(kind=="Pick"&&(choices.Count<2||choices.Count>12||choices.Distinct().Count()!=choices.Count)){
                     Message("Choose 2 to 12 different sounds.");return;
                 }
@@ -276,21 +328,30 @@ namespace Relay
                     var issue=Controller.PromptIssue(new SceneCue{Prompt=prompt.Text,ShowMs=display});
                     if(issue!=null){Message(issue);return;}
                 }
+                int permille=0,rampMs=0;
+                if(kind=="Ramp"){
+                    Int32.TryParse(fadeTime.Text,out rampMs);
+                    permille=(int)Math.Round(level.Value);
+                    var issue=app.SceneRampIssue(new SceneCue{Id=target,RampMs=rampMs,LevelPermille=permille});
+                    if(issue!=null){Message(issue);return;}
+                }
                 var cue=editing??new SceneCue();
                 cue.At=ms;cue.Kind=kind;cue.Id=kind=="Pick"||kind=="Prompt"?0:target;
                 cue.Choices=kind=="Pick"?choices.ToArray():null;
                 cue.Prompt=kind=="Prompt"?prompt.Text.Trim():null;cue.ShowMs=display;
+                cue.LevelPermille=permille;cue.RampMs=rampMs;
                 if(editing==null)draft.Cues.Add(cue);
-                choices.Clear();prompt.Text="";showMs.Text="2000";
+                choices.Clear();prompt.Text="";showMs.Text="2000";resetRamp();
                 editing=null;at.Text=Math.Min(total-1,ms+500).ToString();editor();redraw();
             };
-            cancel.Click+=(s,e)=>{editing=null;choices.Clear();prompt.Text="";showMs.Text="2000";editor();};
+            cancel.Click+=(s,e)=>{editing=null;choices.Clear();prompt.Text="";showMs.Text="2000";resetRamp();editor();};
             editor();redraw();
             Add(panel,Note("Use absolute times from the start. Cues run on the Windows UI clock. Scene end stops its sounds and releases temporary voices. Rehearsal plays single sounds privately and skips voices.",Muted,12));
             if(previous!=null)
                 Add(panel,Btn("Delete scene",()=>{if(Confirm("Delete scene “"+previous.Name+"”?")){app.DeleteScene(previous.Id);OpenScenes();}},null,RedDim,Red));
             Add(panel,Btn("Back to scenes",OpenScenes));
             Func<bool> collect=()=>{
+                if(speech!=null){Message("Add the spoken cue or choose a pad first.");return false;}
                 if(editing!=null){Message("Update or cancel the cue edit first.");return false;}
                 draft.Name=name.Text.Trim();
                 if(!Int32.TryParse(duration.Text,out draft.Duration)){Message("Enter a length in milliseconds.");return false;}
@@ -308,9 +369,11 @@ namespace Relay
                 if(conflict!=null){Message("Shortcut already used by "+conflict+".");return;}
                 if(app.SaveScene(draft))OpenScenes();
             },"check",Mint,MintInk);
-            Footer(Pair(rehearse,save));
+            sceneActions.Children.Add(Pair(rehearse,save));
+            Footer(Col(sceneActions,cancelSpeech));
             bool active=false,hearing=false;
             panelTick=()=>{
+                speech?.Tick();
                 bool audible=app.StudioPlaying(endingPreview);
                 if(hearing!=audible){
                     hearing=audible;
@@ -333,6 +396,7 @@ namespace Relay
                 }
             };
             panelCleanup=()=>{
+                speech?.Dispose();speech=null;
                 app.StopDraft(endingPreview);
                 if(app.PrivateScene&&app.RunningScene?.Id==draft.Id)app.CancelScene();
             };

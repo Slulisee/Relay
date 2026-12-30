@@ -10,6 +10,29 @@ The original `pads` table stays authoritative. The database version remains 1. S
 
 The search engine uses the Windows SQLite trigram index when available and complete. Short terms, unsupported indexes and incomplete indexes use the in-memory metadata. Stable ties follow board order. The app refreshes the sort when the pad objects, play counts or last-used times change.
 
+## Search and drawing in 0.8.3
+
+The [library](../desktop/Library.cs) now stores four 32-bit summaries per indexed sound. A missing three-character run can rule out a tag, board, group or filename. Possible matches still require comparison. Longer indexed terms can use a smaller set of candidates, with the original SQLite query available for ambiguous text. The [ordering tests](../tests/SearchMatchTests.cs) exercise indexed and unindexed searches, Unicode, sparse IDs and edits.
+
+On a 50,000-entry test library, six warm passes alternated which version handled each query first. The same 236 queries returned 2,944,672 IDs in identical order. The median time for 100 searches dropped from 817.86 to 419.68 ms. Median p95 across those passes dropped from 18.15 to 9.23 ms. Managed allocations per pass dropped from 7.36 to 6.20 MB. The summaries cost about 0.8 MB for 50,000 rows. These measurements cover matching and sorting only.
+
+The [pad controls](../desktop/UI/Board.cs) draw their menu, preview and status symbols as reusable [vector elements](../desktop/UI/Theme.cs). A colored pad needs just one rounded fill until an active outline is required. The buttons retain their keyboard actions and accessible labels. See the [WPF drawing guidance](https://learn.microsoft.com/en-us/dotnet/desktop/wpf/advanced/optimizing-performance-2d-graphics-and-imaging) and [layout guidance](https://learn.microsoft.com/en-us/dotnet/desktop/wpf/advanced/optimizing-performance-layout-and-design) for the trade-offs.
+
+### Timings including drawing
+
+This comparison kept the simulated 0.8.2 engine fixed to isolate desktop changes. It used the same 50,000-entry database, 16 looping sounds, Dispatch and two sets of 100 queries per run. Both versions ran on a shared Windows system. The CPU column covers the whole PC during the run, including other applications. Normal mode allows a background dispatcher turn after each query. Saturated mode submits the next query immediately after checking the last result.
+
+| Order | Desktop | System CPU % | Normal p95 ms | Saturated p95 ms | Audio blocks | Audio p99.9 µs | Misses |
+|---|---|---|---|---|---|---|---|
+| 1 | 0.8.2 | 72.63 | 47.59 | 57.81 | 1104 | 1088 | 0 |
+| 2 | 0.8.3 desktop | 78.52 | 87.44 | 42.10 | 1095 | 1952 | 0 |
+| 3 | 0.8.3 desktop | 72.69 | 46.64 | 38.43 | 936 | 1568 | 0 |
+| 4 | 0.8.2 | 69.11 | 47.11 | 69.76 | 1115 | 1152 | 0 |
+| 5 | 0.8.2 | 77.78 | 75.72 | 71.53 | 1249 | 1728 | 0 |
+| 6 | 0.8.3 desktop | 74.16 | 38.45 | 45.14 | 920 | 2432 | 0 |
+
+All six measured passes completed with zero reported misses, drops or queue overflows. Search exceeded the 50 ms target on one of the six new desktop measurements. These short trials do not certify a high-load budget. During an earlier pair, the new desktop recorded 103.88 and 62.04 ms p95. That session reported zero misses but exceeded the separate callback p99.9 budget with 5,760 µs. The old desktop in that pair measured 64.39 and 82.47 ms. System load varied. The change in these drawing times cannot be attributed entirely to Relay.
+
 ## Measurements
 
 These development measurements used one Windows x64 machine running build 26100 with 16 logical processors and .NET Framework WPF. Each run used 50,000 distinct pad records on 20 boards, with names, tags, source paths, usage history, transcripts and 320 waveform peaks per pad. The records shared eight original procedural audio assets. Trigram search was available.

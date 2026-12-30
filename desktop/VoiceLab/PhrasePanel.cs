@@ -85,6 +85,7 @@ namespace Relay
                         if(cue.Kind=="Restore")mark(cue.At,0,Lilac,Loc.Text("Restore voice"));
                         if(cue.Kind=="Play"||cue.Kind=="Stop")mark(cue.At,1,cue.Kind=="Play"?Mint:Gold,
                             Loc.Text(cue.Kind=="Play"?"Play sound":"Stop sound")+" · "+cueName(cue.Id));
+                        if(cue.Kind=="Ramp")mark(cue.At,1,Mint,SceneRampLabel(cue)+" · "+cueName(cue.Id));
                     }
                     if(end<3000)mark(end,2,Ink,scene.Hold&&scene.ReleasePadId>0&&end<scene.Duration?
                         Loc.Text("Release sound")+" · "+cueName(scene.ReleasePadId):Loc.Text("Stop"));

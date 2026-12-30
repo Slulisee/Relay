@@ -157,14 +157,52 @@ namespace Relay
             {"loop","M5,13 L5,10 Q5,6 9,6 L20,6 16,2 M19,11 L19,14 Q19,18 15,18 L4,18 8,22"}
         };
         static readonly Dictionary<string,Geometry> Shapes=new Dictionary<string,Geometry>();
-        public static Grid Icon(string key, string color=Ink, double size=18)
+        // Board glyphs have no input or individual automation actions. Draw
+        // their 24-unit paths directly inside the existing named buttons.
+        internal sealed class PadGlyph : FrameworkElement
+        {
+            readonly ScaleTransform scale;
+            Geometry shape;
+            Pen stroke;
+            internal PadGlyph(double size)
+            {
+                IsHitTestVisible=false;SnapsToDevicePixels=false;
+                Width=Height=size;
+                VerticalAlignment=VerticalAlignment.Center;
+                scale=new ScaleTransform(size/24,size/24);
+                scale.Freeze();
+            }
+            internal void Bind(string key,string color)
+            {
+                var outline=IconPath(key);
+                var ink=B(color);
+                if(shape==outline&&stroke!=null&&stroke.Brush==ink)return;
+                shape=outline;
+                stroke=new Pen(ink,key=="more"?4:1.9){
+                    LineJoin=PenLineJoin.Round,StartLineCap=PenLineCap.Round,EndLineCap=PenLineCap.Round};
+                if(ink.IsFrozen)stroke.Freeze();
+                InvalidateVisual();
+            }
+            protected override void OnRender(DrawingContext dc)
+            {
+                if(shape==null)return;
+                dc.PushTransform(scale);
+                dc.DrawGeometry(null,stroke,shape);
+                dc.Pop();
+            }
+        }
+        static Geometry IconPath(string key)
         {
             Geometry shape;
             if(!Shapes.TryGetValue(key,out shape))
             {
                 shape=Geometry.Parse(Paths[key]);shape.Freeze();Shapes.Add(key,shape);
             }
-            var path=new Path{Data=shape,Stroke=B(color),StrokeThickness=key=="more"?4:1.9,StrokeLineJoin=PenLineJoin.Round,StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round};
+            return shape;
+        }
+        public static Grid Icon(string key, string color=Ink, double size=18)
+        {
+            var path=new Path{Data=IconPath(key),Stroke=B(color),StrokeThickness=key=="more"?4:1.9,StrokeLineJoin=PenLineJoin.Round,StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round};
             var canvas=new Canvas{Width=24,Height=24};canvas.Children.Add(path);
             var view=new Viewbox {Child=canvas,Width=size,Height=size};
             var g=new Grid{Width=size,Height=size,VerticalAlignment=VerticalAlignment.Center};g.Children.Add(view);return g;

@@ -12,9 +12,9 @@ assert sys.byteorder == "little" and __debug__
 pack = lambda *items: struct.pack("<" + "i"*len(items), *items)
 zeros = array("f",[0])*N
 flat = lambda sample: array("f",[sample])*N
-def sound(level=.01, frames=960, loop=False, link=-1, fade=0, group=0, send=1., duck=False, cross=0, right=None, protected=False):
+def sound(level=.01, frames=960, loop=False, link=-1, fade=0, group=0, send=1., duck=False, cross=0, right=None, protected=False, copies=1):
     pair = array("f",[level,level if right is None else right])
-    return (pack(frames)+struct.pack("<ff",1,send)+pack(int(duck),int(loop),0,fade,cross,group,1,1,int(protected),0,link)
+    return (pack(frames)+struct.pack("<ff",1,send)+pack(int(duck),int(loop),0,fade,cross,group,copies,1,int(protected),0,link)
             +(pair*min(frames, N+9600)).tobytes())
 
 def packet(events, pads=(), lanes=None, gain=1., duck=6):
@@ -36,6 +36,38 @@ def result(blob, fail=False):
     return x
 
 def near(x, level):return abs(x-level)<0.000002
+def ramps():
+    pads=[sound(.125,loop=True,copies=4),sound(.03125,loop=True)]
+    x=result(packet([(0,0,0),(0,6,0,0,100),(111,6,0,2000,1)],pads))
+    for i in range(4800):
+        assert near(x[i],.125*(1-(i+1)/4800)),(i,x[i])
+    assert not any(x[4799:112*48])
+    for i in range(48):
+        assert near(x[112*48+i],.25*(i+1)/48)
+    assert all(v==.25 for v in x[113*48:])
+    print("PASS same-tick start, 4800-sample ramp, held zero, odd cue and one-ms rise")
+    # A ramp applies only to its own copies that exist at the cue. A later
+    # start is independent, a later ramp must retarget each from its own gain.
+    cues=[(0,6,0,0,100),(0,0,0),(0,0,1),(10,0,0),(20,6,0,0,100),
+          (30,0,0),(70,6,0,1500,50),(140,1,0),(146,6,0,0,100)]
+    x=result(packet(cues,pads))
+    assert x[0]==.15625 and x[10*48]==.28125
+    for i in range(2400):
+        expected=.03125+.125*(2*(1-(i+1)/4800)+(i>=480))
+        assert near(x[20*48+i],expected),(i,x[20*48+i])
+        expected=.03125+.125*(2+2.5*(i+1)/2400)
+        assert near(x[70*48+i],expected),(i,x[70*48+i])
+    assert x[120*48-1]==.59375 and x[-1]==.03125
+    x=result(packet([(0,0,0),(0,6,0,2000,180000)],pads))
+    assert near(x[-1],.125*(1+3/180))
+    print("PASS absent target, overlapping copies, later start, retarget, unrelated sound and long ramp")
+    invalid=[[(0,6,0,0)],[(0,6,0,0,-1)],[(0,6,0,0,0)],[(0,6,0,0,180001)],
+             [(0,6,0,-1,1)],[(0,6,0,2001,1)],[(0,6,2,1000,1)],[(0,6,-1,1000,1)],
+             [(-1,6,0,0,1)],[(3000,6,0,0,1)],[(100,0,0),(90,6,0,0,1)],
+             [(0,4,0),(0,6,0,0,1)],[(0,7,0,0,1)]]
+    for cues in invalid:result(packet(cues,pads),True)
+    print("PASS 13 invalid ramp streams rejected without output")
+
 def test():
     clean=flat(.02)
     a=packet([],lanes={0:clean})
@@ -79,5 +111,6 @@ def test():
                  packet([(0,0,0)],[sound(frames=0)]),packet([],gain=9)]:
         result(blob,True)
     print("PASS 14 invalid streams rejected without output")
+    ramps()
 
 if __name__=="__main__":test()

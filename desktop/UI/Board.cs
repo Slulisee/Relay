@@ -182,7 +182,9 @@ namespace Relay
                     if(c.Pad==null||k>=64||c.Root.IsKeyboardFocusWithin||c.Root.IsMouseCaptureWithin){
                         grid.Children.Remove(c.Root);cells.Remove(k);continue;
                     }
-                    if(k<hits.Count)BindCard(c,hits[k],k);
+                    if(k<hits.Count){
+                        if(c.Pad!=hits[k]||!c.Signature.Matches(hits[k]))BindCard(c,hits[k],k);
+                    }
                     else{grid.Children.Remove(c.Root);cells.Remove(k);spare[k]=c;}
                 }
             }
@@ -196,7 +198,7 @@ namespace Relay
                     else c.Pad=hits[k];
                 }
             }
-            LayoutBoard();UpdateTiles();
+            LayoutBoard();
         }
         // Compare the same display metadata without formatting every duration,
         // speed and id into a temporary string each time a search card is reused.
@@ -291,7 +293,8 @@ namespace Relay
             public Border Outline,Position;
             public Grid Surface;
             public TextBlock Duration,Name,Key;
-            public StackPanel Tags;
+            public readonly PadGlyph Star=new PadGlyph(14),Voice=new PadGlyph(14),Loop=new PadGlyph(14);
+            public readonly PadGlyph Menu=new PadGlyph(18),Phones=new PadGlyph(18);
             public CardSignature Signature;
             public string Paper,TypeColor,CueIcon,CueInk;
             public int State=-1,Badges=-1,Shape=-1;
@@ -335,11 +338,10 @@ namespace Relay
             int badges=(p.Favorite?1:0)|(p.SceneVoice>=0?2:0)|(p.Mode=="Loop"||p.Mode=="Hold loop"?4:0);
             if(recolor||c.Badges!=badges){
                 c.Badges=badges;
-                var tags=c.Tags.Children;
-                if(tags.Count>1)tags.RemoveRange(1,tags.Count-1);
-                if((badges&1)!=0)tags.Add(Space(Icon("star",subtle,14),7));
-                if((badges&2)!=0)tags.Add(Space(Icon("wave",subtle,14),6));
-                if((badges&4)!=0)tags.Add(Space(Icon("loop",subtle,14),6));
+                Ui.Show(c.Star,(badges&1)!=0);Ui.Show(c.Voice,(badges&2)!=0);Ui.Show(c.Loop,(badges&4)!=0);
+                if((badges&1)!=0)c.Star.Bind("star",subtle);
+                if((badges&2)!=0)c.Voice.Bind("wave",subtle);
+                if((badges&4)!=0)c.Loop.Bind("loop",subtle);
             }
             double actual=((p.End>p.Start?p.End:p.Duration)-p.Start)/Math.Max(.1,p.Speed);
             c.Duration.Text=Time(actual);
@@ -354,7 +356,7 @@ namespace Relay
                     else c.Surface.Children.Add(new Border{Background=B(p.Color),Height=5,VerticalAlignment=VerticalAlignment.Center});
                 }
             }
-            if(recolor)Look(c.Edit,"","more",Clear,subtle);
+            if(recolor){c.Edit.Foreground=B(subtle);c.Menu.Bind("more",subtle);}
             string editLabel=Loc.ActionLabel("Edit {0}",p.Name);
             Loc.RawAction(c.Edit,editLabel,editLabel);
         }
@@ -371,19 +373,20 @@ namespace Relay
             rows.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
             rows.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
             c.Key=T("",12,Ink,true);c.Key.FontFamily=new FontFamily("Consolas");c.Key.MaxWidth=compact?68:95;
-            c.Tags=Row(c.Key);c.Tags.Height=compact?20:25;
+            var tags=Row(c.Key,Space(c.Star,7),Space(c.Voice,6),Space(c.Loop,6));tags.Height=compact?20:25;
             c.Duration=Space(T("",12,Muted,true),7);c.Duration.FontFamily=c.Key.FontFamily;
             c.Name=Loc.Raw("",compact?15:S.PadDensity==0?16:19,Ink,true);
-            Put(rows,c.Tags);
+            Put(rows,tags);
             c.Surface=new Grid();
             Put(rows,Space(c.Surface,0,compact?2:5,0,compact?2:8),0,1);
             Put(rows,Split(c.Name,c.Duration),0,2);
             b.Content=rows;
             outer.Children.Add(b);
             var cue=Btn("",()=>{selected=index;Preview(c.Pad);},null,Clear,Muted,null,5);
-            c.Cue=cue;cue.HorizontalAlignment=HorizontalAlignment.Right;cue.VerticalAlignment=VerticalAlignment.Top;
+            c.Cue=cue;cue.Content=c.Phones;cue.HorizontalAlignment=HorizontalAlignment.Right;cue.VerticalAlignment=VerticalAlignment.Top;
             outer.Children.Add(Space(cue,0,compact?0:3,compact?0:4));
             var edit=c.Edit=Btn("",()=>OpenPad(c.Pad),null,Clear,Muted,null,5);
+            edit.Content=c.Menu;
             edit.HorizontalAlignment=HorizontalAlignment.Right;edit.VerticalAlignment=VerticalAlignment.Top;
             outer.Children.Add(Space(edit,0,3,44));
             Ui.Show(edit,!compact);
@@ -465,13 +468,19 @@ namespace Relay
                     if(!selecting&&pin!=0)tip+="  ·  "+Loc.Text(pin==2?"Ready":"On ready list");
                     Loc.RawAction(c.Body,name,tip);
                     if(selecting||AutomationProperties.GetItemStatus(c.Body)!="")AutomationProperties.SetItemStatus(c.Body,selection);
-                    c.Outline.BorderBrush=B(picked?Gold:playing?Mint:preview?Lilac:c.Paper==Sheet?Line:c.Paper);
+                    // A colored pad needs one solid rounded fill. Drawing a
+                    // matching one-pixel stroke as well leaves a pale seam.
+                    bool frame=picked||playing||preview||c.Paper==Sheet;
+                    c.Outline.Padding=new Thickness(frame?0:1);
+                    c.Outline.BorderThickness=new Thickness(frame?1:0);
+                    c.Outline.BorderBrush=frame?B(picked?Gold:playing?Mint:preview?Lilac:Line):null;
                     c.Body.Background=B(SystemParameters.HighContrast?Clear:picked?"#33909090":playing?"#33757575":preview?"#33868686":Clear);
                     c.Position.Background=B(playing?Mint:Lilac);
                     string icon=preview?"stop":"phones",color=preview?Lilac:c.TypeColor;
                     if(c.CueIcon!=icon||c.CueInk!=color){
                         c.CueIcon=icon;c.CueInk=color;
-                        Look(c.Cue,"",icon,preview?LilacDim:Clear,color);
+                        c.Cue.Background=B(preview?LilacDim:Clear);c.Cue.Foreground=B(color);
+                        c.Phones.Bind(icon,color);
                     }
                     c.Name.Text=(picked?"✓  ":"")+(playing?"▶  ":preview?"◉  ":"")+p.Name;
                     string cueLabel=Loc.Text(preview?"Stop preview":"Private preview")+" · "+p.Name+" · "+Loc.Text(Monitor);

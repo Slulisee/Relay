@@ -134,6 +134,14 @@ void referenceTests(){
                     }
                     both(c);
                 }
+                // Long ramps stay in the block mixer, but every endpoint,
+                // loop boundary and new play must match the one-frame mixer.
+                for(int token:{2,5,8,11}){
+                    TransportItem pending;CHECK(batch->levelTarget(token,pending));
+                    Command r;r.id=token;r.op=Op::Ramp;r.itemOrder=pending.order;
+                    r.itemLevel=token==2?0.f:.13f*token;r.itemValue=token*frames+7;
+                    both(r);
+                }
                 for(int i=0;i<9;i++)compare();
                 TransportItem row;CHECK(batch->findItem(4,row));
                 Command level;level.id=4;level.op=Op::Level;level.itemOrder=row.order;level.itemLevel=1.31f;

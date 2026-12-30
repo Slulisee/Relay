@@ -21,6 +21,10 @@ Relay presents one field for each distinct name, so one value fills both occurre
 
 **Save template** stores the text with its placeholders, selected voice and speaking rate. Filled field values are omitted from the template. The saved pad contains the filled transcript, which travels with the sound in an exported pack. Review names and other personal details before sharing.
 
+## Use a template inside a scene
+
+Open [Scenes](Scenes.md#add-a-spoken-cue) and choose **Play sound → Use speech template**. Select the saved template or a starter phrase, fill in the fields and preview it in your headphones. **Add spoken cue** creates a sound in the library and places it at the selected time in the draft. Save the scene when it is ready. A change to the template or to your Windows voices leaves the saved recording intact.
+
 ## Pronunciations
 
 Under **Pronunciation**, type a word or phrase in **Written word**, type a phonetic spelling in **Say instead** and choose **Save pronunciation**. For example, enter `FX` and `effects`. The synthesizer reads “effects” and the transcript keeps “FX”. The substitutions apply to every speech template, including blank drafts. Remove a rule with its × button.

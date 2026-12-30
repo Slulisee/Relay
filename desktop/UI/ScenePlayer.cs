@@ -15,6 +15,7 @@ namespace Relay
         public int[] Choices;
         public string Prompt;
         public int ShowMs;
+        public int LevelPermille,RampMs;
         public SceneCue Copy(){
             var copy=(SceneCue)MemberwiseClone();
             if(Choices!=null)copy.Choices=(int[])Choices.Clone();
@@ -51,6 +52,9 @@ namespace Relay
             internal string Prompt;
             internal long PromptUntil;
             internal readonly Dictionary<int,Pad> Tokens=new Dictionary<int,Pad>();
+            // A cue can follow Play while the file is still loading. Keep the
+            // last target for this exact instance, never for a future pad ID.
+            internal Dictionary<int,SceneCue> PendingRamps;
         }
         readonly List<SceneRun> activeScenes=new List<SceneRun>();
         readonly HashSet<SceneRun> pendingEndings=new HashSet<SceneRun>();
@@ -79,7 +83,8 @@ namespace Relay
             foreach(var cue in plan.Cues)
             {
                 if(cue==null||cue.At<0||cue.At>=plan.Duration)return "Each cue must start before the scene ends.";
-                if(cue.Kind!="Pick"&&cue.Choices!=null||cue.Kind!="Prompt"&&(cue.Prompt!=null||cue.ShowMs!=0))
+                if(cue.Kind!="Pick"&&cue.Choices!=null||cue.Kind!="Prompt"&&(cue.Prompt!=null||cue.ShowMs!=0)||
+                    cue.Kind!="Ramp"&&(cue.RampMs!=0||cue.LevelPermille!=0))
                     return "Check the scene action and its details.";
                 switch(cue.Kind)
                 {
@@ -93,6 +98,10 @@ namespace Relay
                     case "Prompt":
                         var issue=PromptIssue(cue);
                         if(issue!=null)return issue;
+                        break;
+                    case "Ramp":
+                        var rampIssue=SceneRampIssue(cue);
+                        if(rampIssue!=null)return rampIssue;
                         break;
                     case "Play":case "Stop":
                         if(!Pads.Any(x=>x.Id==cue.Id&&!x.Missing))return "Missing sound #"+cue.Id+". Relink or remove this cue.";
@@ -275,6 +284,7 @@ namespace Relay
                         run.PromptUntil=run.Start+Math.Min(run.Plan.Duration,cue.At+cue.ShowMs);
                         break;
                     case "Stop":ReleaseSceneSounds(run,cue.Id);break;
+                    case "Ramp":RampSceneSound(run,cue);break;
                     case "Voice":
                         if(!run.Private&&!run.SuppressVoice)
                         {
@@ -293,6 +303,7 @@ namespace Relay
             {
                 int token=item.Key,id=item.Value.Id,held;
                 run.Tokens.Remove(token);
+                run.PendingRamps?.Remove(token);
                 if(run.Private&&previewToken==token){previewToken=0;previewSeq++;}
                 if(heldPads.TryGetValue(id,out held)&&held==token)heldPads.Remove(id);
                 if(item.Value.SceneVoice>=0&&!run.Private&&voiceHolds.Any(x=>x.Key=="scene/"+token))HoldVoice("scene/"+token,0,false);
@@ -307,7 +318,7 @@ namespace Relay
             if(activeScenes.Count==0)return;
             foreach(var run in activeScenes.Where(x=>id==0||x.Plan.Id==id).ToArray()){
                 activeScenes.Remove(run);
-                if(bulkStop){run.Tokens.Clear();continue;}
+                if(bulkStop){run.Tokens.Clear();run.PendingRamps?.Clear();continue;}
                 ReleaseSceneSounds(run);
                 if(!run.Private&&voiceHolds.Any(v=>v.Key==run.Source))HoldVoice(run.Source,0,false);
             }

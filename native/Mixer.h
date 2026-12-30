@@ -90,6 +90,7 @@ enum OtherPads : int { Mix=0, MuteOthers=1, StopOthers=2 };
 struct Play {
     Clip* clip=nullptr;
     ReadAhead* stream=nullptr;
+    uint64_t order=0;
     int residentEnd=0;
     int id=0,token=0,start=0,end=0,fadeIn=0,fadeOut=0,group=0,copies=2;
     float gain=1,pan=0;
@@ -104,7 +105,7 @@ struct Play {
         if(clip){clip->refs.fetch_sub(1,std::memory_order_release);clip=nullptr;}
     }
 };
-enum class Op {Trigger, StopId, StopGroup, Release, Pause, SetVoice, SetOptions, Seek, Level, Fade, SetPaused, Solo};
+enum class Op {Trigger, StopId, StopGroup, Release, Pause, SetVoice, SetOptions, Seek, Level, Fade, SetPaused, Solo, Ramp, SceneRamp};
 struct Command {
     Op op=Op::Trigger;
     uint64_t generation=0, stop=0;
@@ -241,13 +242,28 @@ struct Metrics {
 
 class Mixer {
     struct Slot : Play {
-        uint64_t order=0;
         int pos=0,release=0,waiting=0;
         bool paused=false,firstPass=true,started=false;
         float gainLeft=0, gainRight=0, gate=1, fadeStep=0;
         bool solo=false,streamPrimed=false;
         int fadeLeft=0,fadeLength=0,seekAttack=0;
         float sourceGain=1,level=1,targetLevel=1;
+        int rampLeft=0;
+        double rampSlope=0;
+        void setLevel(float target,int frames) noexcept {
+            targetLevel=target;
+            rampLeft=level!=target?frames:0;
+            if(rampLeft)rampSlope=(double(target)-level)/rampLeft;
+        }
+        void stopRamp() noexcept {
+            if(rampLeft){targetLevel=level;rampLeft=0;}
+        }
+        void advanceRamp() noexcept {
+            // Anchor to the endpoint instead of accumulating float rounding
+            // over up to 17,280,000 frames. Frame N reaches the target exactly.
+            --rampLeft;
+            level=rampLeft?float(targetLevel-rampSlope*rampLeft):targetLevel;
+        }
         float recentPeak=1;
         void clear() noexcept {
             releaseClip();
@@ -268,6 +284,7 @@ class Mixer {
     bool mixBatch(const Active& playing,int count,int frames,const SourceSpans& spans) noexcept;
     std::array<PublishedItem,Tails> published{};
     std::atomic<uint64_t> publication{0};
+    std::atomic<unsigned> publishedCursor{0};
     std::atomic<int> itemCount{0};
     void publishItems() noexcept;
     void transport(Command& c,uint64_t state) noexcept;
@@ -280,7 +297,8 @@ class Mixer {
     std::unique_ptr<Session> session;
     bool deferred=false;
     Voice* voice=nullptr;
-    uint64_t playingOrder=0, lastEpoch=0, lastStop=0;
+    uint64_t triggerOrder=0; // command producer only
+    uint64_t lastEpoch=0, lastStop=0;
     int sr=0, releaseFrames=0, limit=16;
     float env=0,duck=1,attack=0,decay=0,duckTarget=1;
     int hold=0;
@@ -345,6 +363,8 @@ public:
     void process(Block& b) noexcept;
     bool readItem(int index,TransportItem& item) const noexcept;
     bool findItem(int token,TransportItem& item) const noexcept;
+    // Producer only. Supports a level change directly after a queued PLAY.
+    bool levelTarget(int token,TransportItem& item) const noexcept;
     // Run only when the callback has stopped and the pipe producer is idle.
     void cleanup() noexcept;
 };

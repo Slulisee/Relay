@@ -773,15 +773,20 @@ std::string Controller::dispatch(const Args& a,std::unique_ptr<Clip>& incoming,u
                 require(p.stream,"Too many active sound streams");
             }
         }
-    }else if(op=="SEEK"||op=="LEVEL"||op=="FADE"||op=="PAUSETOKEN"||op=="SOLO"){
-        arity(3);c.id=id(a[1]);
+    }else if(op=="SEEK"||op=="LEVEL"||op=="RAMP"||op=="FADE"||op=="PAUSETOKEN"||op=="SOLO"){
+        arity(op=="RAMP"?4:3);c.id=id(a[1]);
         TransportItem row;
-        require(mixer.findItem(c.id,row),"Playback has ended");
+        const bool level=op=="LEVEL"||op=="RAMP";
+        require(level?mixer.levelTarget(c.id,row):mixer.findItem(c.id,row),"Playback has ended");
         require(!(row.flags&ItemFading),"Playback is fading out");
         c.itemOrder=row.order;
         const int sr=mixer.metrics.rate.load();
         require(supported(sr),"Audio route changed");
-        if(op=="LEVEL"){c.op=Op::Level;c.itemLevel=num(a[2],0.f,2.f);}
+        if(level){
+            c.op=op=="RAMP"?Op::Ramp:Op::Level;
+            c.itemLevel=num(a[2],0.f,2.f);
+            if(c.op==Op::Ramp)c.itemValue=int((int64_t(num(a[3],1,180000))*sr+500)/1000);
+        }
         else if(op=="PAUSETOKEN"){c.op=Op::SetPaused;c.itemValue=flag(a[2])?1:0;}
         else if(op=="FADE"){
             c.op=Op::Fade;c.itemValue=int((int64_t(num(a[2],10,30000))*sr+500)/1000);

@@ -234,6 +234,7 @@ void Mixer::cleanup()noexcept {
     while(releases.pop(release)){}
     Command c;
     while(queue.pop(c))if(c.op==Op::Trigger||c.op==Op::Seek||c.op==Op::Solo)c.play.releaseClip();
+    publishedCursor.store(queue.tail.load(std::memory_order_relaxed),std::memory_order_release);
     history.release();mix.release();phrase.release();sr=0;voice=nullptr;
     if(deferred)session.reset();
     settings={};duckTarget=db(-settings.duckDb);
@@ -300,6 +301,9 @@ bool Mixer::send(Command c,uint64_t expectedState)noexcept {
         c.play.clip->refs.fetch_add(1,std::memory_order_relaxed);
     }
     if(c.op==Op::SetVoice&&c.voice.id&&(!has(flags,Route|Live)||(flags&Mute)))return false;
+    // Reserve identity at enqueue, including for a private solo. A same-tick
+    // ramp can bind to this exact instance before its first published block.
+    if(c.op==Op::Trigger||c.op==Op::Solo)c.play.order=++triggerOrder;
     if(queue.push(c))return true;
     if(c.op==Op::Trigger)c.play.clip->refs.fetch_sub(1);
     ++metrics.overflows;
@@ -308,6 +312,7 @@ bool Mixer::send(Command c,uint64_t expectedState)noexcept {
 void Mixer::fade(Slot& s)noexcept {
     if(!s.clip)return;
     if(s.paused||!s.started){s.clear();return;}
+    s.stopRamp();
     if(!s.release)s.release=releaseFrames;
 }
 void Mixer::trigger(const Play& p)noexcept {
@@ -386,7 +391,6 @@ void Mixer::trigger(const Play& p)noexcept {
         dest->fadeOut=0;
     }
     dest->pos=p.start;
-    dest->order=++playingOrder;
 }
 void Mixer::publishItems()noexcept {
     constexpr auto relaxed=std::memory_order_relaxed;
@@ -406,6 +410,7 @@ void Mixer::publishItems()noexcept {
     }
     itemCount.store(n,relaxed);
     publication.fetch_add(1,std::memory_order_release);
+    publishedCursor.store(queue.tail.load(relaxed),std::memory_order_release);
 }
 bool Mixer::readItem(int index,TransportItem& dst)const noexcept {
     if(index<0||index>=Tails)return false;
@@ -428,19 +433,49 @@ bool Mixer::findItem(int token,TransportItem& item)const noexcept {
     for(int i=0;readItem(i,item);++i)if(item.token==token)return true;
     return false;
 }
+bool Mixer::levelTarget(int token,TransportItem& item)const noexcept {
+    // Include commands already consumed by the current block but not yet
+    // published. Only this producer overwrites ring cells. No audio pointers
+    // are followed. A new play with a reused token takes precedence.
+    const unsigned from=publishedCursor.load(std::memory_order_acquire);
+    const unsigned head=queue.head.load(std::memory_order_relaxed);
+    const unsigned count=std::min(head-from,unsigned(queue.data.size()));
+    for(unsigned i=0;i<count;++i){
+        const auto index=(head-1-i)&(queue.data.size()-1);
+        const auto& c=queue.data[index];
+        if((c.op==Op::Trigger||c.op==Op::Solo)&&c.play.token==token){
+            if(queue.canceled[index].load(std::memory_order_acquire)||
+               c.generation!=epoch(status.load())||c.stop!=stopRequest.load())return false;
+            item={};item.token=token;item.order=c.play.order;return true;
+        }
+    }
+    return findItem(token,item);
+}
 void Mixer::transport(Command& c,uint64_t state)noexcept {
+    if(c.op==Op::SceneRamp){
+        // Only the isolated, single-scene renderer sends this command. Resolve
+        // after any preceding starts at the same tick, before any later ones.
+        for(int i=0;i<Preview;++i){
+            auto& s=slots[i];
+            if(s.clip&&!s.release&&!s.fadeLeft&&s.id==c.id)s.setLevel(c.itemLevel,c.itemValue);
+        }
+        return;
+    }
     // A replacement or release can win between the control-thread snapshot
     // and this block. Only the original instance may receive an operation.
     for(int i=0;i<=Preview;i++){
         auto& s=slots[i];
         if(!s.clip||s.release||s.token!=c.id||s.order!=c.itemOrder)continue;
         if(s.fadeLeft)break;
-        if(c.op==Op::Level){s.targetLevel=c.itemLevel;return;}
+        if(c.op==Op::Level||c.op==Op::Ramp){
+            s.setLevel(c.itemLevel,c.op==Op::Ramp?c.itemValue:0);return;
+        }
         if(c.op==Op::SetPaused){
             if(s.paused&&!c.itemValue)s.seekAttack=releaseFrames;
             s.paused=c.itemValue!=0;return;
         }
         if(c.op==Op::Fade){
+            s.stopRamp();
             if(s.paused)s.clear();
             else s.fadeLength=s.fadeLeft=std::max(1,c.itemValue);
             return;
@@ -450,13 +485,16 @@ void Mixer::transport(Command& c,uint64_t state)noexcept {
             if(s.preview||!(state&Headphones)||!(state&Live)||(state&Mute))break;
             Play cue=static_cast<const Play&>(s);
             cue.clip->refs.fetch_add(1,std::memory_order_relaxed);
-            cue.stream=c.play.stream;cue.token=c.play.token;cue.preview=true;
+            cue.stream=c.play.stream;cue.token=c.play.token;cue.order=c.play.order;cue.preview=true;
             cue.gain=s.sourceGain;cue.liveSend=1;cue.monitorSend=1;cue.others=Mix;cue.group=0;
             trigger(cue);
             auto& local=slots[Preview];
             if(local.clip&&local.token==cue.token){
                 local.solo=true;local.pos=c.itemValue;local.seekAttack=releaseFrames;
                 local.level=local.targetLevel=s.targetLevel;
+                if(s.rampLeft){
+                    local.level=s.level;local.rampLeft=s.rampLeft;local.rampSlope=s.rampSlope;
+                }
             }
             return;
         }
@@ -546,6 +584,8 @@ void Mixer::consume(uint64_t state)noexcept {
             duckTarget=db(-settings.duckDb);
             break;
         case Op::Level:
+        case Op::Ramp:
+        case Op::SceneRamp:
         case Op::Fade:
         case Op::SetPaused:
         case Op::Seek:
@@ -754,7 +794,13 @@ bool Mixer::canBatch(const Active& playing,int count,int frames,SourceSpans& spa
     for(int k=0;k<count;k++){
         const auto& s=*playing[k];
         const int remaining=s.end-s.pos;
-        if(s.preview||s.release||s.seekAttack||s.fadeLeft||s.level!=s.targetLevel||s.gate!=1||
+        // A whole interior ramp block has nonzero gain throughout. Keep
+        // endpoints and near-denormal levels on the per-frame path so a
+        // silent send can never cause limiting on a dry-only frame.
+        const bool transition=s.rampLeft
+            ?s.rampLeft<=frames||std::max(s.level,s.targetLevel)<1.e-20f
+            :s.level!=s.targetLevel;
+        if(s.preview||s.release||s.seekAttack||s.fadeLeft||transition||s.gate!=1||
            remaining<frames||(!s.loop&&remaining==frames)||
            s.crossfade>remaining-frames||s.fadeOut>remaining-frames||
            (s.firstPass&&s.fadeIn>s.pos-s.start))return false;
@@ -781,7 +827,7 @@ bool Mixer::mixBatch(const Active& playing,int count,int frames,const SourceSpan
         const float* src=spans[k];
         int i=0;
         float peak=0;
-        active|=s.gain>0&&s.level>0;
+        active|=s.gain>0&&(s.level>0||s.rampLeft);
 #if defined(_M_X64) || defined(__x86_64__)
         // x64 always provides SSE2. Accumulate in playhead order, using the
         // scalar path's exact multiply order for both sends, without FMA.
@@ -789,7 +835,7 @@ bool Mixer::mixBatch(const Active& playing,int count,int frames,const SourceSpan
         const auto phones=_mm_setr_ps(s.gainLeft,s.gainRight,s.gainLeft,s.gainRight);
         const auto signMask=_mm_castsi128_ps(_mm_set1_epi32(0x7fffffff));
         auto largest=_mm_setzero_ps();
-        for(;i+4<=samples;i+=4){
+        for(;!s.rampLeft&&i+4<=samples;i+=4){
             auto gain=s.duck?_mm_mul_ps(level,_mm_load_ps(scratch.duck.data()+i)):level;
             auto sound=_mm_mul_ps(_mm_loadu_ps(src+i),gain);
             largest=_mm_max_ps(largest,_mm_and_ps(sound,signMask));
@@ -804,8 +850,10 @@ bool Mixer::mixBatch(const Active& playing,int count,int frames,const SourceSpan
         _mm_store_ps(lanes,largest);
         peak=std::max({lanes[0],lanes[1],lanes[2],lanes[3]});
 #endif
-        // The odd last stereo frame and non-x64 builds need no SIMD.
+        // Mix only the changing source one frame at a time. Other sources
+        // in this block retain the constant-gain SIMD path.
         for(;i<samples;i+=2){
+            if(s.rampLeft)s.advanceRamp();
             float gain=s.level*(s.duck?scratch.duck[i]:1.f);
             float l=src[i]*gain,r=src[i+1]*gain;
             peak=std::max({peak,std::abs(l),std::abs(r)});
@@ -940,7 +988,10 @@ void Mixer::render(Block& b,uint64_t state)noexcept {
                     leftSample+=(head[0]-leftSample)*t;
                     rightSample+=(head[1]-rightSample)*t;
                 }
-                if(s.level!=s.targetLevel)ramp(s.level,s.targetLevel,step);
+                // One step per consumed source frame for both sends.
+                // A pause or missing frame holds time.
+                if(s.rampLeft)s.advanceRamp();
+                else if(s.level!=s.targetLevel)ramp(s.level,s.targetLevel,step);
                 float gain=s.level;
                 if(s.seekAttack){gain*=1.f-float(s.seekAttack)/releaseFrames;--s.seekAttack;}
                 if(s.fadeLeft)gain*=float(s.fadeLeft)/s.fadeLength;

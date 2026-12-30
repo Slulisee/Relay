@@ -72,8 +72,8 @@ struct Sound {
         }
     }
 };
-enum CueKind {Start,Stop,Change,Restore,End,Ending};
-struct Cue {int tick,kind,value;};
+enum CueKind {Start,Stop,Change,Restore,End,Ending,Ramp};
+struct Cue {int tick,kind,value,permille=0,rampMs=0;};
 struct Override {int token,pad,voice;};
 struct Session {
     std::array<Track,26> tracks{};
@@ -107,14 +107,19 @@ struct Session {
         int n=integer(0,65),last=0;
         bool ended=false,hasEnding=false;
         for(int i=0;i<n;++i){
-            int tick=integer(last,2999),kind=integer(Start,Ending),value=integer(0,63);
+            int tick=integer(last,2999),kind=integer(Start,Ramp),value=integer(0,63);
             check(!ended||(kind==Ending&&tick==last&&!hasEnding));
-            if(kind==Start||kind==Stop||kind==Ending)check(value<count);
+            if(kind==Start||kind==Stop||kind==Ending||kind==Ramp)check(value<count);
             if(kind==Change)check(hasTrack(value));
             if(kind==End)ended=true;
             if(kind==Ending){check(ended);hasEnding=true;}
             last=tick;
-            cues.push_back({tick,kind,value});
+            Cue entry{tick,kind,value};
+            if(kind==Ramp){
+                entry.permille=integer(0,2000);
+                entry.rampMs=integer(1,180000);
+            }
+            cues.push_back(entry);
         }
     }
     void apply(Cue c,int token){
@@ -126,7 +131,10 @@ struct Session {
             return;
         }
         const auto& sound=sounds[c.value];
-        if(c.kind==Stop){
+        if(c.kind==Ramp){
+            cmd.op=Op::SceneRamp;cmd.id=sound.play.id;
+            cmd.itemLevel=c.permille/1000.f;cmd.itemValue=c.rampMs*48;
+        }else if(c.kind==Stop){
             cmd.op=Op::StopId;cmd.id=sound.play.id;
             std::erase_if(stack,[&](Override v){return v.pad==cmd.id;});
         }else{

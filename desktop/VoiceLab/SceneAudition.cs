@@ -44,6 +44,16 @@ namespace Relay
                 if(cue.Kind=="Voice"){
                     events.Add(new[]{cue.At,2,cue.Id});AddVoice(cue.Id);continue;
                 }
+                if(cue.Kind=="Ramp"){
+                    if(!Controller.ValidSceneRamp(cue))throw new InvalidDataException();
+                    int target=sounds.FindIndex(item=>item.Id==cue.Id);
+                    // A pick cue may have selected a different candidate.
+                    if(target>=0){
+                        if(sounds[target].VolumeLocked)throw new InvalidDataException();
+                        events.Add(new[]{cue.At,6,target,cue.LevelPermille,cue.RampMs});
+                    }
+                    continue;
+                }
                 if(cue.Kind!="Play"&&cue.Kind!="Stop")throw new InvalidDataException();
                 if(cue.Kind=="Stop"){
                     int index=sounds.FindIndex(item=>item.Id==cue.Id);

@@ -1,5 +1,15 @@
 # Relay native audio engine
 
+## Per-copy level changes
+
+[Scene editor](Scenes.md#lower-a-bed-for-a-spoken-line) · [Control thread](../native/Commands.cpp) · [Mixer](../native/Mixer.cpp) · [Tests](../native/tests/RampTests.inl)
+
+The desktop resolves **Fade level** to the tokens owned by the active scene. A trigger and a fade can share a timestamp. The control thread accepts `RAMP token gain durationMs` for an already active copy or an earlier queued start. Gain is linear from 0 to 2. Duration is an integer from 1 to 180,000 ms. The mixer matches the token and its enqueue order. A recycled token cannot change an unrelated copy. The scheduled desktop start depends on the dispatcher and any pending load.
+
+The ramp length is the nearest integer to durationMs × sample rate / 1,000. The first rendered sample takes one step and the final one lands on the requested target. A new ramp begins from the current level. Pause freezes progress. Manual LEVEL takes over using its normal smoothing. A release or terminal fade stops the ramp. Transport reports the target. An instruction to fade to zero keeps the source playing.
+
+The private three-second [scene renderer](../native/SceneAudition.inl) also accepts cue 6. After the time, kind and zero-based sound index come two 32-bit integers for the target in thousandths and duration in ms. It affects active copies in that single render and retains the existing two-millisecond event grid. A spoken cue enters the file as an ordinary play with rendered samples. No text to speech runs on the callback.
+
 RelayEngine runs one independent 64-bit audio process for the signed-in user. Start it through the desktop for normal use. Opening the desktop does not register a callback, play a sound or arm a route. The [handbook](Handbook.md) explains how to set up a route.
 
 The synthetic host schedules 512-frame blocks with a private, one-shot waitable timer. It requests [high resolution](https://learn.microsoft.com/en-us/windows/win32/api/synchapi/nf-synchapi-createwaitabletimerexw) and uses [relative deadlines](https://learn.microsoft.com/en-us/windows/win32/api/synchapi/nf-synchapi-setwaitabletimer) based on the steady clock. If the timer is unavailable, the host uses standard thread sleep. The hardware path never overrides the mixer or changes global timer resolution.

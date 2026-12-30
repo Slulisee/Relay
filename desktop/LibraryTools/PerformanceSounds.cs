@@ -20,7 +20,7 @@ namespace Relay
             foreach(var cue in scene.Cues){
                 if(cue.Kind=="Play")ids.Add(cue.Id);
                 else if(cue.Kind=="Pick"&&cue.Choices!=null)ids.AddRange(cue.Choices);
-                else if(cue.Kind=="Stop")stop.Add(cue.Id);
+                else if(cue.Kind=="Stop"||cue.Kind=="Ramp")stop.Add(cue.Id);
             }
             if(scene.ReleasePadId!=0)ids.Add(scene.ReleasePadId);
             Ids=ids.Distinct().ToArray();

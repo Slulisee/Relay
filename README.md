@@ -4,13 +4,13 @@
 
 A free Windows soundboard and live voice changer. Preview a clip in your headphones, perform it through your chat mic, and get back to a clean voice with one key. No account, subscription or cloud processing.
 
-**[Download the Windows x64 preview](https://github.com/Slulisee/Relay/releases/tag/v0.8.2)** · [Installation and handbook](docs/Handbook.md) · [What's been tested](docs/Testing.md) · [MIT license](LICENSE)
+**[Download the Windows x64 preview](https://github.com/Slulisee/Relay/releases/tag/v0.8.3)** · [Installation and handbook](docs/Handbook.md) · [What's been tested](docs/Testing.md) · [MIT license](LICENSE)
 
 ![Relay's eight starter pads in the Paper theme, rendered in the offline test harness](docs/images/board.png)
 
 ## First sound in headphones
 
-1. Get **RelaySetup.exe** from [Releases](https://github.com/Slulisee/Relay/releases/tag/v0.8.2) and choose **Install Relay**. The installer follows Windows and has a four-language selector. The preview is unsigned. Checksums and a portable ZIP are included with the release.
+1. Get **RelaySetup.exe** from [Releases](https://github.com/Slulisee/Relay/releases/tag/v0.8.3) and choose **Install Relay**. The installer follows Windows and has a four-language selector. The preview is unsigned. Checksums and a portable ZIP are included with the release.
 2. Open **Audio setup → Windows audio**. Choose headphones for the monitor and leave the broadcast output empty. Click **Connect** in the panel.
 3. Click the **headphones** on Glass ping. You should hear a short cue locally. Use **Enable Local** to play the board without a broadcast device.
 
@@ -26,7 +26,15 @@ A free Windows soundboard and live voice changer. Preview a clip in your headpho
 
 Run **Check microphone**, select the correct voice channel and apply the route. Enable the output only when ready. An ordinary pad press now sends audio. The headphones button remains local. **Stop sounds** stops clips, **Clean** removes voice processing. Use a hardware or mixer master mute for privacy because the original Potato mic can return on disconnect.
 
-## New in 0.8.2
+## New in 0.8.3
+
+**[Build a spoken intro](docs/Scenes.md#lower-a-bed-for-a-spoken-line)** inside the scene editor. Start a background loop, use **Fade level** to lower it, then bring it back. Only copies started in that scene change. Add a line with **Use speech template**, fill its fields and preview it through your monitor. Relay saves the words as a pad before the performance.
+
+![A scene turning a background sound down to half level over 350 ms](docs/images/fade-level.png)
+
+Search now checks small summaries of tags, file names, boards and groups before comparing text. Colored pads also draw their symbols with fewer controls. [See how the search tests work](docs/Performance.md).
+
+## Earlier in 0.8.2
 
 - **[Hold a voice](docs/Voices.md#hold-a-voice-button)** with your mouse, Space or Enter. Let go to return to your previous voice.
 - **[Give push-to-talk a head start](docs/Handbook.md#give-push-to-talk-a-head-start)** on individual pads. Practice the timing silently, then choose your delay.

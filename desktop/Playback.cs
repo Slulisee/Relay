@@ -278,6 +278,7 @@ namespace Relay
                         }
                         if(wait!=null)talkWaits.Remove(me);
                         await engine.Send(play);
+                        if(run?.PendingRamps!=null&&valid())FlushSceneRamp(run,me);
                         break;
                     }catch(InvalidOperationException e)when(attempt==0&&(e.Message.ToLowerInvariant().Contains("load")||e.Message.ToLowerInvariant().Contains("cache"))){
                         loaded.Remove(id);ForgetPin(id);
@@ -295,6 +296,7 @@ namespace Relay
                 if(!valid()){await Send("RELEASE",me);if(heldVoice)HoldVoice("scene/"+me,p.SceneVoice,false);return;}
                 if(voiceOnPlay&&!heldVoice&&voiceGeneration==cleanRevision){HoldVoice("scene/"+me,p.SceneVoice,true);heldVoice=true;}
                 entries[me]=new Instance{Pad=p,Token=me,Time=queued,Preview=preview,Loop=loop,Started=admitted!=null};
+                if(run?.PendingRamps!=null)FlushSceneRamp(run,me);
                 if(!preview){
                     if(!ending&&p.LiveSend>0&&p.OtherPads==2)CancelLaunching(x=>x.Id!=p.Id);
                     var counted=source??p;
@@ -309,6 +311,7 @@ namespace Relay
             }finally{
                 if(wait!=null){talkWaits.Remove(me);wait.Cancel.Dispose();}
                 if(ending)pendingEndings.Remove(run);
+                run?.PendingRamps?.Remove(me);
                 admissions.Remove(me);launching.Remove(me);
                 if(preview&&previewToken==me&&!entries.ContainsKey(me))previewToken=0;
                 int held;

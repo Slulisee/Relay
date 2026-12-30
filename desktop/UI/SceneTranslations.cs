@@ -5,6 +5,11 @@ namespace Relay
     internal static partial class Loc
     {
         static IEnumerable<string> SceneTables(){
+            yield return @"Fade level|Pegel ändern|Fondu|Transición
+Target level|Zielpegel|Niveau cible|Nivel final
+Fade time · ms|Dauer · ms|Durée du fondu · ms|Duración · ms
+Play the sound first. Only this scene’s copies change. 100% restores the original level. 0% keeps playing silently.|Starte den Sound zuerst. Nur diese Szene ändert die Lautstärke. 100 % stellt den Ausgangspegel wieder her. Bei 0 % läuft der Sound lautlos weiter.|Lancez le son d’abord. Seules les lectures de cette scène changent. 100 % rétablit le niveau initial. À 0 %, la lecture continue en silence.|Reproduce el sonido primero. Solo cambian las copias de esta escena. El 100 % restaura el nivel inicial. Al 0 % continúa en silencio.
+Choose a level from 0 to 200% and a fade of 1 to 180,000 ms.|Wähle einen Pegel von 0 bis 200 % und eine Dauer von 1 bis 180.000 ms.|Choisissez un niveau de 0 à 200 % et une durée de 1 à 180 000 ms.|Elige un nivel del 0 al 200 % y una duración de 1 a 180 000 ms.";
             yield return @"Push-to-talk|Sprechtaste|Appuyer pour parler|Pulsar para hablar
 Pad delay|Pad-Verzögerung|Délai des sons|Retardo de sonidos
 Already waiting for 16 sounds.|Es warten bereits 16 Sounds.|16 sons sont déjà en attente.|Ya hay 16 sonidos en espera.
