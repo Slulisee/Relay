@@ -507,7 +507,7 @@ namespace Relay
                 if(hits.Count>0)ResponsivenessTests.Require(cells.ContainsKey(0)&&cells[0].Pad==hits[0]&&cells[0].Name.Text==hits[0].Name&&cells[0].Root.ActualHeight>=25,"First card missing: "+q);
                 foreach(var pair in cells){
                     var c=pair.Value;var p=hits[pair.Key];
-                    ResponsivenessTests.Require(c.Pad==p&&c.Name.Text==p.Name&&c.Edit.ToolTip as string=="Edit "+p.Name&&
+                    ResponsivenessTests.Require(c.Pad==p&&c.Name.Text==p.Name&&c.Edit.ToolTip as string=="Pad menu for "+p.Name&&
                         System.Windows.Automation.AutomationProperties.GetName(c.Body)=="Play "+p.Name+" · "+p.Mode,"Stale label or action: "+q);
                 }
                 ResponsivenessTests.Require(cells.Count<=64,"Unbounded WPF elements");

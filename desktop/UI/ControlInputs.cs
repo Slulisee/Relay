@@ -231,7 +231,9 @@ namespace Relay
                     bool local=command.StartsWith("preview/");
                     if(!app.State.Attached||!local&&(!app.State.Armed||app.State.Muted))return;
                     Pad p=app.Pads.FirstOrDefault(x=>x.Id==id);if(p==null)return;
-                    app.Play(p,local);if(!local&&(p.Mode=="Hold"||p.Mode=="Hold loop"))releases[key]=deliberate=>app.Release(p);
+                    if(local){app.Play(p,true);return;}
+                    var releasePad=app.PressPad(p);
+                    if(releasePad!=null)releases[key]=deliberate=>releasePad();
                     return;
             }
         }

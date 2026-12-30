@@ -4,7 +4,7 @@ Use **Preferences → Library tools** or the **…** beside the board name. A bo
 
 ## Keep a sound ready
 
-For a reaction you want available even after switching boards, open the sound’s **…** menu. Choose **Keep ready**. To add several sounds, select them with Ctrl+click and choose **Edit batch → Keep ready**. This changes only the local ready list. You can still stop, mute, edit or remove those sounds normally.
+For a reaction you want available even after switching boards, open the sound’s **…** menu and choose **Keep ready**. You can also right-click the pad or focus it and press **Shift+F10**. To add several sounds, select them with Ctrl+click and choose **Edit batch → Keep ready**. This changes only the local ready list. You can still stop, mute, edit or remove those sounds normally.
 
 1. Open **Preferences → Library tools → Ready list** to see all requested sounds. **Add favorites** adds up to the first four starred, available sounds in the current results. Starring alone leaves a sound eligible for normal cache eviction.
 2. Connect your audio route. You can leave live output off. A hollow circle by the pad number means the sound was requested. A filled circle means the engine has confirmed that its audio is in memory. Loading the list never starts playback.

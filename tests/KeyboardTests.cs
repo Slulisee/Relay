@@ -141,6 +141,10 @@ namespace Relay
     // Test-only visual position. No loader, engine process or device connection.
     public partial class Controller
     {
+        internal void ReadOnlyLibrary(bool enabled){
+            var sql=typeof(Storage).GetMethod("Sql",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic);
+            sql.Invoke(db,new object[]{"PRAGMA query_only="+(enabled?"ON":"OFF"),new string[0]});
+        }
         internal void PaintPosition(Pad p,int n){
             if(n<0){entries.Remove(-9);return;}
             entries[-9]=new Instance{Pad=p,Started=true,Token=-9,
@@ -219,7 +223,7 @@ namespace Relay
             var first=cells[0];
             Check(Peer(first.Body).GetAutomationControlType()==AutomationControlType.Button&&
                 ReadName(first.Body).Contains(first.Pad.Name)&&ReadName(first.Cue).Contains("Private preview")&&
-                ReadName(first.Edit)=="Edit "+first.Pad.Name,"Distinct play, private cue and edit names");
+                ReadName(first.Edit)=="Pad menu for "+first.Pad.Name,"Distinct play, private cue and pad menu names");
             var forward=Traverse(FocusNavigationDirection.Next);
             var back=Traverse(FocusNavigationDirection.Previous);
             foreach(var ctrl in new UIElement[]{find,add,settingsBtn,setup,arm,mute,stop,monitor,first.Body,first.Cue,first.Edit}){
@@ -227,12 +231,36 @@ namespace Relay
                 Check(forward.Contains(ctrl)&&back.Contains(ctrl),"Next and Previous both reach "+ReadName(ctrl));
             }
             Check(forward.Contains(first.Body)&&forward.IndexOf(first.Body)<forward.IndexOf(first.Cue)&&
-                forward.IndexOf(first.Cue)<forward.IndexOf(first.Edit),"Pad order is play, private cue and edit");
+                forward.IndexOf(first.Cue)<forward.IndexOf(first.Edit),"Pad order is play, private cue and menu");
             bool before=S.Monitor;
             monitor.Focus();Press(Key.Return);
             Check(S.Monitor!=before,"Return activates focused monitor button");
             if(S.Monitor!=before)Invoke(monitor);
             Check(S.Monitor==before,"UIA Invoke restores monitor preference");
+        }
+        // Observe the actual WPF popup. Calling PadMenu directly would miss
+        // an ellipsis accidentally wired to the editor or another pad.
+        ContextMenu openedMenu;
+        void ChooseFromPadMenu(int index,string action,bool withKeyboard){
+            var button=cells[index].Edit;
+            button.Focus();openedMenu=null;
+            if(withKeyboard)Press(Key.Enter);else Invoke(button);
+            var menu=openedMenu;
+            bool visible=menu!=null&&menu.IsOpen&&menu.PlacementTarget==button;
+            Check(visible&&openPanel==null&&app.Disconnected(),
+                (withKeyboard?"Return":"UIA Invoke")+" opens the selected pad menu silently");
+            if(!visible){if(openPanel!=null)ClosePanel();Settle();return;}
+            var entries=menu.Items.OfType<MenuItem>().ToArray();
+            var command=entries.FirstOrDefault(x=>x.Header as string==action);
+            Check(command!=null&&entries.Count(x=>x.Header as string=="Edit pad   ·   F2")==1,
+                "Pad menu offers "+action);
+            if(command!=null){
+                var invoke=Peer(command)?.GetPattern(PatternInterface.Invoke) as IInvokeProvider;
+                Check(invoke!=null,"Menu item exposes Invoke for "+action);
+                invoke?.Invoke();Settle();
+            }
+            Check(!menu.IsOpen&&app.Disconnected(),"Menu action closes without playback · "+action);
+            if(menu.IsOpen){menu.IsOpen=false;Settle();}
         }
         void CheckResults(){
             var findValue=(IValueProvider)Peer(find).GetPattern(PatternInterface.Value);
@@ -266,6 +294,13 @@ namespace Relay
                 var name=Descend<TextBox>(openPanel).First(t=>ReadName(t)=="Pad name");
                 name.Focus();name.SelectAll();name.SelectedText="Keyboard proof";
                 var save=Descend<Button>(openPanel).First(b=>ReadName(b)=="Save");
+                var original=app.Pads[0].Name;
+                var editor=openPanel;
+                app.ReadOnlyLibrary(true);
+                try{save.Focus();Press(Key.Enter);}
+                finally{app.ReadOnlyLibrary(false);}
+                Check(openPanel==editor&&name.Text=="Keyboard proof"&&app.Pads[0].Name==original&&
+                    messages.Any(m=>m.Contains("Library unchanged")),"Rejected write keeps draft and original pad intact");
                 save.Focus();Press(Key.Enter);
                 Check(openPanel==null&&app.Pads[0].Name=="Keyboard proof","Keyboard editor save updates an isolated pad");
                 Check(cells[0].Body.IsKeyboardFocused,"Save returns focus to the same pad after card recreation");
@@ -273,15 +308,23 @@ namespace Relay
                 if(app.Pads[0].Name=="Keyboard proof")app.Undo();
                 RefreshBoard(true);Settle();
             }
-            cells[0].Edit.Focus();Press(Key.Enter);Settle();
-            Check(openPanel!=null,"Return activates pad edit button");
+            ChooseFromPadMenu(0,"Edit pad   ·   F2",true);
+            Check(openPanel!=null&&Current()=="Edit sound","Menu Edit opens the pad editor");
             if(openPanel!=null){
                 var name=Descend<TextBox>(openPanel).First(t=>ReadName(t)=="Pad name");
                 name.Focus();Press(Key.Escape);
                 Check(openPanel==null,"Escape dismisses editor from its text field");
                 Log("Focus after editor closes · "+Current());
-                Check(cells[0].Edit.IsKeyboardFocused||cells[0].Body.IsKeyboardFocused,"Dismissal restores the invoking pad or edit button");
+                Check(cells[0].Edit.IsKeyboardFocused||cells[0].Body.IsKeyboardFocused,"Dismissal restores the invoking pad or menu button");
             }
+            int target=hits[1].Id;
+            ChooseFromPadMenu(1,"Keep ready",false);
+            Check(openPanel!=null&&Current()=="Ready list"&&S.ReadyPads.SequenceEqual(new[]{target}),
+                "Keep ready targets the second pad only");
+            if(openPanel!=null)Press(Key.Escape);
+            ChooseFromPadMenu(1,"Remove from ready list",true);
+            Check(openPanel!=null&&S.ReadyPads.Count==0,"Pad menu removes the same reservation");
+            if(openPanel!=null)Press(Key.Escape);
         }
         void CheckTransitions(){
             cells[1].Body.Focus();Press(Key.F2);
@@ -306,10 +349,10 @@ namespace Relay
             Press(Key.Escape);
             Check(cells[0].Body.IsKeyboardFocused,"Route panel restores active board action");
             Width=900;Settle();
-            cells[0].Edit.Focus();Press(Key.Return);
-            Check(!viewport.IsVisible&&openPanel.IsKeyboardFocusWithin,"Narrow drawer replaces board and receives focus");
-            Press(Key.Escape);
-            Check(viewport.IsVisible&&cells[0].Edit.IsKeyboardFocused,"Narrow drawer restores board and edit focus");
+            ChooseFromPadMenu(0,"Edit pad   ·   F2",true);
+            Check(!viewport.IsVisible&&openPanel!=null&&openPanel.IsKeyboardFocusWithin,"Narrow drawer replaces board and receives focus");
+            if(openPanel!=null)Press(Key.Escape);
+            Check(viewport.IsVisible&&cells[0].Edit.IsKeyboardFocused,"Narrow drawer restores board and menu focus");
             Width=1152;Settle();
             cells[0].Body.Focus();OpenPad(hits[0]);ClosePanel();OpenSettings();Settle();
             Check(Current()=="Mixer & preferences"&&openPanel.IsKeyboardFocusWithin,"Immediate replacement cancels old focus return");
@@ -353,6 +396,7 @@ namespace Relay
         }
         void CheckLocalizedActions(){
             string[] labels={"Deselect ","Auswahl von ","Désélectionner ","Deseleccionar "};
+            string[] menus={"Pad menu for ","Pad-Menü für ","Menu du pad ","Menú del pad "};
             int i=-1;
             foreach(var language in new[]{"en","de","fr","es"}){
                 ++i;S.Language=language;Loc.Select(this,language);RefreshBoard(true);Settle();
@@ -361,6 +405,8 @@ namespace Relay
                 BindCard(c,literal,0);UpdateTiles();
                 Check(new[]{c.Body,c.Cue,c.Edit}.All(b=>ReadName(b).Contains(literal.Name))&&c.Name.Text==literal.Name,
                     "Names containing UI words and separators survive localization · "+language);
+                Check(ReadName(c.Edit)==menus[i]+literal.Name&&c.Edit.ToolTip as string==ReadName(c.Edit),
+                    "Translated pad menu preserves the exact sound name · "+language);
                 SelectionMode(true);Mark(0,false);
                 Check(ReadName(c.Body).StartsWith(labels[i])&&ReadName(c.Body).Contains(literal.Name),"Localized selection action · "+language);
                 SelectionMode(false);
@@ -411,6 +457,8 @@ namespace Relay
             }finally{app.PaintPosition(c.Pad,-1);UpdateTiles();}
         }
         internal void VerifyKeyboard(){
+            EventManager.RegisterClassHandler(typeof(ContextMenu),ContextMenu.OpenedEvent,
+                new RoutedEventHandler((sender,e)=>openedMenu=(ContextMenu)sender));
             Settle();
             Log("Board size "+chrome.ActualWidth+" x "+chrome.ActualHeight);
             Check(app.Disconnected()&&hits.Count==8,"Starter library, no audio links or processes");
@@ -474,7 +522,7 @@ namespace Relay
             VerifyBounds(scale,"board","search",find);
             VerifyBounds(scale,"board","pad",cells[0].Body);
             VerifyBounds(scale,"board","cue",cells[0].Cue);
-            VerifyBounds(scale,"board","edit",cells[0].Edit);
+            VerifyBounds(scale,"board","menu",cells[0].Edit);
             Check(cells.Values.Where(c=>c.Pad!=null).All(c=>
                 c.Name.ActualHeight>0&&c.Name.TransformToAncestor(c.Root).Transform(new Point(0,c.Name.ActualHeight)).Y<=c.Root.ActualHeight+1),
                 scale+"x pad labels fit vertically");

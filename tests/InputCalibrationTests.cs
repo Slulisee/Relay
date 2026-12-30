@@ -101,6 +101,11 @@ namespace Relay
             r[7]=Wire.F(left);r[8]=Wire.F(right);r[18]=Wire.F(corr);r[21]=frame.ToString(CultureInfo.InvariantCulture);
             ApplyState(r);
         }
+        internal void PendingArmCheck(bool awaiting,bool waitingForStatus){
+            armRequests=awaiting?1:0;
+            if(waitingForStatus)++armGeneration;
+            else observedArmGeneration=armGeneration;
+        }
         internal void ReplaceSource(){Settings.InputBinding=new string('a',64);BindInput(new[]{"OK",new string('b',64)});}
     }
     public sealed partial class MainWindow
@@ -123,6 +128,22 @@ namespace Relay
             OpenRoutes();draw();
             Action<string> press=label=>DescendantsForCalibration<Button>(openPanel).First(b=>AutomationProperties.GetName(b)==label)
                 .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var meter=DescendantsForCalibration<Button>(openPanel).First(b=>AutomationProperties.GetName(b)=="Check microphone");
+            Live.Armed=true;press("Check microphone");
+            check(!app.CheckingChannel&&meter.IsEnabled&&Live.Armed&&notice.Text==InputCalibration.Disable,
+                "live mono rejects calibration without disarming or changing input");
+            Live.Armed=false;app.PendingArmCheck(true,false);press("Check microphone");
+            check(!app.CheckingChannel&&meter.IsEnabled,"pending enable prevents measurement");
+            app.PendingArmCheck(false,true);press("Check microphone");
+            check(!app.CheckingChannel&&meter.IsEnabled,"stale disarmed observation cannot start calibration");
+            app.PendingArmCheck(false,false);press("Check microphone");
+            check(app.CheckingChannel&&!meter.IsEnabled&&!await app.ArmAsync(true)&&notice.Text==InputCalibration.Waiting,
+                "cannot enable output during calibration");
+            Live.Armed=true;panelTick();
+            check(!app.CheckingChannel&&meter.IsEnabled&&!app.MonoUnsafe,"unexpected live transition invalidates readings");
+            Live.Armed=false;press("Check microphone");ClosePanel();
+            check(!app.CheckingChannel,"panel close releases calibration guard");
+            OpenRoutes();draw();
             int serial=1;
             foreach(int direction in new[]{-1,1}){
                 press("Check microphone");
@@ -136,7 +157,7 @@ namespace Relay
                 }
                 string text=direction<0?InputCalibration.PhaseWarning:InputCalibration.Pair;
                 check(DescendantsForCalibration<TextBlock>(openPanel).Any(x=>x.Text==text),"real six-second WPF result · "+text);
-                check(S.Channel==3&&!S.Center&&!Live.Armed&&!Live.Recording,"no automatic changes or recording");
+                check(S.Channel==3&&!S.Center&&!Live.Armed&&!Live.Recording&&!app.CheckingChannel,"no automatic changes or recording");
                 if(direction<0){
                     check(app.MonoUnsafe,"phase veto present");
                     press("Apply route");check(notice.Text==InputCalibration.PhaseWarning,"route application blocked");

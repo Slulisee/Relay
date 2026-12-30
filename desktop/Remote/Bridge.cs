@@ -255,7 +255,7 @@ namespace Relay
             int id;return heldPads.TryGetValue(p.Id,out id)&&id==token;
         }
         internal void RemoteRelease(Pad p,int token){
-            if(RemoteOwns(p,token))Release(p);
+            if(token!=0)ReleasePress(p,token);
         }
     }
 }

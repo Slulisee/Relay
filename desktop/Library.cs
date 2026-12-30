@@ -166,14 +166,16 @@ namespace Relay
             if(Media.Seconds(p)<1.0/48000)throw new InvalidDataException("Check the selected trim range and speed.");
             if(Media.Baked(p)&&Math.Max(Media.Seconds(p),Media.Seconds(p)*p.Speed)>Media.MaxBytes/384000d)throw new InvalidDataException("Trim pitch, speed and reverse edits to under 349 seconds.");
         }
-        public void Save(Pad input){
-            var p=input.Clone();var idx=Pads.FindIndex(x=>x.Id==p.Id);if(idx<0)return;
+        public void Save(Pad input){TrySavePad(input);}
+        internal bool TrySavePad(Pad input){
+            var p=input.Clone();var idx=Pads.FindIndex(x=>x.Id==p.Id);
+            if(idx<0){Message("Missing pad");return false;}
             try{
                 Sanitize(p);
                 if(!Boards.Contains(p.Board))throw new InvalidDataException("Choose a board.");
                 if(p.Key!=""&&Pads.Any(x=>x.Id!=p.Id&&x.Key.Equals(p.Key,StringComparison.OrdinalIgnoreCase)))throw new InvalidDataException("Another pad already uses this key.");
-            }catch(Exception e){Message(e.Message);return;}
-            Edit(()=>Pads[idx]=p);
+            }catch(Exception e){Message(e.Message);return false;}
+            return Edit(()=>Pads[idx]=p);
         }
         public void Duplicate(Pad p){
             var n=p.Clone();n.Id=nextId++;n.Name=Media.SafeName(n.Name+" copy");n.Key="";n.Uses=0;n.LastUsed=0;

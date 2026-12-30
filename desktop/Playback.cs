@@ -179,6 +179,19 @@ namespace Relay
         }
         public void Play(Pad p,bool preview=false){PlayCore(p,preview,false);}
         public void PreviewEdit(Pad p){PreviewDraft(p,false);}
+        // Claim the token only after the send and cooldown gates pass. A second
+        // source can press the same pad before this source receives its up.
+        internal Action PressPad(Pad p){return PressPad(p,null);}
+        Action PressPad(Pad p,Pad source){
+            if(!Hold(p)){PlayCore(p,false,false,source:source);return null;}
+            int token=0,generation=revision;
+            PlayCore(p,false,false,source:source,claim:t=>token=t);
+            if(token==0)return null;
+            return ()=>{
+                int owned=token;token=0;
+                if(owned!=0&&generation==revision)ReleasePress(p,owned);
+            };
+        }
         internal int PreviewDraft(Pad p,bool repeat){
             int previous=previewToken;
             PlayCore(p.Clone(),true,true,null,repeat);
@@ -187,7 +200,7 @@ namespace Relay
         internal void StopDraft(int token){
             if(token>0&&token==previewToken)StopPreview();
         }
-        async void PlayCore(Pad p,bool preview,bool draft,SceneRun run=null,bool repeatPreview=false,Pad source=null){
+        async void PlayCore(Pad p,bool preview,bool draft,SceneRun run=null,bool repeatPreview=false,Pad source=null,Action<int> claim=null){
             bool ending=run!=null&&run.Ending;
             if(preview&&run==null&&PrivateSetlist)CancelSetlist();
             if(preview&&run==null&&PrivateScene)CancelScene();
@@ -224,7 +237,7 @@ namespace Relay
                 if(cooling)return;
                 lastPress[p.Id]=start;
                 if(!ending){
-                    if(Hold(p))heldPads[p.Id]=me;
+                    if(Hold(p)){heldPads[p.Id]=me;claim?.Invoke(me);}
                     pendingPads[p.Id]=me;
                 }
                 launching[me]=p;
@@ -318,14 +331,18 @@ namespace Relay
                 if(!preview&&!entries.ContainsKey(me)&&heldPads.TryGetValue(p.Id,out held)&&held==me)heldPads.Remove(p.Id);
             }
         }
-        public async void Release(Pad p){
-            int id;
-            if(heldPads.TryGetValue(p.Id,out id)){
-                heldPads.Remove(p.Id);
-                if(talkWaits.ContainsKey(id)){CancelTalk(id);return;}
-                if(VoiceOnPlay(p))HoldVoice("scene/"+id,p.SceneVoice,false);
-                await Send("RELEASE",id);
-            }
+        public void Release(Pad p){
+            if(heldPads.TryGetValue(p.Id,out int token))ReleasePress(p,token);
+        }
+        async void ReleasePress(Pad p,int token){
+            // A newer delayed press can own the map while the old loop is
+            // still audible. Only retire this exact instance in either case.
+            if(heldPads.TryGetValue(p.Id,out int held)&&held==token)heldPads.Remove(p.Id);
+            else if(!(entries.TryGetValue(token,out var live)&&live.Pad==p)&&
+                    !(launching.TryGetValue(token,out var pending)&&pending==p))return;
+            if(talkWaits.ContainsKey(token)){CancelTalk(token);return;}
+            if(VoiceOnPlay(p))HoldVoice("scene/"+token,p.SceneVoice,false);
+            await Send("RELEASE",token);
         }
         public async void StopPreview(){
             if(PrivateSetlist)CancelSetlist();

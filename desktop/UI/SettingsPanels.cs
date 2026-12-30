@@ -83,11 +83,16 @@ namespace Relay
             bool prompted=false;
             var cal=Btn("Check microphone",null,"mic");
             var clock=new Stopwatch();InputCalibration check=null;long lastReading=0;
+            void EndCheck(){
+                if(clock.IsRunning)app.EndChannelCheck();
+                clock.Reset();cal.IsEnabled=true;
+            }
             cal.Click+=(o,e)=>{
                 if(!Live.Attached){Message("Connect to your audio system first.");return;}
                 if(windows!=S.Standalone||windows&&(mic!=S.MicDevice||cue!=S.MonitorDevice||output!=S.OutputDevice))
                 {Message("Connect the new devices before checking the channel.");return;}
                 if(Live.Muted){Message(InputCalibration.Unmute);return;}
+                if(!app.BeginChannelCheck()){Message(InputCalibration.Disable);return;}
                 check=new InputCalibration();lastReading=app.InputSample;calText.Foreground=B(Muted);
                 clock.Restart();cal.IsEnabled=false;calText.Text="Stay quiet for 2 seconds…";
                 prompted=false;Ui.Announce(calText);
@@ -129,7 +134,7 @@ namespace Relay
                 if(lastList!=signature())drawDevices();
                 var st=Live;
                 if(inputRevision!=app.InputRevision){
-                    inputRevision=app.InputRevision;clock.Reset();cal.IsEnabled=true;
+                    inputRevision=app.InputRevision;EndCheck();
                     channel=S.Channel;center=S.Center;channelSelected=false;drawChannel();
                     calText.Text=InputCalibration.Changed;calText.Foreground=B(Gold);Ui.Announce(calText);
                 }
@@ -144,10 +149,10 @@ namespace Relay
                 if(metrics.Text!=info)metrics.Text=info;
                 l.Sample(st.Left);r.Sample(st.Right);
                 if(!clock.IsRunning)return;
-                if(!st.Attached){clock.Reset();cal.IsEnabled=true;calText.Text="Disconnected. Reconnect and start again.";Ui.Announce(calText);return;}
+                if(!st.Attached){EndCheck();calText.Text="Disconnected. Reconnect and start again.";Ui.Announce(calText);return;}
                 long ms=clock.ElapsedMilliseconds;
-                if(st.Muted||windows!=S.Standalone||windows&&(mic!=S.MicDevice||cue!=S.MonitorDevice||output!=S.OutputDevice)){
-                    clock.Reset();cal.IsEnabled=true;calText.Text=InputCalibration.Changed;Ui.Announce(calText);return;
+                if(!app.CanCheckChannel||!app.CheckingChannel||windows!=S.Standalone||windows&&(mic!=S.MicDevice||cue!=S.MonitorDevice||output!=S.OutputDevice)){
+                    EndCheck();calText.Text=InputCalibration.Changed;Ui.Announce(calText);return;
                 }
                 if(ms<InputCalibration.Duration){
                     if(lastReading!=app.InputSample){
@@ -159,7 +164,7 @@ namespace Relay
                     calText.Text=(quiet?"Stay quiet":"Speak normally")+"   ·   "+remaining.ToString("0.0",Inv)+" s";
                     if(!quiet&&!prompted){prompted=true;Ui.Announce(calText);}
                 }else{
-                    clock.Stop();cal.IsEnabled=true;
+                    EndCheck();
                     var verdict=check.Finish();
                     app.RecordMicAssessment(verdict);
                     calText.Text=app.MonoUnsafe?InputCalibration.PhaseWarning:InputCalibration.Describe(verdict);
@@ -169,7 +174,7 @@ namespace Relay
                 }
             };
             panelTick();
-            panelCleanup=()=>clock.Stop();
+            panelCleanup=EndCheck;
             if(windows&&app.Outputs.Count==0)app.RefreshDevices();
         }
         void OpenSettings()

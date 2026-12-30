@@ -2,7 +2,7 @@
 
 Relay permet de déclencher des sons et de transformer votre voix. Pour commencer, un casque suffit. Pour envoyer le résultat à une application de discussion, utilisez Voicemeeter Potato ou un câble audio virtuel.
 
-[Télécharger pour Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.8.3) · [Manuel en anglais](Handbook.md) · [Accueil](../README.md)
+[Télécharger pour Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.8.4) · [Manuel en anglais](Handbook.md) · [Accueil](../README.md)
 
 ## Installation
 
@@ -21,7 +21,7 @@ Dans **Réglages audio → Audio Windows**, sélectionnez votre micro et votre c
 | Voicemeeter Potato | Seul le micro de l’entrée matérielle 1 doit alimenter B1. Le casque est sur A1. Choisissez Potato puis **Connecter**. | **Voicemeeter Out B1** |
 | Sans Voicemeeter | Installez séparément [VB-CABLE](https://vb-audio.com/Cable/) si nécessaire. Choisissez Audio Windows, votre micro physique, votre casque et **CABLE Input** comme sortie de diffusion. | **CABLE Output** |
 
-Cliquez sur **Tester le micro**. Observez deux secondes de silence, puis parlez pendant quatre secondes. Sélectionnez **Micro gauche** ou **Micro droit** selon les niveaux, puis **Appliquer**. Pendant un essai privé, choisissez **Activer B1** ou **Diffuser**. Dans **Studio vocal**, essayez **Radio**. Cliquez sur **Naturel** pour retrouver votre voix.
+Quittez les appels et arrêtez les diffusions. Laissez la sortie désactivée et cliquez sur **Tester le micro**. Attendez la fin du test avant d’activer la sortie. Observez deux secondes de silence, puis parlez pendant quatre secondes. Sélectionnez **Micro gauche** ou **Micro droit** selon les niveaux, puis **Appliquer**. Pendant un essai privé, choisissez **Activer B1** ou **Diffuser**. Dans **Studio vocal**, essayez **Radio**. Cliquez sur **Naturel** pour retrouver votre voix.
 
 Si les deux canaux portent le même micro, choisissez le canal gauche. En cas d’opposition de phase, gardez un seul canal. Après avoir changé de micro, vérifiez le canal à nouveau. **Vérifier B1** affiche aussi le niveau d’entrée Windows.
 

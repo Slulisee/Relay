@@ -39,6 +39,7 @@ if($LASTEXITCODE){throw 'Mix snapshot tests failed'}
 & "$root\tests\CancellationTests.ps1"
 & "$root\tests\VoiceHoldTests.ps1"
 & "$root\tests\TalkTimingTests.ps1"
+& "$root\tests\PadHoldTests.ps1"
 & "$root\tests\ReadyPadTests.ps1"
 & "$root\tests\KeepReadyTests.ps1"
 & "$root\tests\ListeningTests.ps1"

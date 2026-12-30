@@ -663,6 +663,7 @@ monitor|Monitor|écoute|monitor
 {0} ms period|{0} ms Periode|{0} ms par période|{0} ms por período
 Board {0}|Board {0}|Tableau {0}|Tablero {0}
 Edit {0}|{0} bearbeiten|Modifier {0}|Editar {0}
+Pad menu for {0}|Pad-Menü für {0}|Menu du pad {0}|Menú del pad {0}
 Play {0}|{0} abspielen|Lire {0}|Reproducir {0}
 Select {0}|{0} auswählen|Sélectionner {0}|Seleccionar {0}
 Deselect {0}|Auswahl von {0} aufheben|Désélectionner {0}|Deseleccionar {0}

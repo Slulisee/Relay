@@ -112,12 +112,7 @@ namespace Relay
             // A one-shot gesture on a normally held pad must never leave a loop running.
             var draft=p.Clone();
             draft.Mode=pair?(p.Mode=="Hold loop"||p.Mode=="Loop"?"Hold loop":"Hold"):"Restart";
-            int before=nextToken,token;
-            PlayCore(draft,false,false,source:p);
-            if(pair&&nextToken!=before&&heldPads.TryGetValue(p.Id,out token)&&token==nextToken){
-                return ()=>{int active;if(heldPads.TryGetValue(p.Id,out active)&&active==token)Release(draft);};
-            }
-            return null;
+            return PressPad(draft,p);
         }
     }
 }

@@ -117,7 +117,7 @@ namespace Relay
                     WriteOrder();db.Set("seed","1");
                 });
             }
-            if(db.Read("release")!="0.8.3")db.Set("release","0.8.3");
+            if(db.Read("release")!="0.8.4")db.Set("release","0.8.4");
             PrimeSearch();
         }
         internal void Start(){
@@ -258,8 +258,9 @@ namespace Relay
             var source=engine;
             try{
                 clock.Interval=TimeSpan.FromMilliseconds(Hidden?230:State.Attached?35:210);
+                int requested=armGeneration;
                 var r=await source.Send("STATUS");
-                if(!closing&&source==engine)ApplyState(r);
+                if(!closing&&source==engine){observedArmGeneration=requested;ApplyState(r);}
             }catch(Exception e){if(source==engine)Fail(e);}
             finally{polling=false;}
         }
@@ -366,6 +367,7 @@ namespace Relay
         public async void Arm(bool yes){await ArmAsync(yes);}
         int armRequests;
         internal async Task<bool> ArmAsync(bool yes){
+            if(yes&&CheckingChannel){Message(InputCalibration.Waiting);return false;}
             if(yes&&connecting){Message("Wait for the connection to finish.");return false;}
             if(yes&&Settings.Channel==3&&MonoUnsafe){Message(InputCalibration.PhaseWarning);return false;}
             if(yes&&!State.Attached){Message("Connect your audio first.");return false;}
@@ -377,7 +379,10 @@ namespace Relay
             armRequests++;
             try{
                 bool result=await Send("ARM",yes?1:0);
-                if(result){if(yes)await SendOptions();Poll();}
+                if(result){
+                    if(yes){armGeneration++;await SendOptions();}
+                    Poll();
+                }
                 return result;
             }finally{armRequests--;}
         }

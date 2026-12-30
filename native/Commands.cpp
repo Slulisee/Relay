@@ -152,7 +152,7 @@ template<class T> struct WipeOnExit {
     ~WipeOnExit(){if(!buffer.empty())SecureZeroMemory(buffer.data(),buffer.size()*sizeof(T));}
 };
 void saveWav(const string& path,int rate,const std::vector<float>& values,
-             const std::function<bool()>& commit={}){
+             const char* canceled,const std::function<bool()>& commit){
     auto dest=checkedPath(path,L".wav");
     require(!values.empty(),"No audio recorded yet");
     uint32_t size=uint32_t(values.size()*2);
@@ -163,26 +163,23 @@ void saveWav(const string& path,int rate,const std::vector<float>& values,
     for(size_t i=0;i<values.size();i++)pcm[i]=short(std::lround(32767.f*std::clamp(values[i],-1.f,1.f)));
     File out{CreateFileW(dest.c_str(),GENERIC_WRITE|DELETE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr)};
     require(out.value!=INVALID_HANDLE_VALUE,"Choose a new writable WAV path");
-    // Keep an uncommitted mix file exclusive and delete-pending. If the
+    // Keep each uncommitted WAV exclusive and delete-pending. If the
     // control owner rejects the final check, unwinding closes and removes it.
     FILE_DISPOSITION_INFO remove{TRUE};
-    if(commit)require(SetFileInformationByHandle(out.value,FileDispositionInfo,&remove,sizeof remove)!=0,
-                      "Destination cannot stage a private mix");
+    require(SetFileInformationByHandle(out.value,FileDispositionInfo,&remove,sizeof remove)!=0,
+            "Destination cannot stage a private WAV file");
     DWORD written=0;
     if(!WriteFile(out.value,header.data(),44,&written,nullptr)||written!=44||
        !WriteFile(out.value,pcm.data(),size,&written,nullptr)||written!=size||!FlushFileBuffers(out.value)){
-        SetFileInformationByHandle(out.value,FileDispositionInfo,&remove,sizeof remove);
         throw std::runtime_error("Cannot finish WAV file");
     }
-    if(commit){
 #ifdef RELAY_MIX_EXPORT_TEST
-        mixExportFlushed();
+    mixExportFlushed();
 #endif
-        require(commit(),"Mix canceled or route changed while saving");
-        remove.DeleteFile=FALSE;
-        require(SetFileInformationByHandle(out.value,FileDispositionInfo,&remove,sizeof remove)!=0,
-                "Cannot commit mix WAV file");
-    }
+    require(commit(),canceled);
+    remove.DeleteFile=FALSE;
+    require(SetFileInformationByHandle(out.value,FileDispositionInfo,&remove,sizeof remove)!=0,
+            "Cannot commit WAV file");
 }
 }
 Controller::Controller(bool fake):vm(mixer,fake),
@@ -261,7 +258,7 @@ std::string Controller::endMix(const std::string& path,uint64_t flags){
     require(!samples.empty()&&mixer.status.load()==flags,"Mix was canceled or the route changed");
     // WAV conversion, writing and flushing run on the requesting pipe thread.
     // The control owner keeps processing mute, reset and route interruptions.
-    saveWav(path,take.rate,samples,[&]{
+    saveWav(path,take.rate,samples,"Mix canceled or route changed while saving",[&]{
         return onControl(std::packaged_task<std::string()>([&]() -> std::string {
             if(!attached||phase!="attached"||locked||quitting)return "invalid";
             poll(true);
@@ -362,8 +359,24 @@ std::string Controller::execute(std::string line){
             auto samples=mixer.history.snapshot(recording?30:num(args[1],1,30),rate,take);
             WipeOnExit<float> clear{samples};
             require(epoch(snapshot)==epoch(mixer.status),"Recording invalidated by a route change");
-            saveWav(args[2],rate,samples);
-            if(recording)mixer.history.finish(take);
+            // A cancellation can arrive on another connection during conversion
+            // or disk I/O. Only publish the same session and take. A successful
+            // recording is consumed once, while replay remains available.
+            saveWav(args[2],rate,samples,"Recording canceled or route changed while saving",[&]{
+                return onControl(std::packaged_task<std::string()>([&]() -> std::string {
+                    if(!attached||phase!="attached"||locked||ownerGone||quitting)return "invalid";
+                    poll(true);
+                    auto valid=[&]{
+                        const auto flags=mixer.status.load();
+                        return attached&&phase=="attached"&&!mixer.fault&&
+                               epoch(flags)==epoch(snapshot)&&has(flags,Route|Online)&&!(flags&Mute)&&
+                               mixer.metrics.rate.load()==rate;
+                    };
+                    if(!valid())return "invalid";
+                    const bool current=recording?mixer.history.finish(take):mixer.history.ticket()==take;
+                    return current&&valid()?"OK":"invalid";
+                }))=="OK";
+            });
             return "OK";
         }
         std::packaged_task<std::string()> task([&]{

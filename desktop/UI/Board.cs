@@ -21,7 +21,7 @@ namespace Relay
         readonly Dictionary<int,Card> cells=new Dictionary<int,Card>();
         readonly Dictionary<int,Card> spare=new Dictionary<int,Card>();
         string previousQuery="",previousDesign="";
-        readonly Dictionary<Key,Pad> held=new Dictionary<Key,Pad>();
+        readonly Dictionary<Key,Action> held=new Dictionary<Key,Action>();
         int selected=-1,columns=4;
         double cellHeight=128,cellWidth=180;
         bool rebuilding;
@@ -357,8 +357,8 @@ namespace Relay
                 }
             }
             if(recolor){c.Edit.Foreground=B(subtle);c.Menu.Bind("more",subtle);}
-            string editLabel=Loc.ActionLabel("Edit {0}",p.Name);
-            Loc.RawAction(c.Edit,editLabel,editLabel);
+            string menuLabel=Loc.ActionLabel("Pad menu for {0}",p.Name);
+            Loc.RawAction(c.Edit,menuLabel,menuLabel);
         }
         Card BuildCard(Pad p,int index)
         {
@@ -385,7 +385,7 @@ namespace Relay
             var cue=Btn("",()=>{selected=index;Preview(c.Pad);},null,Clear,Muted,null,5);
             c.Cue=cue;cue.Content=c.Phones;cue.HorizontalAlignment=HorizontalAlignment.Right;cue.VerticalAlignment=VerticalAlignment.Top;
             outer.Children.Add(Space(cue,0,compact?0:3,compact?0:4));
-            var edit=c.Edit=Btn("",()=>OpenPad(c.Pad),null,Clear,Muted,null,5);
+            var edit=c.Edit=Btn("",()=>{selected=index;PadMenu(c,c.Edit,false);},null,Clear,Muted,null,5);
             edit.Content=c.Menu;
             edit.HorizontalAlignment=HorizontalAlignment.Right;edit.VerticalAlignment=VerticalAlignment.Top;
             outer.Children.Add(Space(edit,0,3,44));
@@ -395,25 +395,36 @@ namespace Relay
             BindCard(c,p,index);
             b.GotKeyboardFocus+=(s,e)=>{selected=index;};
             b.PreviewMouseRightButtonUp+=(s,e)=>{selected=index;PadMenu(c,b,true);e.Handled=true;};
-            bool moved=false,down=false,holding=false;
+            bool moved=false,down=false;
+            Action releaseMouse=null;
+            DispatcherTimer delay=null;
+            void FinishPress(){
+                down=false;
+                delay?.Stop();delay=null;
+                var owned=releaseMouse;releaseMouse=null;
+                if(owned!=null){moved=true;owned();}
+            }
             Point point=new Point();
             b.PreviewMouseLeftButtonDown+=(s,e)=>{
+                FinishPress();
                 selected=index;down=true;moved=false;point=e.GetPosition(b);
                 if(HoldMode(c.Pad)&&!selecting&&!ModifiedSelection())
                 {
                     // Hold actions start after a short drag threshold window. A tap never double-fires.
-                    holding=false;
-                    var delay=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(85)};
+                    var pressed=c.Pad;
+                    delay=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(85)};
                     delay.Tick+=(o,args)=>{
-                        delay.Stop();
-                        if(down&&!moved&&b.IsMouseCaptured&&Mouse.LeftButton==MouseButtonState.Pressed&&CanSend())
-                        {holding=true;app.Play(c.Pad);}
+                        if(delay!=o)return;
+                        delay.Stop();delay=null;
+                        if(down&&!moved&&c.Pad==pressed&&HoldMode(pressed)&&b.IsMouseCaptured&&
+                           Mouse.LeftButton==MouseButtonState.Pressed&&CanSend())
+                            releaseMouse=app.PressPad(pressed);
                     };
                     delay.Start();
                 }
             };
             b.PreviewMouseMove+=(s,e)=>{
-                if(!down||holding||moved||e.LeftButton!=MouseButtonState.Pressed)return;
+                if(!down||releaseMouse!=null||moved||e.LeftButton!=MouseButtonState.Pressed)return;
                 var d=e.GetPosition(b)-point;
                 if(Math.Abs(d.X)<SystemParameters.MinimumHorizontalDragDistance&&Math.Abs(d.Y)<SystemParameters.MinimumVerticalDragDistance)return;
                 moved=true;down=false;
@@ -423,13 +434,13 @@ namespace Relay
                     DragDrop.DoDragDrop(b,drag,DragDropEffects.Move);
                 }
             };
-            b.PreviewMouseLeftButtonUp+=(s,e)=>{down=false;if(holding){app.Release(c.Pad);holding=false;moved=true;}};
-            b.LostMouseCapture+=(s,e)=>{down=false;if(holding){app.Release(c.Pad);holding=false;moved=true;}};
+            b.PreviewMouseLeftButtonUp+=(s,e)=>FinishPress();
+            b.LostMouseCapture+=(s,e)=>FinishPress();
             b.Click+=(s,e)=>{
                 if(moved){moved=false;return;}
                 if(!compact&&(selecting||ModifiedSelection())){Mark(index,Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));return;}
                 if(HoldMode(c.Pad))return;
-                if(CanSend()){app.Play(c.Pad);if(HoldMode(c.Pad))app.Release(c.Pad);}
+                if(CanSend())app.Play(c.Pad);
             };
             b.AllowDrop=true;
             b.DragOver+=(s,e)=>{if(e.Data.GetDataPresent("Relay.PadId")){e.Effects=DragDropEffects.Move;e.Handled=true;}};
@@ -589,7 +600,10 @@ namespace Relay
                 case Key.Space:if(!e.IsRepeat)Preview(c.Pad);break;
                 case Key.Enter:
                     if(selecting){if(!e.IsRepeat)Mark(selected,Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));break;}
-                    if(!e.IsRepeat&&CanSend()){app.Play(c.Pad);if(HoldMode(c.Pad))held[e.Key]=c.Pad;}
+                    if(!e.IsRepeat&&!held.ContainsKey(e.Key)&&CanSend()){
+                        var owned=app.PressPad(c.Pad);
+                        if(owned!=null)held[e.Key]=owned;
+                    }
                     break;
                 case Key.Delete:if(!e.IsRepeat)Remove(c.Pad);break;
                 case Key.F2:if(!e.IsRepeat)OpenPad(c.Pad);break;
@@ -601,8 +615,11 @@ namespace Relay
         }
         void KeyReleased(object sender,KeyEventArgs e)
         {
-            Pad pad;if(held.TryGetValue(e.Key,out pad)){app.Release(pad);held.Remove(e.Key);e.Handled=true;}
+            if(held.TryGetValue(e.Key,out var owned)){held.Remove(e.Key);owned();e.Handled=true;}
         }
-        void ReleaseHeld(){foreach(var p in held.Values.ToArray())app.Release(p);held.Clear();}
+        void ReleaseHeld(){
+            var releases=held.Values.ToArray();held.Clear();
+            foreach(var release in releases)release();
+        }
     }
 }

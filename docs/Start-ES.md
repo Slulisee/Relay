@@ -2,7 +2,7 @@
 
 Relay permite reproducir sonidos y cambiar tu voz. Para probarlo a solas basta con unos auriculares. Para enviar la mezcla al chat necesitas Voicemeeter Potato o un cable de audio virtual.
 
-[Descarga para Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.8.3) · [Manual en inglés](Handbook.md) · [Inicio](../README.md)
+[Descarga para Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.8.4) · [Manual en inglés](Handbook.md) · [Inicio](../README.md)
 
 ## Instalación
 
@@ -21,7 +21,7 @@ En **Ajustes de audio → Audio Windows**, selecciona tu micrófono y elige los 
 | Voicemeeter Potato | Solo el micrófono de la entrada física 1 debe ir a B1. Asigna los auriculares a A1. Selecciona Potato y pulsa **Conectar**. | **Voicemeeter Out B1** |
 | Sin Voicemeeter | Instala [VB-CABLE](https://vb-audio.com/Cable/) por separado si hace falta. Elige Audio Windows, el micrófono físico, los auriculares y **CABLE Input** como salida de emisión. | **CABLE Output** |
 
-Pulsa **Probar micrófono**. Guarda silencio durante dos segundos y habla durante cuatro. Según los niveles, elige **Micro izquierdo** o **Micro derecho** y pulsa **Aplicar ruta**. Durante una prueba privada pulsa **Activar B1** o **Emitir**. En **Estudio de voz**, prueba **Radio**. Pulsa **Natural** para recuperar tu voz.
+Cierra las llamadas y detén las emisiones. Deja la salida desactivada y pulsa **Probar micrófono**. Espera a que termine la prueba antes de activar la salida. Guarda silencio durante dos segundos y habla durante cuatro. Según los niveles, elige **Micro izquierdo** o **Micro derecho** y pulsa **Aplicar ruta**. Durante una prueba privada pulsa **Activar B1** o **Emitir**. En **Estudio de voz**, prueba **Radio**. Pulsa **Natural** para recuperar tu voz.
 
 Si ambos canales llevan la misma señal de micrófono, elige el canal izquierdo. Si hay una advertencia de polaridad opuesta, usa un solo canal. Vuelve a comprobarlo tras cambiar el micrófono. **Comprobar B1** también muestra el nivel de entrada de Windows.
 

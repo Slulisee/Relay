@@ -161,7 +161,7 @@ namespace Relay
             string notice="";
             c.Notify+=msg=>notice=msg;
             var tooBig=c.Pads[0].Clone();tooBig.Transcript=new string('x',65535);tooBig.Name="Never committed";
-            c.Save(tooBig);
+            Check(!c.TrySavePad(tooBig),"full database reports a failed pad save to the editor");
             Check(c.Pads[0].Name==old&&notice.Contains("full"),"simulated SQLite full-volume failure rolls back pad, index and in-memory edit");
             run("PRAGMA max_page_count=1000000");
             run("PRAGMA query_only=ON");

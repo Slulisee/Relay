@@ -67,6 +67,8 @@ namespace Relay
         public const string Pair="Both channels carry the same signal. If this is your mic, choose Left mic above and apply the route.";
         public const string Left="Left mic dominates. Choose Left mic above and apply the route to confirm.";
         public const string Right="Right mic dominates. Choose Right mic above and apply the route to confirm.";
+        public const string Disable="Disarm output before checking the microphone.";
+        public const string Waiting="Finish or cancel the microphone check before enabling output.";
         public const string Busy="Finish the microphone check before applying the route.";
         public const string Unmute="Unmute the microphone before checking the channel.";
         public const string Changed="Input changed. Check the microphone again.";
@@ -97,6 +99,18 @@ namespace Relay
             }else nativeInputFrame=null;
             InputSample++;
         }
+        // A successful ARM response can arrive while a previous STATUS is in
+        // flight. Only an observation requested after that ARM can settle it.
+        int armGeneration,observedArmGeneration;
+        internal bool CheckingChannel {get;private set;}
+        internal bool CanCheckChannel=>!connecting&&!closing&&State.Attached&&!State.Muted&&
+            !State.Armed&&armRequests==0&&observedArmGeneration==armGeneration;
+        internal bool BeginChannelCheck(){
+            if(!CanCheckChannel||CheckingChannel)return false;
+            CheckingChannel=true;
+            return true;
+        }
+        internal void EndChannelCheck(){CheckingChannel=false;}
         long? vetoRevision;
         internal bool MonoUnsafe=>vetoRevision.HasValue&&vetoRevision.Value==InputRevision;
         internal void RecordMicAssessment(InputVerdict result){

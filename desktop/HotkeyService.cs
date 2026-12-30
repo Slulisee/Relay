@@ -111,8 +111,11 @@ namespace Relay
             foreach(var p in app.Pads.Where(x=>!String.IsNullOrEmpty(x.Key))){
                 int id=p.Id;
                 Func<Pad> find=()=>app.Pads.FirstOrDefault(x=>x.Id==id);
-                Add(p.Key,()=>{var current=find();if(current!=null)app.Play(current);},
-                    p.Mode=="Hold"||p.Mode=="Hold loop"?new Action(()=>{var current=find();if(current!=null)app.Release(current);}):null);
+                Action release=null;
+                if(p.Mode=="Hold"||p.Mode=="Hold loop"){
+                    Add(p.Key,()=>{var current=find();release=current==null?null:app.PressPad(current);},
+                        ()=>{var owned=release;release=null;owned?.Invoke();});
+                }else Add(p.Key,()=>{var current=find();if(current!=null)app.Play(current);});
             }
             foreach(var scene in opts.Scenes.Where(x=>!String.IsNullOrWhiteSpace(x.Key))){
                 int id=scene.Id;

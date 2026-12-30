@@ -227,7 +227,8 @@ namespace Relay
                 string conflict=KeyConflict(draft.Key,draft.Id);
                 if(conflict!=null){Message("Shortcut already used by "+conflict+". Choose another.");return;}
                 if(app.IsPreview(original))app.StopPreview();
-                app.Save(draft.Clone());ClosePanel();RefreshBoard(false);
+                if(!app.TrySavePad(draft))return;
+                ClosePanel();RefreshBoard(false);
             },"check",Mint,MintInk);
             bool playing=false;
             panelTick=()=>{

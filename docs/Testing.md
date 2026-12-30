@@ -1,6 +1,6 @@
 # Build, tests and remaining work
 
-Relay 0.8.3 is a **Windows x64 preview**. Use these results as examples from specific runs. It has separate simulated-host and hardware tests. No test in the default build opens a real audio callback or arms a real microphone.
+Relay 0.8.4 is a **Windows x64 preview**. Use these results as examples from specific runs. It has separate simulated-host and hardware tests. No test in the default build opens a real audio callback or arms a real microphone.
 
 ## Build from a checkout
 
@@ -24,6 +24,13 @@ The last command opens a separate simulation library and synthetic host. Exit th
 The extensions suite runs 50 [OBS checks](../tests/ObsTests.cs) against a fake WebSocket server on loopback. It requires Node.js 22+ and free loopback port 47632. The VST3 build and packaging retrieve pinned interface headers on first use and check a fixed SHA-256 digest. The Stream Deck packaging command installs a pinned Elgato CLI under build. For the optional Windows ML comparison see [voice test requirements](Voices.md). FFmpeg with libopus and a Windows desktop speech recognizer enable the optional codec and dictation checks.
 
 Packaging creates `dist\RelaySetup.exe`, a portable ZIP and SHA256SUMS.txt. The Stream Deck plugin is separate and included in the hashes if built first. Build the installer from a clean checkout. The installer refuses a staging payload whose file list disagrees with its allowlist.
+
+## 0.8.4 holds, capture and calibration
+
+- [Held pad tests](../tests/PadHoldTests.cs) use generated audio. Two inputs can control the same pad. Check that release, cooldown, an unfinished load, a delayed start, a new scene, mute and reconnect all respect the original press. A missing note-off or unplug on a physical controller needs a separate trial.
+- [WAV commit tests](../native/tests/MixExportTests.cpp) interrupt a file after flushing the samples, before publishing it. The engine rechecks the recording ticket, route and owner. A rejected export closes its staged file with deletion pending. This does not guarantee secure erasure on storage.
+- [Channel checks](../tests/InputCalibrationTests.cs) exercise a live route, pending arm requests, the wait for fresh status, cancellation on close, invalidation and opposite polarity using synthetic meter windows. The test never opens hardware.
+- [Keyboard checks](../tests/KeyboardTests.cs) inspect the pad menu, its commands and focus behavior. [Storage tests](../tests/StorageFaultTests.cs) limit SQLite pages in a disposable library to trigger a failed save without filling a disk.
 
 ## 0.8.3 scenes and search
 
