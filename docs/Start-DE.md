@@ -2,7 +2,7 @@
 
 Mit Relay kannst du Sounds über dein Mikrofon abspielen und deine Stimme verändern. Zum Ausprobieren reichen Kopfhörer. Für den Sprachchat brauchst du Voicemeeter Potato oder ein virtuelles Audiokabel.
 
-[Download für Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.9.1) · [Handbuch auf Englisch](Handbook.md) · [Zurück zur Übersicht](../README.md)
+[Download für Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.9.2) · [Handbuch auf Englisch](Handbook.md) · [Zurück zur Übersicht](../README.md)
 
 ## Installation
 
@@ -31,7 +31,29 @@ Zeigen beide Kanäle dasselbe Mikrofonsignal, wähle **Mikro links**. Bei einer 
 
 **Alles stoppen** beendet die Sounds. Das Mikrofon kann weiterhin zu hören sein. Für eine sichere Stummschaltung nutze den Schalter am Mikrofon oder den B1-Master in Potato. Eine Aufnahme des Desktops kann auch die Vorschau erfassen.
 
-## Relay 0.9.1 · Nach einem Absturz
+## Relay 0.9.2 · Meine Klangfarben
+
+1. Lass die Live-Ausgabe ausgeschaltet und öffne **Stimmstudio → Meine Klangfarben**. Oben siehst du das aktive Profil für **Mein Klang**. Möchtest du ein ungespeichertes Profil behalten, wähle **Kopie speichern**, gib einen Namen ein und klicke auf **Speichern**.
+2. Wähle **Mein Klang trainieren**. Nutze zwei verschiedene Aufnahmen desselben Satzes von jeweils 3–120 Sekunden, deine eigene Stimme und eine Referenz, die du verwenden darfst. Klicke auf **Lokal trainieren**. Eine vorhandene Datei mit der Endung `.rvcprofile` lädst du über **Profil importieren**. Beides ersetzt das aktive Profil. Speichere das Ergebnis als benannte Kopie.
+3. Verbinde den Kopfhörer als Monitor. Markiere eine gespeicherte Klangfarbe und wähle **Vorhören**. Suche ein Sprach-Pad von 0,4 bis 60 Sekunden nach Name oder `#ID`. Wähle das Pad und klicke auf **Vorhören**. Mit **Vorhören beenden** stoppst du die Wiedergabe. Das aktive Profil bleibt unverändert.
+4. **Aktivieren** legt das Profil für **Mein Klang** fest. Die Ausgabe bleibt aus. Ist die Ausgabe bereits aktiv, ändert **Live nutzen** nach deiner Bestätigung die Stimme, die andere hören. Prüfe nach einem Wechsel die aktuelle Stimme. **Exportieren** sichert die markierte Kopie. **Entfernen** löscht nach Bestätigung nur die gespeicherte Kopie.
+
+[Bilder und Anleitung auf Englisch](Handbook.md#my-timbres)
+
+## Handy-Steuerung
+
+Die Steuerung ist beim Start aus. Nutze sie nur in einem vertrauenswürdigen privaten Netz. Handy und PC müssen im selben IPv4-Subnetz sein. Das Handy verbindet sich per WLAN, der PC per WLAN oder Netzwerkkabel. Die Tests liefen mit einer Simulation. Echte Android- und iOS-Geräte wurden noch nicht geprüft.
+
+1. Lass die Ausgabe aus. Öffne am PC **Einstellungen → Fernsteuerung → Handy koppeln** oder das Handysymbol oben. Wähle die passende PC-Adresse und **Kopplung starten**. Relay nutzt für diese Sitzung lokal HTTPS auf TCP-Port **47633**. Die Firewall bleibt unverändert. Richte keine Portfreigabe ins Internet ein.
+2. Scanne den QR-Code am eigenen PC oder gib die HTTPS-Adresse im Handy-Browser ein. Relay erstellt für jede Sitzung ein selbstsigniertes TLS-Zertifikat. Öffne im Browser die Zertifikatsdetails und vergleiche **alle 64 Zeichen des SHA-256-Fingerabdrucks** mit den beiden Zeilen auf dem PC. **Kannst du die Angaben nicht prüfen, blockiert der Browser die Verbindung oder weicht ein Zeichen ab, wähle Kopplung abbrechen.** Installiere kein Stammzertifikat und schalte keine Schutzfunktion aus.
+3. Stimmen alle Zeichen überein, wähle am PC **Code anzeigen**. Gib die acht Ziffern auf dem Handy ein und tippe auf **Verbinden**. Nach zwei Minuten oder fünf Fehlversuchen musst du neu koppeln. Halte den Code aus Streams und Bildschirmfreigaben heraus.
+4. Das Handy kann Pad-Namen lesen und suchen. Bei aktiver Ausgabe kannst du Sounds starten und mit bestätigtem Mikrofonkanal die Stimme wechseln. Im Modus „Nur Pads“ ist der Stimmwechsel gesperrt. **Stoppen** beendet Sounds, **Stumm** schaltet die Relay-Ausgabe stumm. Nur der PC kann die Ausgabe aktivieren oder die Stummschaltung aufheben.
+
+Pro Sitzung hat ein Handy Zugriff. Zum Beenden wähle am PC **Zugriff widerrufen**. Das Schließen des Bereichs lässt die Verbindung bestehen. Sie endet nach zwei Minuten ohne Kontakt, spätestens nach acht Stunden oder beim Beenden von Relay.
+
+Für den PC-Browser, Stream Deck oder Android über USB bleibt **Fernsteuerung → Dieser PC und USB → Brücke starten** separat verfügbar. Die lokale Brücke verwendet Port **47632** und ein eigenes Sitzungstoken. **Brücke stoppen** beendet den WLAN-Zugriff nicht. [Kopplung mit Bildern](Handbook.md#phone-remote) · [USB-Anleitung auf Englisch](Remote.md)
+
+## Nach einem Absturz
 
 **Schalte zuerst das Mikrofon direkt am Gerät stumm.** Beende Anrufe und Streams. Wenn auch die Audio-Engine ausfällt oder Potato neu startet, kann dein Mikrofon wieder ungefiltert auf B1 zu hören sein.
 

@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -12,14 +13,7 @@ namespace Relay
     public sealed partial class MainWindow
     {
         bool learning;
-        static string ActiveProfile
-        {
-            get {
-                var root=Environment.GetEnvironmentVariable("RELAY_DATA");
-                if(String.IsNullOrWhiteSpace(root))root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Relay");
-                return Path.Combine(Path.GetFullPath(root),"Profiles","Active.rvcprofile");
-            }
-        }
+        string ActiveProfile=>app.ActiveTimbrePath;
         static string QuotePath(string path)
         {
             if(String.IsNullOrWhiteSpace(path)||path.Contains("\""))throw new ArgumentException("Choose a local file.");
@@ -27,7 +21,7 @@ namespace Relay
             if(path.StartsWith(@"\\",StringComparison.Ordinal))throw new ArgumentException("Copy the sample to local storage first.");
             return "\""+path+"\"";
         }
-        async Task<string> RunTrainer(string args)
+        async Task<string> RunTrainer(string args,CancellationToken cancel=default,string workingLibrary=null)
         {
             string exe=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"RelayNeural.exe");
             if(!File.Exists(exe))throw new IOException("RelayNeural.exe is missing from this installation.");
@@ -37,10 +31,14 @@ namespace Relay
                     UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=Path.GetDirectoryName(exe),
                     RedirectStandardError=true,RedirectStandardOutput=true
                 };
+                child.StartInfo.EnvironmentVariables["RELAY_DATA"]=workingLibrary??app.Root;
                 child.Start();
                 var err=child.StandardError.ReadToEndAsync();var output=child.StandardOutput.ReadToEndAsync();
                 int timeout=args.StartsWith("--train ",StringComparison.Ordinal)?120000:15000;
-                bool done=await Task.Run(()=>child.WaitForExit(timeout));
+                bool done;
+                using(cancel.Register(()=>{try{if(!child.HasExited)child.Kill();}catch(InvalidOperationException){}catch(System.ComponentModel.Win32Exception){}}))
+                    done=await Task.Run(()=>child.WaitForExit(timeout));
+                cancel.ThrowIfCancellationRequested();
                 if(!done){child.Kill();throw new TimeoutException("Profile preparation timed out.");}
                 string message=(await err).Trim();
                 string report=(await output).Trim();
@@ -48,73 +46,100 @@ namespace Relay
                 return report;
             }
         }
-        void OpenTraining()
-        {
+        async Task InstallTimbrePackage(string path,string digest,CancellationToken cancel,string approved){
+            cancel.ThrowIfCancellationRequested();
+            if(Live.Armed)throw new InvalidOperationException(TimbreDisarm);
+            string scratch=Path.Combine(app.Root,"Cache","package-"+Guid.NewGuid().ToString("N"));
+            string staged=new TimbreStore(scratch).Active;
+            try{
+                await RunTrainer("--activate-pack "+QuotePath(path)+" "+digest,cancel,scratch);
+                cancel.ThrowIfCancellationRequested();
+                await app.InstallTimbreAsync(staged,approved);
+            }finally{
+                try{
+                    File.Delete(staged);
+                    Directory.Delete(Path.GetDirectoryName(staged));
+                    Directory.Delete(scratch);
+                }catch(IOException){}catch(UnauthorizedAccessException){}
+            }
+        }
+        string ChooseTrainingAudio(string label){
+            var dlg=new OpenFileDialog{Title=Loc.Text(label),Filter=AudioFilter};
+            return dlg.ShowDialog(this)==true?dlg.FileName:null;
+        }
+        // Train into an unpublished scratch file. A later arm, panel change or
+        // trainer failure cannot silently replace the profile in active use.
+        async Task TrainTimbre(string source,string reference,CancellationToken cancel,string approved){
+            await app.Offline.Ready(cancel);
+            cancel.ThrowIfCancellationRequested();
+            if(Live.Armed)throw new InvalidOperationException(TimbreDisarm);
+            var dir=Directory.CreateDirectory(Path.Combine(app.Root,"Cache"));
+            string scratch=Path.Combine(dir.FullName,"train-"+Guid.NewGuid().ToString("N")+".rvcprofile");
+            try{
+                await RunTrainer("--train "+QuotePath(source)+" "+QuotePath(reference)+" "+QuotePath(scratch),cancel);
+                cancel.ThrowIfCancellationRequested();
+                if(Live.Armed)throw new InvalidOperationException(TimbreDisarm);
+                await app.InstallTimbreAsync(scratch,approved);
+            }finally{if(File.Exists(scratch))File.Delete(scratch);}
+        }
+        void TrainingPanel(Func<string,bool> confirm,Func<string,string> choose){
             var panel=PanelView("Train my timbre");
-            var lifetime=new System.Threading.CancellationTokenSource();
-            panelCleanup=()=>{lifetime.Cancel();lifetime.Dispose();};
-            Add(panel,Btn("Voice lab",OpenVoiceLab,"wave",LilacDim,Lilac),0);
-            Add(panel,Note("Compare local voices, adjust formants or import a voice package.",Muted,12),5);
-            Add(panel,Note("Learn a local voice color from two 3–120 second recordings. Use your own voice as the source, plus a reference you have permission to use. Read the same phrase in both clips with no music or background effects."),0);
+            var lifetime=new CancellationTokenSource();
+            bool closed=false;
+            panelCleanup=()=>{closed=true;lifetime.Cancel();lifetime.Dispose();};
+            Add(panel,Note("Use two recordings of the same phrase, 3–120 seconds each. Record your own voice and choose a reference you have permission to use. Avoid music and background effects.",Ink),0);
             string source="",reference="";
-            Func<string,Action<string>,Button> sample=(label,set)=>{
-                var b=Btn("Choose audio…",null);
-                b.Click+=(s,e)=>{
-                    var dlg=new OpenFileDialog{Title=Loc.Text(label),Filter=AudioFilter};
-                    if(dlg.ShowDialog(this)!=true)return;
-                    set(dlg.FileName);b.Content=Loc.Raw(Path.GetFileName(dlg.FileName),13,Ink);b.ToolTip=dlg.FileName;
+            Button Sample(string id,string label,Action<string> assign){
+                var button=TimbreButton(id,"Choose audio…");
+                Ui.Name(button,label);
+                button.Click+=(s,e)=>{
+                    var path=choose(label);
+                    if(String.IsNullOrEmpty(path))return;
+                    assign(path);
+                    button.Content=Loc.Raw(Path.GetFileName(path),13);
+                    Loc.RawAction(button,Loc.Text(label)+" · "+Path.GetFileName(path),path);
                 };
-                return b;
-            };
-            Add(panel,Labeled("Source · original mic",sample("Source recording",x=>source=x)));
-            Add(panel,Labeled("Reference · desired color",sample("Reference recording",x=>reference=x)));
-            var note=Note(File.Exists(ActiveProfile)?"An active profile exists. Export it first to keep a copy.":"No active voice profile.",Muted);
-            Add(panel,note);
-            var train=Btn("Train locally",null,"wave",Mint,MintInk);
-            var load=Btn("Import profile",null);
-            var save=Btn("Export profile",null);
-            Section(panel,"Profile files");
-            Add(panel,Pair(load,save));
-            Add(panel,Note("Training and import replace My timbre. The profile stores learned parameters locally. Reselect My timbre after changing it."));
-            const string filter="Relay voice profile|*.rvcprofile";
-            Func<string,Task> run=async args=>{
-                if(learning)return;
-                if(File.Exists(ActiveProfile)&&!Confirm("Replace your current My timbre profile?"))return;
-                try
-                {
-                    learning=true;
-                    load.IsEnabled=train.IsEnabled=save.IsEnabled=false;
-                    note.Text="Preparing your profile locally…";note.Foreground=B(Lilac);
-                    Directory.CreateDirectory(Path.GetDirectoryName(ActiveProfile));
-                    await app.Offline.Ready(lifetime.Token);
-                    var result=await RunTrainer(args);
-                    note.Text="Profile ready. Select My timbre in Voice studio.";note.Foreground=B(Mint);
-                    note.ToolTip=result;Message(note.Text);
+                return button;
+            }
+            var original=Sample("Source","Source recording",x=>source=x);
+            var target=Sample("Reference","Reference recording",x=>reference=x);
+            Add(panel,Labeled("Source · original mic",original));
+            Add(panel,Labeled("Reference · desired color",target));
+            Add(panel,Note("Training runs on this PC and replaces the active profile. Saved copies stay in your library."));
+            var note=Note("",Gold);Ui.LiveRegion(note);
+            var train=TimbreButton("Train","Train locally",null,Mint,MintInk);
+            var back=TimbreButton("Back","My timbres");
+            back.Click+=(s,e)=>OpenTraining();
+            Footer(Col(note,Space(Pair(back,train,8),0,6)));
+            bool armed=false;
+            panelTick=()=>{
+                if(armed!=Live.Armed){
+                    armed=Live.Armed;
+                    note.Text=armed?TimbreDisarm:"";
+                    note.Foreground=B(Gold);Ui.Announce(note);
                 }
-                catch(OperationCanceledException){}
-                catch(Exception ex){note.Text=ex.Message;note.Foreground=B(Red);Message(ex.Message);}
-                finally{learning=false;load.IsEnabled=train.IsEnabled=true;save.IsEnabled=File.Exists(ActiveProfile);}
+                original.IsEnabled=target.IsEnabled=!learning;
+                train.IsEnabled=!learning&&!armed;
             };
             train.Click+=async(s,e)=>{
-                if(!File.Exists(source)||!File.Exists(reference)){note.Text="Choose both recordings first.";return;}
-                try {await run("--train "+QuotePath(source)+" "+QuotePath(reference)+" "+QuotePath(ActiveProfile));}
-                catch(Exception ex){Message(ex.Message);}
+                if(learning||closed||Live.Armed)return;
+                if(!File.Exists(source)||!File.Exists(reference)){
+                    note.Text="Choose both recordings first.";Ui.Announce(note);return;
+                }
+                try{
+                    learning=true;panelTick();
+                    var previous=await app.ListTimbresAsync();
+                    if(closed||Live.Armed)return;
+                    if(previous.HasActive&&!confirm(Loc.Text(previous.ActiveSaved?"Replace your current My timbre profile?":TimbreReplace)))return;
+                    if(closed||Live.Armed)return;
+                    note.Text="Preparing your profile locally…";note.Foreground=B(Lilac);Ui.Announce(note);
+                    await TrainTimbre(source,reference,lifetime.Token,previous.HasActive?previous.ActiveId:null);
+                    if(!closed){learning=false;OpenTraining();}
+                }catch(OperationCanceledException){}
+                catch(Exception ex){if(!closed){note.Text=ex.GetBaseException().Message;note.Foreground=B(Red);Ui.Announce(note);}}
+                finally{learning=false;panelTick?.Invoke();}
             };
-            load.Click+=async(s,e)=>{
-                var dlg=new OpenFileDialog{Title=Loc.Text("Activate local voice profile"),Filter=filter};
-                if(dlg.ShowDialog(this)!=true)return;
-                try {await run("--activate "+QuotePath(dlg.FileName));}
-                catch(Exception ex){Message(ex.Message);}
-            };
-            save.Click+=(s,e)=>{
-                var dlg=new SaveFileDialog{Title=Loc.Text("Export voice profile"),FileName="My timbre",Filter=filter,DefaultExt=".rvcprofile",AddExtension=true,OverwritePrompt=true};
-                if(dlg.ShowDialog(this)!=true)return;
-                try {File.Copy(ActiveProfile,dlg.FileName,true);Message("Saved a copy of My timbre.");}
-                catch(Exception ex){Message(ex.Message);}
-            };
-            save.IsEnabled=File.Exists(ActiveProfile)&&!learning;
-            train.IsEnabled=load.IsEnabled=!learning;
-            Footer(Pair(Btn("Voice studio",OpenStudio),train));
+            panelTick();
         }
     }
 }

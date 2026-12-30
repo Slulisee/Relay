@@ -11,10 +11,30 @@ namespace Relay
         bool remoteHooked;
         void OpenRemote()
         {
-            if(!remoteHooked){Closed+=(s,e)=>remote?.Dispose();remoteHooked=true;}
+            HookRemoteShutdown();
             var panel=PanelView("Remote control");
             bool active=remote!=null&&!remote.Closed;
-            Add(panel,T(active?"Bridge running":"Bridge off",20,active?Mint:Ink,true),0);
+            var phone=Btn("",OpenPhone,"phone",Tile,Ink,"Phone remote");
+            phone.HorizontalContentAlignment=HorizontalAlignment.Stretch;
+            phone.Padding=new Thickness(12,0,12,0);
+            System.Windows.Automation.AutomationProperties.SetAutomationId(phone,"OpenPhone");
+            string prior=null;
+            void ShowPhone(){
+                string state=PhoneState;
+                if(prior==state)return;
+                prior=state;
+                phone.Content=Split(Row(Icon(phonePaired?"phone-ready":"phone",Mint),Space(T(state,14,Ink,true),9)),
+                    Icon("arrow",Muted));
+                Ui.Name(phone,"Phone remote · "+state);
+            }
+            ShowPhone();Add(panel,phone,0);
+            Add(panel,Note("The local bridge and phone pairing run independently. Both start off.",Muted,12),6);
+            Section(panel,"This PC and USB");
+            Add(panel,T(active?"Bridge running":"Bridge off",20,active?Mint:Ink,true),6);
+            panelTick=()=>{
+                ShowPhone();
+                if(active&&remote!=null&&remote.Closed)OpenRemote();
+            };
             Add(panel,Note("Control pads and voices from a browser on this PC, Stream Deck or an Android phone over USB. Live output and unmute stay on this PC."));
             Action toggle=()=>{
                 if(active){remote.Dispose();remote=null;OpenRemote();return;}
@@ -43,7 +63,6 @@ namespace Relay
                     catch(Exception){Message("Open "+RemoteBridge.Address+" in your browser.");}
                 },"link"));
                 Add(panel,Note("Enter the token in the browser or paste it into your Stream Deck action. The bridge stops when you quit Relay. Closing this panel keeps it running.",Muted,12));
-                panelTick=()=>{if(session.Closed&&remote==session)OpenRemote();};
             }
             Section(panel,"Android over USB");
             Add(panel,Note("With an authorized Android debugging connection to this PC, run this command in a terminal.",Muted,12),2);
@@ -51,7 +70,6 @@ namespace Relay
             command.IsReadOnly=true;
             Add(panel,Field(command));
             Add(panel,Note("Open "+RemoteBridge.Address+" on the phone and enter the token. To remove the forwarding, run adb reverse --remove tcp:47632.",Muted,12));
-            Add(panel,Note("Localhost only. No account, firewall change or Wi-Fi listener. The bridge starts off every time Relay opens.",Lilac,12));
         }
     }
 }

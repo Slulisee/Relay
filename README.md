@@ -4,13 +4,13 @@
 
 A free Windows soundboard and live voice changer. Preview a clip in your headphones, perform it through your chat mic, and get back to a clean voice with one key. No account, subscription or cloud processing.
 
-**[Download the Windows x64 preview](https://github.com/Slulisee/Relay/releases/tag/v0.9.1)** · [Installation and handbook](docs/Handbook.md) · [What's been tested](docs/Testing.md) · [MIT license](LICENSE)
+**[Download the Windows x64 preview](https://github.com/Slulisee/Relay/releases/tag/v0.9.2)** · [Installation and handbook](docs/Handbook.md) · [What's been tested](docs/Testing.md) · [MIT license](LICENSE)
 
 ![Relay's eight starter pads in the Paper theme, rendered in the offline test harness](docs/images/board.png)
 
 ## First sound in headphones
 
-1. Get **RelaySetup.exe** from [Releases](https://github.com/Slulisee/Relay/releases/tag/v0.9.1) and choose **Install Relay**. The installer follows Windows and has a four-language selector. The preview is unsigned. Checksums and a portable ZIP are included with the release.
+1. Get **RelaySetup.exe** from [Releases](https://github.com/Slulisee/Relay/releases/tag/v0.9.2) and choose **Install Relay**. The installer follows Windows and has a four-language selector. The preview is unsigned. Checksums and a portable ZIP are included with the release.
 2. Open **Audio setup → Windows audio**. Choose headphones for the monitor and leave the broadcast output empty. Click **Connect** in the panel.
 3. Click the **headphones** on Glass ping. You should hear a short cue locally. Use **Enable Local** to play the board without a broadcast device.
 
@@ -26,7 +26,17 @@ A free Windows soundboard and live voice changer. Preview a clip in your headpho
 
 Run **Check microphone**, select the correct voice channel and apply the route. Enable the output only when ready. An ordinary pad press now sends audio. The headphones button remains local. **Stop sounds** stops clips, **Clean** removes voice processing. Use a hardware or mixer master mute for privacy because the original Potato mic can return on disconnect.
 
-## New in 0.9.1
+## New in 0.9.2
+
+**Use your phone as a controller.** Click the phone icon or open **Preferences → Remote control → Pair a phone**. Choose this PC’s private address, start pairing and follow the [certificate and pairing steps](docs/Remote.md#pair-a-phone-on-wi-fi). The QR code contains only a local address. Tap a voice shortcut, hold a pad or stop playback from the browser. Enable output and unmute on the PC.
+
+<img src="docs/images/phone.png" width="270" alt="Relay phone controller in Paper with the eight starter sounds and three voice shortcuts"> <img src="docs/images/phone-dark.png" width="270" alt="The same phone board with dark appearance">
+
+**Keep several personal voices.** In **Voice studio → My timbres**, name and save the current sound, preview a different one with a pad and confirm a switch. Training and import use a temporary copy. Your voice library stays on this PC unless you export a profile.
+
+**Know what was checked.** The [tests](docs/Testing.md) cover real encrypted requests on this PC and touch input in a desktop browser. Physical phones, browser certificate details and your network’s firewall still need a device check. The desktop and phone can also use the existing [Android USB route](docs/Remote.md#android-over-usb).
+
+## Recovery in 0.9.1
 
 **Recover a muted B1 session after a desktop crash.** If the audio engine survives with live output or App mute on, it stops playback and keeps B1 muted. Open **Audio setup → Recover while muted**. Relay checks the microphone, headphones and audio clock without releasing the Potato insert. Unmute and enable B1 separately when ready. [See the recovery guide](docs/Handbook.md#recover-after-a-desktop-crash).
 

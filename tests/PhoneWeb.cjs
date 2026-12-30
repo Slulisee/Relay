@@ -1,0 +1,78 @@
+// Optional headless Chromium acceptance. Invoke through PhoneTests.ps1 -BrowserScript tests/PhoneWeb.cjs.
+// The test has its own loopback-only certificate and a disposable simulated library.
+'use strict';
+const fs=require('node:fs');
+const path=require('node:path');
+const assert=require('node:assert/strict');
+const {chromium}=require('playwright');
+const code=fs.readFileSync(0,'utf8').trim();
+const base='https://127.0.0.1:47633';
+async function run(){
+  const browser=await chromium.launch({executablePath:process.env.RELAY_TEST_BROWSER,headless:true,
+    args:['--disable-background-networking','--disable-sync','--disable-component-update','--no-default-browser-check']});
+  const dir=process.env.RELAY_TEST_FRAMES;
+  if(dir)fs.mkdirSync(dir,{recursive:true});
+  try{
+    const c=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width:393,height:852},hasTouch:true,isMobile:true,locale:'en-US',colorScheme:'light'});
+    const p=await c.newPage();p.setDefaultTimeout(5500);
+    const errors=[];
+    await c.route('**/*',r=>new URL(r.request().url()).origin===base?r.continue():r.abort());
+    p.on('pageerror',e=>errors.push(e.message));
+    const capture=async (name,fullPage=false)=>{
+      if(dir)await p.screenshot({path:path.join(dir,name+'.png'),fullPage});
+      const stats=await p.evaluate(()=>({width:document.documentElement.scrollWidth,inner:window.innerWidth,small:
+        [...document.querySelectorAll('button,input,select')].filter(el=>el.offsetWidth&&el.offsetHeight<44).map(el=>el.id||el.textContent)}));
+      assert(stats.width<=stats.inner,'content overflow '+name);assert.deepEqual(stats.small,[]);
+    };
+    for(const lang of ['de','es','fr']){
+      const test=await c.newPage();
+      await test.addInitScript(locale=>Object.defineProperty(navigator,'language',{get:()=>locale}),lang);
+      await test.goto(base);assert.equal(await test.locator('html').getAttribute('lang'),lang);
+      await test.close();
+    }
+    await p.goto(base);
+    await capture('pair');
+    assert.equal(await p.locator('#token').getAttribute('inputmode'),'numeric');
+    assert(!p.url().includes(code));
+    await p.locator('#token').fill(code);await p.tap('#join');
+    await p.waitForSelector('#pads button');assert.equal(await p.locator('#pads button').count(),8);
+    assert.equal(await p.locator('#voice option').count(),26);
+    assert.equal(await p.locator('#token').inputValue(),'');
+    assert(await p.evaluate(()=>localStorage.length===0&&sessionStorage.length===0));
+    await capture('phone');await capture('phone-full',true);
+    await p.tap('#theme');await capture('dark');
+    await p.tap('#theme');
+    for(const [width,height] of [[320,568],[844,390],[810,1080]]){
+      await p.setViewportSize({width,height});await capture('size-'+width);
+    }
+    await p.setViewportSize({width:393,height:852});
+    console.log('PASS Four locales, phone pairing, 320px, 393px, tablet, landscape, light and dark, no browser token storage');
+    await p.tap('#shortcuts button:nth-child(2)');
+    await p.waitForFunction(()=>document.querySelector('#current').textContent==='Giant');
+    await p.selectOption('#voice','4');
+    await p.waitForFunction(()=>document.querySelector('#current').textContent==='Automaton');
+    await p.tap('#clean');
+    await p.waitForFunction(()=>document.querySelector('#current').textContent==='Clean');
+    await p.tap('#find');await p.fill('#filter','airlock');
+    assert.equal(await p.locator('#pads button:visible').count(),1);
+    await p.tap('#find');
+    const pad=p.locator('#pads button').first(),box=await pad.boundingBox();
+    const session=await c.newCDPSession(p);
+    const touch=(type,y)=>session.send('Input.dispatchTouchEvent',{type,touchPoints:y?[{x:box.x+36,y}]:[]});
+    await touch('touchStart',box.y+55);
+    await p.waitForSelector('#pads [aria-pressed=true]');
+    await capture('held');
+    await touch('touchEnd');
+    await p.waitForSelector('#pads [aria-pressed=true]',{state:'detached'});
+    await p.waitForFunction(()=>document.querySelector('#current').textContent==='Clean');
+    await p.tap('#stop');
+    await p.tap('#mute');
+    await p.waitForFunction(()=>document.querySelector('#status').textContent==='Muted');
+    assert(await p.locator('#voice').isDisabled());assert(await pad.isDisabled());
+    await p.tap('#disconnect');await p.waitForSelector('#pair');
+    assert.equal(await p.locator('#pads button').count(),0);
+    console.log('PASS Pinned and selected voices, clean, search, real touch press and release, stop, mute, disconnect');
+    assert.deepEqual(errors,[]);
+  }finally{await browser.close();}
+}
+run().catch(e=>{console.error(e.message.replaceAll(code,'[redacted]'));process.exitCode=1;});

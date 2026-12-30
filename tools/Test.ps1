@@ -71,9 +71,13 @@ if($LASTEXITCODE){throw 'Mix snapshot tests failed'}
 & "$root\tests\PadPlaybackTests.ps1" -Config Release
 & "$root\tests\RouteCheckTests.ps1" -Config Release
 & "$root\tests\VoiceLabTests.ps1"
+& "$root\tests\TimbreLibraryTests.ps1"
+& "$root\tests\TimbreUiTests.ps1"
+& "$root\native\tests\WorkerWake.ps1"
 if($Extensions){
     & "$root\tests\ObsTests.ps1"
     & "$root\tests\RemoteTests.ps1" -RequireWeb
+    & "$root\tests\PhoneTests.ps1"
     & "$root\tests\VstTests.ps1"
     & node --test "$root\streamdeck\test.cjs"
     if($LASTEXITCODE){throw 'Stream Deck checks failed'}

@@ -124,7 +124,7 @@ namespace Relay
                     WriteOrder();db.Set("seed","1");
                 });
             }
-            if(db.Read("release")!="0.9.1")db.Set("release","0.9.1");
+            if(db.Read("release")!="0.9.2")db.Set("release","0.9.2");
             PrimeSearch();
             buildShell?.Invoke();
         }
@@ -156,9 +156,11 @@ namespace Relay
         }
         void StartChild(){
             var exe=EnginePath;
-            SetEngine(Process.Start(new ProcessStartInfo(exe,EngineArgs()){
+            var start=new ProcessStartInfo(exe,EngineArgs()){
                 UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=Path.GetDirectoryName(exe)
-            })??throw new IOException("Could not start the audio engine."));
+            };
+            start.EnvironmentVariables["RELAY_DATA"]=Root;
+            SetEngine(Process.Start(start)??throw new IOException("Could not start the audio engine."));
             // Same library, same executable, same process lifetime. A stale
             // record is never enough to grant access by the pipe name alone.
             engineLease.Position=0;

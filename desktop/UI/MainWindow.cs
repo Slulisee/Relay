@@ -131,9 +131,11 @@ namespace Relay
                 else app.Mute(!Live.Muted);
             },"mute",Tile,Ink);
             pin=Btn("",()=>{S.Topmost=!S.Topmost;Topmost=S.Topmost;app.ApplySettings();UpdateStatus(true);},"pin",Clear,Muted,"Always on top");
+            phoneButton=Btn("",OpenPhone,"phone",Clear,Muted,"Phone remote");
+            AutomationProperties.SetAutomationId(phoneButton,"PhoneRemote");
             miniBtn=Btn("",ToggleCompact,"compact",Clear,Muted,"Toggle compact board  ·  Ctrl+M");
             settingsBtn=Btn("",OpenSettings,"tune",Clear,Muted,"Mixer and preferences");
-            Put(g,Row(arm,Space(mute,8),Space(pin,10),miniBtn,settingsBtn),2);
+            Put(g,Row(arm,Space(mute,8),Space(phoneButton,10),pin,miniBtn,settingsBtn),2);
             header=Box(g,Bg,0,0);header.Padding=new Thickness(25,18,23,14);
             Ui.Dock(chrome,header);
         }
@@ -151,12 +153,12 @@ namespace Relay
                 b.Tag=i;favorites.Add(b);f.Children.Add(Space(b,6));
                 if(slot!=0)WireVoiceButton(b,()=>(int)b.Tag);
             }
-            more=Btn("",OpenStudio,"more",Tile,Muted,"All voices and custom presets");f.Children.Add(Space(more,6));
+            more=Btn("",OpenStudio,"more",Clear,RailSoft,"All voices and custom presets");f.Children.Add(Space(more,6));
             Put(g,f,1);
             listen=Btn("Listen",ToggleListen,"mic",Tile,Muted,"Monitor the microphone locally");
             monitor=Btn("Monitor",ToggleMonitor,"phones",LilacDim,Lilac,"Hear live pads on your monitor");
             Put(g,Row(listen,Space(monitor,7)),2);
-            voiceArea=Box(g,Tile,5,8);
+            voiceArea=Box(g,Rail,6,10);
             Ui.Dock(chrome,Space(voiceArea,25,0,25));
         }
         void BuildTransport()
@@ -303,7 +305,7 @@ namespace Relay
                 foreach(var b in favorites)
                 {
                     bool current=(int)b.Tag==s.Voice;
-                    b.Background=B(current?Ink:Clear);b.Foreground=B(current?Bg:Ink);
+                    b.Background=B(current?Bright:Clear);b.Foreground=B(current?Rail:Bright);
                     b.BorderBrush=B(Clear);
                     int idx=(int)b.Tag;
                     b.IsEnabled=app.CanUseMic;
@@ -324,9 +326,9 @@ namespace Relay
                 Loc.Tip(listen,StripMuted?Controller.MutedStripNotice:canListen?"Monitor the microphone locally":"Listen needs a selected mic channel and live output. Try my voice works with output off.");
                 ToolTipService.SetShowOnDisabled(listen,true);
                 wasListen=S.Listen;wasMonitor=S.Monitor;
-                Look(listen,"Listen","mic",S.Listen?LilacDim:Tile,S.Listen?Lilac:Muted);
+                Look(listen,"Listen","mic",S.Listen?LilacDim:Clear,S.Listen?Lilac:RailSoft);
                 Ui.Name(listen,"Listen · "+(S.Listen?"On":"Off"));
-                Look(monitor,S.Monitor?"Monitor on":"Monitor off","phones",S.Monitor?LilacDim:Tile,S.Monitor?Lilac:Muted);
+                Look(monitor,S.Monitor?"Monitor on":"Monitor off","phones",S.Monitor?RailMid:Clear,S.Monitor?Bright:RailSoft);
             }
             bool reviewChanged=wasReviewPending!=app.HasCaptureReview;
             if(force||recording!=wasRecording||reviewChanged||wasAppReplay!=app.AppReplayActive)
@@ -473,7 +475,10 @@ namespace Relay
             Ui.Show(listen,w>=820); Ui.Show(monitor,w>=685);Ui.Show(more,w>=690);
             for(int i=0;i<favorites.Count;i++)Ui.Show(favorites[i],i<n);
             bool overflow=Live.Voice!=0&&!favorites.Take(n).Any(b=>(int)b.Tag==Live.Voice);
-            Look(voiceBtn,overflow?VoiceName(Live.Voice):"Voice studio","wave",overflow?MintDim:Clear,overflow?Mint:Muted);
+            string caption=overflow?VoiceName(Live.Voice):"Voice studio";
+            voiceBtn.Background=B(overflow?RailMid:Clear);
+            voiceBtn.Content=Row(Icon("wave",Brand,22),Space(T(caption,14,Bright,true),9));
+            Ui.Name(voiceBtn,caption);
         }
         double WindowWidth(){return chrome.ActualWidth>0?chrome.ActualWidth:ActualWidth>0?ActualWidth:Width;}
         bool Side(double w){return !compact&&S.Sidebar&&w>=1010;}
@@ -484,7 +489,7 @@ namespace Relay
             bool rail=Side(w);Ui.Show(sidebar,rail);if(rail)w-=sidebar.Width;
             Ui.Show(product,!compact&&w>765);Ui.Show(mark,!compact&&!rail);setup.Margin=new Thickness(rail?0:22,0,0,0);
             Ui.Show(setup,!compact&&(rail||w>775));Ui.Show(pin,!compact&&w>890);
-            Ui.Show(settingsBtn,!compact);Ui.Show(voiceArea,!compact&&S.QuickVoices);Ui.Show(tools,!compact);
+            Ui.Show(settingsBtn,!compact);LayoutPhone(w);
             Ui.Show(routeBar,!compact);Ui.Show(meters,!compact&&S.ShowMeters&&w>800);
             header.Padding=compact?new Thickness(11,7,11,6):new Thickness(25,18,23,14);
             arm.MinWidth=compact?136:40;

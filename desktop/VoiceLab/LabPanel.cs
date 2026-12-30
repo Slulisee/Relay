@@ -212,7 +212,7 @@ namespace Relay
             Add(body,Note("A .relayvoice file carries one personal model and its controls. No recordings or executable code are included.",Muted,12),2);
             var load=Btn("Import package",null);var pack=Btn("Export package",null);
             Add(body,Pair(load,pack));
-            Add(body,Btn("Train or import My timbre",OpenTraining,"wave"));
+            Add(body,Btn("My timbres",OpenTraining,"wave"));
             Add(body,Btn("Voice studio",OpenStudio));
             const string filter="Relay voice package|*.relayvoice";
             pack.Click+=(s,e)=>{
@@ -230,6 +230,7 @@ namespace Relay
                 Pop(pack,new List<Tuple<string,Action>>{Item("I own both recordings",()=>export("own")),Item("I have permission for the reference",()=>export("licensed"))});
             };
             load.Click+=async(s,e)=>{
+                if(Live.Armed){report(TimbreDisarm,Gold);return;}
                 var dialog=new OpenFileDialog{Title=Loc.Text("Import package"),Filter=filter};
                 if(dialog.ShowDialog(this)!=true)return;
                 await run("Verifying package…",false,async ct=>{
@@ -242,8 +243,10 @@ namespace Relay
                         Loc.Text(manifest.origin=="own recordings"?"Own recordings":"Licensed reference")+"\n"+
                         "SHA-256 · "+manifest.profileSha.Substring(0,16)+"…\n"+
                         Loc.Text("Replace My timbre? Export your current profile first to keep it.");
+                    string approved=(await app.ListTimbresAsync()).ActiveId;
+                    ct.ThrowIfCancellationRequested();
                     if(!Confirm(review))return;
-                    await RunTrainer("--activate-pack "+path+" "+manifest.digest);
+                    await InstallTimbrePackage(dialog.FileName,manifest.digest,ct,approved);
                     ct.ThrowIfCancellationRequested();
                     ShowVoiceLab(settings,source);
                     Message("Package activated. Reselect My timbre to use it live.");

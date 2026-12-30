@@ -2,7 +2,7 @@
 
 Relay permite reproducir sonidos y cambiar tu voz. Para probarlo a solas basta con unos auriculares. Para enviar la mezcla al chat necesitas Voicemeeter Potato o un cable de audio virtual.
 
-[Descarga para Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.9.1) · [Manual en inglés](Handbook.md) · [Inicio](../README.md)
+[Descarga para Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.9.2) · [Manual en inglés](Handbook.md) · [Inicio](../README.md)
 
 ## Instalación
 
@@ -31,7 +31,29 @@ Si ambos canales llevan la misma señal de micrófono, elige el canal izquierdo.
 
 **Parar sonidos** detiene los clips. El micrófono puede seguir abierto. Para tener privacidad, silencia el micrófono físico o la salida principal B1 de Potato. Si grabas el audio del escritorio, la grabación puede incluir las escuchas privadas.
 
-## Relay 0.9.1 · Recuperar la sesión tras un cierre inesperado
+## Relay 0.9.2 · Mis timbres
+
+1. Deja la salida desactivada. Abre **Estudio de voz → Mis timbres**. Arriba verás el perfil activo de **Mi timbre**. Si quieres conservar un perfil sin guardar, pulsa **Guardar una copia**, escribe un nombre y elige **Guardar**.
+2. Elige **Entrenar mi timbre**. Prepara dos grabaciones distintas de la misma frase, de 3 a 120 segundos cada una. Usa tu propia voz y una referencia que tengas permiso para usar. Pulsa **Entrenar localmente**. Si ya tienes un archivo `.rvcprofile`, elige **Importar perfil**. Ambas opciones sustituyen el perfil activo. Guarda una copia del resultado.
+3. Conecta los auriculares como monitor. Selecciona un timbre guardado y pulsa **Escuchar**. Busca por nombre o `#ID` un pad de voz de entre 0,4 y 60 segundos. Selecciónalo y pulsa **Escuchar**. Usa **Parar escucha** para detener la reproducción. El perfil activo se mantiene.
+4. **Activar** elige el perfil de **Mi timbre** y deja la salida desactivada. Si ya estás en directo, **Usar en directo** pide confirmación antes de cambiar la voz que oyen los demás. Comprueba la voz tras el cambio. **Exportar** guarda la copia seleccionada en un archivo. **Quitar** elimina solo la copia guardada tras pedir confirmación.
+
+[Guía ilustrada en inglés](Handbook.md#my-timbres)
+
+## Control desde el móvil
+
+Esta función está desactivada al iniciar Relay. Usa solo una red privada de confianza. El móvil por wifi y el PC por wifi o Ethernet deben compartir la misma subred IPv4. Las pruebas se hicieron con una simulación. Aún no se ha verificado el funcionamiento en dispositivos físicos Android o iOS.
+
+1. Deja la salida desactivada. En el PC, abre **Preferencias → Control remoto → Vincular un móvil** o pulsa el icono del teléfono en la parte superior. Elige la dirección del PC en esa red y pulsa **Iniciar vinculación**. Relay usa HTTPS en el puerto TCP local **47633** durante la sesión. El cortafuegos queda intacto. No expongas el puerto a Internet.
+2. Escanea el código QR de tu PC o escribe la dirección HTTPS en el navegador del móvil. Relay crea un certificado TLS autofirmado para cada sesión. Abre los detalles del certificado en el navegador y compara **los 64 caracteres de la huella SHA-256** con las dos líneas del PC. **Si no puedes comprobarlos, si el navegador bloquea la conexión o si algún carácter difiere, pulsa Cancelar vinculación.** No instales certificados raíz ni desactives las protecciones.
+3. Si todo coincide, pulsa **Mostrar código** en el PC. Introduce los ocho dígitos en el móvil y pulsa **Conectar**. Tras dos minutos o cinco intentos fallidos tendrás que iniciar otra vinculación. Mantén el código fuera de las emisiones y las pantallas compartidas.
+4. Desde el móvil puedes leer los nombres de los pads y buscarlos. Con la salida activa puedes reproducir sonidos y cambiar de voz si has confirmado el canal del micrófono. En el modo «Solo pads» se bloquea el selector de voz. **Detener** para los sonidos. **Silenciar** silencia la salida de Relay. Solo el PC puede activar la salida o quitar el silencio.
+
+La sesión admite un móvil. Para terminarla, pulsa **Revocar acceso** en el PC. Cerrar el panel mantiene la conexión. El acceso termina tras dos minutos sin contacto, al cabo de ocho horas como máximo o al cerrar Relay.
+
+Para el navegador del PC, Stream Deck o Android por USB, usa por separado **Control remoto → Este PC y USB → Iniciar puente**. El puente local usa el puerto **47632** y su propio token de sesión. **Detener puente** deja abierta la conexión wifi. [Vinculación ilustrada](Handbook.md#phone-remote) · [Guía USB en inglés](Remote.md)
+
+## Recuperar la sesión tras un cierre inesperado
 
 **Silencia primero el micrófono en el propio dispositivo.** Sal de las llamadas y detén las emisiones. Si también falla el motor de audio o se reinicia Potato, la señal original del micrófono puede volver a B1.
 

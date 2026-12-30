@@ -7,18 +7,30 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+#include <avrt.h>
+#pragma comment(lib,"avrt.lib")
 #include "Channel.h"
 #include "Model.h"
 #include <cstdlib>
 #include <cwchar>
 #include <cstring>
+#include <string>
 #include "Train.h"
 #include "Render.h"
 #include "LabBenchmark.h"
 #include "Package.h"
 
 namespace n=relay::neural;
-static int serve(n::Shared& sh,HANDLE parent) {
+namespace {
+// Register only the live converter, leaving training and offline rendering
+// at normal priority. Continue normally if the audio service is unavailable.
+struct AudioTask {
+    DWORD task=0;
+    HANDLE handle=AvSetMmThreadCharacteristicsW(L"Audio",&task);
+    ~AudioTask(){if(handle)AvRevertMmThreadCharacteristics(handle);}
+};
+}
+static int serve(n::Shared& sh,HANDLE parent,HANDLE wake) {
     if(sh.magic!=n::version)return 5;
     n::Spectral model;
     n::Packet p;
@@ -32,11 +44,17 @@ static int serve(n::Shared& sh,HANDLE parent) {
     HANDLE timer=CreateWaitableTimerExW(nullptr,nullptr,0x2u,TIMER_ALL_ACCESS);
     if(!timer)timer=CreateWaitableTimerW(nullptr,FALSE,nullptr);
     if(!timer)return 6;
-    sh.heartbeat=GetTickCount();
+    AudioTask priority;
+    HANDLE waits[]={parent,timer,wake};
+    DWORD recent=GetTickCount();
+    bool processed=false;
+    sh.heartbeat=recent;
     sh.warm.store(1,std::memory_order_release);
-    while(!sh.quit.load(std::memory_order_acquire)&&WaitForSingleObject(parent,0)==WAIT_TIMEOUT) {
-        sh.heartbeat.store(GetTickCount(),std::memory_order_release);
+    while(!sh.quit.load(std::memory_order_acquire)) {
+        const auto now=GetTickCount();
+        sh.heartbeat.store(now,std::memory_order_release);
         if(const auto* raw=sh.input.read()) {
+            if(WaitForSingleObject(parent,0)!=WAIT_TIMEOUT)break;
             p=*raw;
             sh.input.pop();
             const auto generation=sh.generation.load(std::memory_order_acquire);
@@ -56,13 +74,23 @@ static int serve(n::Shared& sh,HANDLE parent) {
             model.run(p.pcm,p.pcm,int(p.color),p.amount,p.tone,p.room,&learned,p.studio!=0,p.formant);
             if(sh.generation.load(std::memory_order_acquire)==generation && sh.output.send(p)) ++sh.processed;
             else ++sh.dropped;
+            recent=now;
+            processed=true;
             continue;
         }
-        // High-resolution wait reduces deadline jitter without changing system timer resolution.
+        // Drain a complete callback burst before waiting. The next hop takes
+        // at least 5.33 ms of audio. Poll closely as it approaches, then back
+        // off even when a paused voice still has a nonzero generation.
+        // A control wake primes the fast path. Keep a short timer as backup
+        // for delayed commands and graph resets with no new selection.
         LARGE_INTEGER delay{};
-        delay.QuadPart=sh.generation.load(std::memory_order_acquire)?-7500LL:-35000LL;
+        if(now-recent>=125)delay.QuadPart=wake?-60000LL:-35000LL;
+        else delay.QuadPart=processed?-24000LL:-7500LL;
+        processed=false;
         if(!SetWaitableTimer(timer,&delay,0,nullptr,nullptr,FALSE))break;
-        WaitForSingleObject(timer,20);
+        const DWORD result=WaitForMultipleObjects(wake?3:2,waits,FALSE,20);
+        if(result==WAIT_OBJECT_0||result==WAIT_FAILED)break;
+        if(result==WAIT_OBJECT_0+2)recent=GetTickCount();
     }
     sh.warm.store(0,std::memory_order_release);
     CloseHandle(timer);
@@ -82,7 +110,10 @@ int wmain(int argc,wchar_t** argv) {
     HANDLE mapping=OpenFileMappingW(FILE_MAP_WRITE|FILE_MAP_READ,FALSE,argv[2]);
     if(!mapping){CloseHandle(parent);return 4;}
     auto* sh=static_cast<n::Shared*>(MapViewOfFile(mapping,FILE_MAP_WRITE|FILE_MAP_READ,0,0,sizeof(n::Shared)));
-    const int code=sh ? serve(*sh,parent):5;
+    const auto name=std::wstring(argv[2])+L".wake";
+    HANDLE wake=OpenEventW(SYNCHRONIZE,FALSE,name.c_str());
+    const int code=sh ? serve(*sh,parent,wake):5;
+    if(wake)CloseHandle(wake);
     if(sh)UnmapViewOfFile(sh);
     CloseHandle(mapping);
     CloseHandle(parent);

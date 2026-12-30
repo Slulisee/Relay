@@ -1,6 +1,6 @@
 # Build, tests and remaining work
 
-Relay 0.9.1 is a **Windows x64 preview**. Use these results as examples from specific runs. It has separate simulated-host and hardware tests. No test in the default build opens a real audio callback or arms a real microphone.
+Relay 0.9.2 is a **Windows x64 preview**. Use these results as examples from specific runs. It has separate simulated-host and hardware tests. No test in the default build opens a real audio callback or arms a real microphone.
 
 ## Build from a checkout
 
@@ -21,9 +21,24 @@ The last command opens a separate simulation library and synthetic host. Exit th
 .\tools\Package.ps1 -SkipBuild
 ```
 
-The extensions suite runs 50 [OBS checks](../tests/ObsTests.cs) against a fake WebSocket server on loopback. It requires Node.js 22+ and free loopback port 47632. The VST3 build and packaging retrieve pinned interface headers on first use and check a fixed SHA-256 digest. The Stream Deck packaging command installs a pinned Elgato CLI under build. For the optional Windows ML comparison see [voice test requirements](Voices.md). FFmpeg with libopus and a Windows desktop speech recognizer enable the optional codec and dictation checks.
+The extensions suite runs 50 [OBS checks](../tests/ObsTests.cs) against a fake WebSocket server on loopback. It requires Node.js 22+ and free loopback ports 47632 and 47633. The VST3 build and packaging retrieve pinned interface headers on first use and check a fixed SHA-256 digest. The Stream Deck packaging command installs a pinned Elgato CLI under build. For the optional Windows ML comparison see [voice test requirements](Voices.md). FFmpeg with libopus and a Windows desktop speech recognizer enable the optional codec and dictation checks.
 
 Packaging creates `dist\RelaySetup.exe`, a portable ZIP and SHA256SUMS.txt. The Stream Deck plugin is separate and included in the hashes if built first. Build the installer from a clean checkout. The installer refuses a staging payload whose file list disagrees with its allowlist.
+
+## 0.9.2 phone and timbre checks
+
+These are generated-data observations on a Windows machine under shared load. They describe the recorded runs. The eight-hour run, an actual handset on a private subnet and live microphone comparisons are separate checks.
+
+| Test | Result | Remaining check |
+|---|---|---|
+| [Phone transport](../tests/PhoneTests.cs) | A pinned test certificate on loopback, one-use code, five failures, distinct credentials, mute and arm restrictions, scene release, revocation and search across 50,008 generated pads passed. | Router isolation, Windows network prompt and certificate inspection on real devices |
+| [Browser controller](../tests/PhoneWeb.cjs) | Headless Chromium with simulated touch, a generated library, four locales, light and dark themes, 320, 393, 810 and 844 pixel widths. Actual selection, hold, release, mute and disconnect passed. The browser fixture accepts its disposable loopback certificate. | Android and iOS, mobile browser chrome, assistive technology and hand comfort |
+| Desktop pairing | 64 hidden WPF assertions. An independent QR reader decoded 16 complete screens in four languages, including the 612 × 482 layout. | Physical camera scan and end-to-end Wi-Fi |
+| [Timbre files](../tests/TimbreLibraryTests.cs) and [controls](../tests/TimbreUiTests.cs) | Unicode names, 128 saved profiles, damaged records, denied overwrites, backup loss, guarded imports and simulated voice controls. | User recordings, native file dialogs and live voice quality |
+| [Alternating timbres](../tests/TimbreSwitch.ps1) | Five runs of 100 selections and five disk-only controls. All 1,034,240 comparison frames matched within two PCM counts. An earlier worker produced genuine audio gaps. | Deadlines on the listener’s hardware, especially under heavy CPU load |
+| [Worker wake](../native/tests/WorkerWake.ps1) | Two deliberately CPU-contended trials with a paced producer had zero of 480 late packets on the revised worker. The old worker had 327. The three-miss protection remains enabled. | Real scheduling, performance on other CPUs and microphone latency |
+
+Run `tests/PhoneTests.ps1` after building Relay. For touch emulation with Playwright, see [remote verification](Remote.md#verify). To repeat the separate timing-sensitive voice trials, use `tests/TimbreSwitch.ps1 -RebuildWorker` and `native/tests/WorkerWake.ps1 -Load`. A stalled producer can change the outcome. Keep individual failures in the report.
 
 ## 0.9.1 recovery while muted
 

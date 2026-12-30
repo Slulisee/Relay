@@ -71,6 +71,7 @@ namespace Relay
                 string root=Environment.GetEnvironmentVariable("RELAY_DATA");
                 if(String.IsNullOrEmpty(root))root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Relay");
                 if(fake)root=Path.Combine(root,"Simulation");
+                Environment.SetEnvironmentVariable("RELAY_DATA",Path.GetFullPath(root));
                 var wpf=new Application{ShutdownMode=ShutdownMode.OnMainWindowClose};
                 var app=new Controller();
                 bool releaseConfirmed=false;

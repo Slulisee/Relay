@@ -15,7 +15,7 @@
 #include <cstring>
 namespace relay::neural {
 class Worker {
-    HANDLE mapping{},process{};
+    HANDLE mapping{},process{},wake{};
     Shared* sh{};
     Profile current{};
     wchar_t name[128]{};
@@ -29,6 +29,15 @@ class Worker {
         if(GetLastError()==ERROR_ALREADY_EXISTS) {CloseHandle(h);return false;}
         void* base=MapViewOfFile(h,FILE_MAP_READ|FILE_MAP_WRITE,0,0,sizeof(Shared));
         if(!base) {CloseHandle(h);return false;}
+        // Only this control thread signals the worker. The render callback
+        // continues to publish packets using the lock-free ring alone.
+        wchar_t eventName[144]{};
+        swprintf_s(eventName,L"%ls.wake",name);
+        wake=CreateEventW(nullptr,FALSE,FALSE,eventName);
+        if(wake&&GetLastError()==ERROR_ALREADY_EXISTS){
+            CloseHandle(wake);wake=nullptr;
+            UnmapViewOfFile(base);CloseHandle(h);return false;
+        }
         mapping=h;
         sh=new(base) Shared{};
         link.store(sh,std::memory_order_release);
@@ -75,12 +84,15 @@ public:
             sh->quit=1;return false;
         }
         paused=0;
+        if(wake)SetEvent(wake);
         return true;
     }
     ~Worker() noexcept {
         link.store(nullptr,std::memory_order_release);
         if(sh)sh->quit.store(1,std::memory_order_release);
+        if(wake)SetEvent(wake);
         if(process){WaitForSingleObject(process,300);CloseHandle(process);}
+        if(wake)CloseHandle(wake);
         if(sh)UnmapViewOfFile(sh);
         if(mapping)CloseHandle(mapping);
     }

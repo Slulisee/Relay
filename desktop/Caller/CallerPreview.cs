@@ -36,11 +36,11 @@ namespace Relay
             }
             return null;
         }
-        internal static byte[] Pipe(string exe,string args,byte[] input,int limit,CancellationToken cancel)
+        internal static byte[] Pipe(string exe,string args,byte[] input,int limit,CancellationToken cancel,string profileRoot=null)
         {
-            return StreamPipe(exe,args,sink=>sink.Write(input,0,input.Length),limit,cancel);
+            return StreamPipe(exe,args,sink=>sink.Write(input,0,input.Length),limit,cancel,profileRoot);
         }
-        internal static byte[] StreamPipe(string exe,string args,Action<Stream> send,int limit,CancellationToken cancel)
+        internal static byte[] StreamPipe(string exe,string args,Action<Stream> send,int limit,CancellationToken cancel,string profileRoot=null)
         {
             cancel.ThrowIfCancellationRequested();
             using(var child=new Process()){
@@ -49,6 +49,7 @@ namespace Relay
                     RedirectStandardOutput=true,RedirectStandardError=true,
                     WorkingDirectory=Path.GetDirectoryName(exe)
                 };
+                if(profileRoot!=null)child.StartInfo.EnvironmentVariables["RELAY_DATA"]=profileRoot;
                 child.Start();
                 Action terminate=()=>{try{if(!child.HasExited)child.Kill();}catch(InvalidOperationException){}catch(System.ComponentModel.Win32Exception){}};
                 using(cancel.Register(terminate))
@@ -89,7 +90,7 @@ namespace Relay
         {
             var bytes=new byte[mono.Length*4];Buffer.BlockCopy(mono,0,bytes,0,bytes.Length);return bytes;
         }
-        internal static void Voice(float[] mono,int voice,Settings options,CancellationToken cancel,bool cuda=false)
+        internal static void Voice(float[] mono,int voice,Settings options,CancellationToken cancel,bool cuda=false,string profileRoot=null)
         {
             string worker=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"RelayNeural.exe");
             if(!File.Exists(worker))throw new FileNotFoundException("RelayNeural.exe is missing from this installation.");
@@ -101,7 +102,7 @@ namespace Relay
             var source=Bytes(mono);
             byte[] pcm=null;
             try{
-                pcm=Pipe(worker,args,source,mono.Length*4,cancel);
+                pcm=Pipe(worker,args,source,mono.Length*4,cancel,profileRoot);
                 if(pcm.Length!=mono.Length*4)throw new InvalidDataException("Unexpected voice render length.");
                 Buffer.BlockCopy(pcm,0,mono,0,pcm.Length);
             }finally{

@@ -2,12 +2,12 @@
 
 Start with headphones and a low monitor level. Pick **one** route below. If other people are listening, wait until you can test privately before enabling a send. Even with Relay disarmed, your existing mixer may still carry your microphone.
 
-[Download the Windows build](https://github.com/Slulisee/Relay/releases/tag/v0.9.1) · [Installation](#installation) · [Headphones only](#headphones-only) · [Voicemeeter Potato](#voicemeeter-potato) · [Windows with a virtual cable](#windows-with-a-virtual-cable) · [App replay](#app-replay) · [Crash recovery](#recover-after-a-desktop-crash) · [Troubleshooting](#troubleshooting)
+[Download the Windows build](https://github.com/Slulisee/Relay/releases/tag/v0.9.2) · [Installation](#installation) · [Headphones only](#headphones-only) · [Voicemeeter Potato](#voicemeeter-potato) · [Windows with a virtual cable](#windows-with-a-virtual-cable) · [My timbres](#my-timbres) · [Phone remote](#phone-remote) · [App replay](#app-replay) · [Crash recovery](#recover-after-a-desktop-crash) · [Troubleshooting](#troubleshooting)
 
 ## Installation
 
 1. Use a Windows 11 x64 PC with desktop audio and .NET Framework 4.8 or later. Windows 10, Windows on ARM, macOS and Linux have no validated release. Windows N users may need the [Media Feature Pack](https://support.microsoft.com/en-us/windows/media-feature-pack-for-windows-n-8622b390-4ce6-43c9-9b42-549e5328e407).
-2. On the [release page](https://github.com/Slulisee/Relay/releases/tag/v0.9.1), expand **Assets** and get **RelaySetup.exe**. The GitHub source archives are for developers. The preview installer is unsigned. If Windows reports an unknown publisher, check the source and verify the download against **SHA256SUMS.txt**. Keep security controls in place.
+2. On the [release page](https://github.com/Slulisee/Relay/releases/tag/v0.9.2), expand **Assets** and get **RelaySetup.exe**. The GitHub source archives are for developers. The preview installer is unsigned. If Windows reports an unknown publisher, check the source and verify the download against **SHA256SUMS.txt**. Keep security controls in place.
 3. Double-click **RelaySetup.exe**. Choose whether to add a desktop shortcut, then **Install Relay**. It installs in `%LOCALAPPDATA%\Programs\Relay` for the current account and adds a Start menu entry. No mixer or driver is installed or reconfigured.
 4. For a portable copy, extract **Relay-Windows-x64.zip** to a writable folder and run **Relay.exe**. Keep the helper programs next to it. Both editions normally use the same local library.
 5. The first launch builds eight starter sounds locally. Press **F1** for the guide. The program opens disarmed. The upper **Connect** button opens **Audio setup**. The panel has a second **Connect** button to apply your route.
@@ -140,7 +140,7 @@ For rolling microphone history choose **Mic → Instant replay → 5 s**, **15 s
 
 ### App replay
 
-Use Relay 0.9.1 on Windows 11 x64 with the matching `RelayCapture.exe` next to `Relay.exe`. [Windows process capture](Testing.md#090-app-replay) requires build 20348 or later and access to the selected app. Relay never falls back to recording the whole desktop. App capture is unavailable in **Simulation**.
+Use Relay 0.9.2 on Windows 11 x64 with the matching `RelayCapture.exe` next to `Relay.exe`. [Windows process capture](Testing.md#090-app-replay) requires build 20348 or later and access to the selected app. Relay never falls back to recording the whole desktop. App capture is unavailable in **Simulation**.
 
 1. Connect **Windows audio** or **Voicemeeter Potato** in **Audio setup**. A [headphones-only connection](#headphones-only) works. Leave live output off for a private test. Potato may still pass your ordinary mic to B1. Relay mute and a muted Potato mic strip block app replay. Finish any recording or mix check and save or discard a pending review.
 2. Open **Capture → Mic → Instant replay** and select **Off** if needed. Wait for the change to finish. Choose **App replay → Choose an app…**. Check the process name and number (PID). The app and its children are included together. A browser can include more than the tab you want.
@@ -200,6 +200,27 @@ Relay includes twenty fixed effects, three locally learned spectral colors and a
 
 Use **Preferences** for separate live and headphone levels, plus ducking. Ducking turns pads down while you speak. Set it to 0 dB to disable it. Save cue sequences in **Scenes** and use **Rehearse** to preview their sounds privately. A live scene requires an enabled output.
 
+## My timbres
+
+Open **Voice studio → My timbres**. The name at the top is the **Active profile** for the **My timbre** voice. The highlighted row is the saved copy you are inspecting. Selecting a row leaves the active profile and live voice unchanged.
+
+![My timbres with the active profile identified separately from the selected saved copy](images/timbres.png)
+
+### Save your first profile
+
+1. Disarm live output on the PC. If you already see **Unsaved profile**, choose **Save a copy** before training or importing again. Enter a name such as *Radio booth* and choose **Save**.
+2. To create a profile, select **Train my timbre**. Choose two different recordings of the same phrase, each 3–120 seconds long. Use your own voice as the source and a reference you have permission to use. Avoid music and effects. Choose **Train locally**. If you have a `.rvcprofile` file, choose **Import profile** instead. Voice packages with controls (`.relayvoice`) open in **Voice lab → Import package**.
+3. Check the active profile at the top. Training and import replace it. Use **Save a copy** to keep the result in the library. You can save up to 128 distinct timbres. Use a unique name of up to 48 characters. To give the same sound a new name, select its existing row and choose **Rename → Save**.
+
+### Try a different timbre without sending it
+
+1. Connect your headphones as the monitor. Keep live output disarmed and exclude the monitor from any recording or call. Use a pad with a short speech recording so you can hear how the words change.
+2. Select a saved timbre and choose **Preview**. Find the pad by name or `#ID`, select it and choose **Play preview**. Use a pad between 0.4 and 60 seconds long. The preview plays through the monitor. Choose **Stop preview**, return to **My timbres** and try the same pad with another profile.
+3. To prepare a profile for later, choose **Activate** while disarmed. This sets the active profile. It leaves output off. When you are ready, check the mic channel, enable the route on the PC and select **My timbre** in **Voice studio**.
+4. When already live, **Use live** asks for confirmation before changing the voice others hear. Check the selected name and save any unsaved active profile you want to keep. A saved Voice lab setup for this timbre can also change the voice controls. If a switch fails or you hear silence, verify the current voice before speaking. Choose **Clean** if you want to restore your ordinary mic.
+
+**Export** writes the selected saved copy to a `.rvcprofile` file. **Export active profile** is available for an unsaved active profile. **Remove** asks before deleting a saved copy. If you remove the active profile’s saved copy, the active profile remains available as **Unsaved profile**. Keep a separate backup of your profiles. Board packs do not contain them.
+
 ## Try the new controls privately
 
 1. From a pad menu open [Clip Studio](ClipStudio.md). Click the waveform, press **S**, reorder two regions, then use **A · Original** and **B · Edit** on an isolated monitor. **Save variant** creates a second pad.
@@ -236,6 +257,41 @@ In the editor, Left and Right move the trim start. Hold Shift to move the end. Y
 | Ctrl+Shift+F10 / F11 / F9 | Stop sounds / mute toggle / Clean on new installs |
 
 Upgrading preserves old bindings. Windows reserves F12, so replace an old Ctrl+Shift+F12 binding in **Hotkeys** before using global keys. Global shortcuts start off. Enable them under **Hotkeys**, resolve any conflicts and test from another window. App profiles can select a board for a foreground game and [pause background work](Library.md#pause-background-work-during-a-game). MIDI and XInput controllers are opt-in. The [controller guide](https://github.com/Slulisee/Relay/blob/main/docs/Controllers.md) covers assignments and feedback. The [remote guide](https://github.com/Slulisee/Relay/blob/main/docs/Remote.md) covers a session-only local web controller and pairing. A remote cannot enable output or unmute.
+
+## Phone remote
+
+You can use one phone as a controller on a **trusted private network**. Relay runs the soundboard and microphone on the PC. Pairing is optional and starts off. The phone can read pad names, so keep the pairing screen and code out of recordings and screen shares.
+
+### Pair on the same network
+
+1. Keep output disarmed for setup. Connect the phone to Wi-Fi on the same private IPv4 subnet as the PC. The PC may use Wi-Fi or Ethernet. Open the **Phone remote** icon in the top bar or use **Preferences → Remote control → Pair a phone**.
+2. Select the PC address on that network and choose **Start pairing**. Relay listens on that address over HTTPS on TCP port **47633** for this session. It leaves the firewall unchanged. If you see no address, check the connection and try **Refresh addresses**. Do not forward the port to the internet or use a public or guest network.
+3. Scan the QR code on your own PC or type the complete HTTPS address into the phone browser. The QR code contains the address only. Relay creates a new self-signed TLS certificate each session. Your browser may warn that it cannot establish trust.
+4. **Before entering the code**, open the certificate details in the phone browser. Compare the certificate’s SHA-256 fingerprint with both lines shown on the PC. All 64 hexadecimal digits must match. **If the browser cannot show the fingerprint, blocks the connection or shows a different value, stop and choose Cancel pairing on the PC.** Keep security checks enabled. Do not install a root certificate. You can still use the separate [local bridge](#this-pc-and-usb).
+5. After verifying the fingerprint, choose **Show code** on the PC. Enter all eight digits on the phone, including any leading zeroes, then tap **Connect**. The code expires two minutes after pairing starts. Five wrong attempts also end pairing. Start again with a fresh session and check its new fingerprint.
+
+![Desktop phone pairing panel with address, countdown, certificate fingerprint and code control](images/phone-pair.png)
+
+### Check the controls and end access
+
+Wait for **Phone connected** on the PC. On the phone, try **Find a sound** while disarmed. A page shows up to 24 pads. For a first playback test, use the [headphones-only route](#headphones-only) and enable local playback on the PC.
+
+![Relay browser controller with voice selection, sound pads, mute and stop controls](images/phone.png)
+
+| On the phone | What to expect |
+|---|---|
+| Tap a pad or hold a Hold pad | Playback requires an enabled, unmuted route. Release a held pad to end that press. |
+| **Mic voice** or **Clean** | Change the voice on an enabled route with a confirmed mic channel. The voice selector is unavailable with a muted mic strip or in Pads only mode. |
+| **Stop sounds** | Stop sounds and previews. Your mic may still be audible. |
+| **Mute** | Mute Relay’s connected output. Only the PC can enable output or unmute it. |
+
+Use **Disconnect** on the phone or **Revoke access** on the PC when done. Closing the desktop panel keeps access open. If the connection drops, check playback on the PC and use **Stop sounds** there if needed. Access expires after two minutes without contact, eight hours from the start of the session or when Relay quits. If you reload the browser, start a new pairing on the PC.
+
+The phone workflow was tested with simulated audio and local browser sessions. It has not been verified on physical Android or iOS devices. Mobile browsers differ in how they expose certificate details.
+
+### This PC and USB
+
+The local bridge and phone pairing are independent. Both start off. For a browser on the PC, Stream Deck or an authorized Android USB debugging connection, choose **Preferences → Remote control → This PC and USB → Start bridge**. This uses the loopback address `http://127.0.0.1:47632` and a private 32-character session token. Use **Open controller** on the PC or see the [USB and Stream Deck instructions](Remote.md). **Stop bridge** invalidates that token. Revoke Wi-Fi access separately.
 
 ## Stop and mute while playing
 
@@ -280,7 +336,7 @@ Share copy renders a single stereo pass at 48 kHz with the trim, reverse, speed,
 
 **Mute the microphone at the hardware first.** Leave calls and stop streaming before testing. If Relay’s audio engine also stops, Potato restarts or the audio connection fails, your original microphone may reach B1 again. A missing window or a silent meter alone cannot confirm privacy.
 
-| What was running when the desktop exited? | What to expect in Relay 0.9.1 |
+| What was running when the desktop exited? | What to expect in Relay 0.9.2 |
 |---|---|
 | Potato with **B1 active**, **Pads only** enabled or **App mute** on | The surviving engine stops playback, disarms the board and keeps B1 muted while it receives valid audio from Potato. Use the recovery steps below. |
 | Potato with output disarmed and App mute off | The engine disconnects. Potato can continue carrying your original mic. Reopen Relay and connect normally. |

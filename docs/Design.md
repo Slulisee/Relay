@@ -2,6 +2,12 @@
 
 The original board put seven small commands beside search, repeated a multicolor waveform and a playback-mode badge on every pad, and gave almost every action the same rounded container. On a small window a library task competed with the two actions that matter most during a call, playing a sound and stopping it.
 
+## Playing by sight on a phone
+
+Compare [Ableton Note’s pad grid](https://www.ableton.com/en/note/) with [TouchOSC’s customizable controls](https://hexler.net/touchosc/manual/complete). One emphasizes repeated performance gestures. The other lets performers choose their layout. Relay uses the desktop pad’s color, number and eight geometric prints on the phone, keeps three favorite voices beside the picker and keeps Stop sounds within reach while scrolling. The dark desktop voice strip shares the phone’s orange waveform and clear active state. A filled outline and dot distinguish a playing pad even without color.
+
+A first mobile pass hid the last two starter pads under the bottom controls at 393 × 852 CSS pixels. Adjusting print height and margins instead of shrinking button targets brings all eight into view at that size. The smaller 320 × 568 view scrolls. A stationary touch waits 150 ms for a possible scroll. Moving more than nine pixels during that interval cancels it. [Browser gesture cancellation](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/touch-action) and focus loss release the hold. The [44-pixel enhanced touch target](https://www.w3.org/WAI/WCAG22/Understanding/target-size-enhanced.html) informed the toolbar and footer. These checks cover measured dimensions and simulated gestures. They do not measure error rates in real calls.
+
 ## What we learned
 
 | Evidence | Decision in Relay | Test to run |

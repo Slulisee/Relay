@@ -1,5 +1,11 @@
 # Relay native audio engine
 
+## Voice worker and saved profiles
+
+The controller passes the current library root to the audio host, trainer and offline renders. Saved timbres use a bounded, versioned record with a profile digest. The [store](../desktop/VoiceLab/TimbreLibrary.cs) validates dimensions, values, checksum, record length and identity before use. It stages a replacement, checks the active profile and any backup used for permission again, then replaces the active file. An offline preview renders against its own temporary profile folder. The controller checks the audio session, arm generation and pending voice request before a live change.
+
+The [voice process](../native/dsp/worker.cpp) waits for a control-thread wake while idle and registers its own live work with Windows multimedia scheduling. It can still pause after three misses. No profile loading, phone listener or new wait runs in the device callback. See the [synthetic worker comparison](Testing.md#092-phone-and-timbre-checks) and [phone transport](Remote.md#phone-transport).
+
 ## Global Stop and Mute
 
 When enabled, two keyboard shortcuts use [RegisterHotKey](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-registerhotkey) with a null window and repeat suppression. Windows delivers [WM_HOTKEY](https://learn.microsoft.com/en-us/windows/win32/inputdev/wm-hotkey) to the [registration thread](../desktop/EmergencyKeys.cs). The thread sleeps between messages and checks the registered ID and chord. It has no ordinary keyboard hook. [The controller](../desktop/EmergencyControl.cs) submits a cut on the emergency connection. WPF cancels ownership and delayed work, then sends the matching release behind old requests on the ordinary connection.

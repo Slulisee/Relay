@@ -2,7 +2,7 @@
 
 Relay permet de déclencher des sons et de transformer votre voix. Pour commencer, un casque suffit. Pour envoyer le résultat à une application de discussion, utilisez Voicemeeter Potato ou un câble audio virtuel.
 
-[Télécharger pour Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.9.1) · [Manuel en anglais](Handbook.md) · [Accueil](../README.md)
+[Télécharger pour Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.9.2) · [Manuel en anglais](Handbook.md) · [Accueil](../README.md)
 
 ## Installation
 
@@ -31,7 +31,29 @@ Si les deux canaux portent le même micro, choisissez le canal gauche. En cas d�
 
 **Tout arrêter** interrompt les sons. Le micro peut rester audible. Pour un échange privé, coupez le micro sur le matériel ou sur le bus principal B1 de Potato. Une capture du son du bureau peut inclure les aperçus au casque.
 
-## Relay 0.9.1 · Reprendre après une fermeture inattendue
+## Relay 0.9.2 · Mes timbres
+
+1. Laissez la diffusion désactivée. Ouvrez **Studio vocal → Mes timbres**. Le profil actif de **Mon timbre** apparaît en haut. Pour conserver un profil non enregistré, choisissez **Enregistrer une copie**, donnez-lui un nom et cliquez sur **Enregistrer**.
+2. Choisissez **Entraîner mon timbre**. Préparez deux enregistrements distincts de la même phrase, de 3 à 120 secondes chacun. Utilisez votre propre voix et une référence que vous avez le droit d’utiliser. Cliquez sur **Entraîner en local**. Si vous avez déjà un fichier `.rvcprofile`, choisissez **Importer un profil**. Ces deux opérations remplacent le profil actif. Enregistrez une copie du résultat.
+3. Connectez votre casque comme sortie d’écoute. Sélectionnez un timbre enregistré et cliquez sur **Écouter**. Recherchez un pad contenant de 0,4 à 60 secondes de parole par nom ou par `#ID`. Sélectionnez-le et cliquez sur **Écouter**, puis sur **Arrêter l’écoute**. Le profil actif reste inchangé.
+4. **Activer** choisit le profil de **Mon timbre** et laisse la diffusion désactivée. Si vous diffusez déjà, **En direct** vous demande de confirmer le changement de voix que les autres entendront. Vérifiez la voix après le changement. **Exporter** enregistre la copie sélectionnée dans un fichier. **Retirer** supprime uniquement la copie enregistrée après confirmation.
+
+[Guide illustré en anglais](Handbook.md#my-timbres)
+
+## Télécommande mobile
+
+Cette option est désactivée au démarrage. Utilisez uniquement un réseau privé de confiance. Le téléphone en Wi-Fi et le PC en Wi-Fi ou Ethernet doivent être sur le même sous-réseau IPv4. Les essais ont été réalisés en simulation. Aucun appareil Android ou iOS physique n’a encore été testé.
+
+1. Laissez la diffusion désactivée. Sur le PC, ouvrez **Préférences → Télécommande → Associer un téléphone** ou cliquez sur l’icône du téléphone en haut. Choisissez l’adresse du PC sur ce réseau, puis **Démarrer l’association**. Relay utilise le port TCP local **47633** en HTTPS pour cette session et laisse le pare-feu inchangé. N’exposez jamais ce port à Internet.
+2. Scannez le code QR sur votre PC ou saisissez l’adresse HTTPS dans le navigateur du téléphone. Relay crée un certificat TLS autosigné pour chaque session. Dans les détails du certificat du navigateur, comparez **les 64 caractères de l’empreinte SHA-256** aux deux lignes affichées sur le PC. **Si la vérification est impossible, si le navigateur bloque la connexion ou si un caractère diffère, choisissez Annuler l’association.** N’installez aucun certificat racine et gardez les protections activées.
+3. Si tout correspond, cliquez sur **Afficher le code** sur le PC. Saisissez les huit chiffres sur le téléphone et touchez **Connecter**. Au bout de deux minutes ou de cinq tentatives erronées, recommencez l’association. Gardez ce code hors des diffusions et des partages d’écran.
+4. Le téléphone peut lire les noms des pads et les rechercher. Une fois la diffusion activée, vous pouvez lancer des sons et changer de voix si le canal du micro est confirmé. En mode « Pads seuls », la sélection de voix est désactivée. **Tout arrêter** interrompt les sons. **Couper** met la sortie de Relay en sourdine. Seul le PC peut activer la diffusion ou rétablir le son.
+
+Un seul téléphone a accès à la session. Choisissez **Révoquer l’accès** sur le PC pour y mettre fin. Fermer le panneau laisse la connexion ouverte. L’accès expire après deux minutes sans contact, au bout de huit heures au maximum ou à la fermeture de Relay.
+
+Pour le navigateur du PC, Stream Deck ou Android par USB, utilisez séparément **Télécommande → Ce PC et USB → Démarrer la passerelle**. Cette passerelle locale utilise le port **47632** et son propre jeton de session. **Arrêter la passerelle** laisse la session Wi-Fi ouverte. [Association illustrée](Handbook.md#phone-remote) · [Guide USB en anglais](Remote.md)
+
+## Reprendre après une fermeture inattendue
 
 **Coupez d’abord le micro sur l’appareil.** Quittez les appels et arrêtez les diffusions. Si le moteur audio s’arrête aussi ou si Potato redémarre, le son d’origine du micro peut revenir sur B1.
 

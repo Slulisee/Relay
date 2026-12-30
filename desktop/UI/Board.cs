@@ -165,7 +165,9 @@ namespace Relay
                 reset=true;previousBoard=app.Board;viewport.ScrollToTop();
                 if(!typing){
                     var label=Columns(-1,0);
-                    Put(label,special.Contains(app.Board)?T(app.Board,25,Ink,true):Loc.Raw(app.Board,25,Ink,true));Put(label,Space(Icon("down",Muted,16),8),1);
+                    var title=special.Contains(app.Board)?T(app.Board,23,Ink,true):Loc.Raw(app.Board,23,Ink,true);
+                    title.FontWeight=FontWeights.Bold;
+                    Put(label,title);Put(label,Space(Icon("down",Muted,16),8),1);
                     boardBtn.Content=label;Ui.Name(boardBtn,"Board "+app.Board);
                     Look(star,"","star",app.Board=="Starred"?GoldDim:Tile,app.Board=="Starred"?Gold:Muted);
                 }
@@ -380,7 +382,8 @@ namespace Relay
             c.Key=T("",12,Ink,true);c.Key.FontFamily=new FontFamily("Consolas");c.Key.MaxWidth=compact?68:95;
             var tags=Row(c.Key,Space(c.Star,7),Space(c.Voice,6),Space(c.Loop,6));tags.Height=compact?20:25;
             c.Duration=Space(T("",12,Muted,true),7);c.Duration.FontFamily=c.Key.FontFamily;
-            c.Name=Loc.Raw("",compact?15:S.PadDensity==0?16:19,Ink,true);
+            c.Name=Loc.Raw("",compact?15:S.PadDensity==0?16:18,Ink,true);
+            if(!compact&&S.PadDensity!=0)c.Name.FontWeight=FontWeights.Bold;
             Put(rows,tags);
             c.Surface=new Grid();
             Put(rows,Space(c.Surface,0,compact?2:5,0,compact?2:8),0,1);

@@ -250,7 +250,13 @@ void Vm::synth(){
     while(fakeRun.load()){
         for(int i=0;i<512;i++,frame++){
             double sec=double(frame)/48000;
+#ifdef RELAY_TIMBRE_FIXTURE
+            // Rich marker for the isolated, generated voice-switching test.
+            const double a=6.283185307179586*157*sec;
+            b.read[40][i]=float(.2*std::sin(a)+.11*std::sin(4*a)+.06*std::sin(11*a)+.03*std::sin(19*a));
+#else
             b.read[40][i]=float(.1*std::sin(sec*1256.6370614)*(.55+.45*std::sin(sec*4)));
+#endif
             b.read[41][i]=float(.00005*std::sin(sec*2400));
         }
         callback(this,11,&b,1);

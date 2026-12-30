@@ -1,6 +1,22 @@
 # Remote control
 
-Use a local browser, a Stream Deck action or an Android phone over a USB debugging connection to trigger Relay. Relay must already be running. The bridge starts **off** on each launch. Enabling it does not connect audio, unmute or arm live output.
+Relay has two independent switches. **Pair a phone** opens an encrypted connection on one private network address. **Start bridge** is for a browser on the PC, Stream Deck or [Android over USB](#android-over-usb). Both start off every time. Neither can connect your audio devices, unmute or arm the output.
+
+## Pair a phone on Wi-Fi
+
+1. Put the phone and PC on the same trusted private network. The PC may use Ethernet. Stay off guest Wi-Fi. Leave live output off while pairing.
+2. Click the **phone** icon, or open **Preferences → Remote control → Pair a phone**. Select the PC address for that network. Choose **Start pairing**. Relay listens on that address on TCP port 47633. It leaves Windows Firewall settings alone.
+3. Scan the QR code with your phone camera or type the complete HTTPS address into a browser. The QR contains only the address. A new temporary, self-signed certificate identifies each session. The browser may show an untrusted-site warning.
+4. **Before sharing any code**, view the certificate details in the browser. Compare the entire SHA-256 fingerprint with the one in Relay. Ignore spaces and separators. If the certificate differs, details are unavailable or the browser blocks the connection, cancel pairing. Leave certificate trust and browser protections unchanged. You can still use the local bridge or the USB route.
+5. On the PC, press **Show code**. Type the eight digits into the verified page and tap **Connect**. Relay hides the code once the phone connects. Codes expire in two minutes or after five incorrect eight-digit attempts. Use **Cancel pairing** and start again for a new code.
+6. On the PC, connect the chosen route and enable live output when ready. The controller follows the soundboard’s colors and artwork. Tap a pad to fire it, or press and hold a Hold pad. Use the big voice selector for all 26 choices, the three shortcuts for desktop favorites or **Clean** to return to your unprocessed voice. Search scans the library by pad name. The half-filled circle changes appearance.
+7. Use **Stop sounds** to end playback. **Mute** turns the send off. Only the PC can turn it back on. **Disconnect** on the phone releases held controls. **Revoke access** on the PC ends this session without interrupting the local bridge. Closing the panel leaves the phone connected.
+
+**If nothing opens**, check the complete address and confirm that the phone is using Wi-Fi on the same IPv4 subnet. Guest isolation, network separation, a firewall or an expired session can prevent access. Only use networks that allow this connection. Leave port forwarding off. Simulation shows a loopback address that works only on this computer.
+
+**What's shared** includes pad names, playback status, art and voice choices. No microphone audio, profile files or local paths go to the phone. The session token stays in the page’s memory. Reloading requires fresh pairing. After an abrupt loss of contact, holds expire in about four seconds. The phone listener closes after two minutes without authenticated requests, after eight hours in total or when Relay exits. One-shots, toggled loops and manually chosen voices continue until stopped or changed.
+
+**Compatibility** depends on the browser’s certificate viewer and support for pointer events and JavaScript. The test uses an encrypted loopback connection with touch emulation. A physical phone and the Windows network prompt are separate field checks. See [Apple’s certificate guidance](https://support.apple.com/en-ca/102279) and [OWASP’s TLS guidance](https://cheatsheetseries.owasp.org/cheatsheets/Transport_Layer_Security_Cheat_Sheet.html) for background.
 
 With Potato strip 1 muted, enable [Pads only](Handbook.md#play-pads-while-your-mic-strip-is-muted) on the desktop before triggering sounds remotely. The browser shows **B1 · Pads only** and disables the voice selector. Voice commands from other controllers also fail in this mode. A remote can still stop sounds or mute the send. Only the desktop can authorize a new session.
 
@@ -10,7 +26,7 @@ With Potato strip 1 muted, enable [Pads only](Handbook.md#play-pads-while-your-m
 2. Select **Open controller** or visit [http://127.0.0.1:47632](http://127.0.0.1:47632) on this PC. Choose **Show / hide** to read the token or **Copy token** to paste it into the controller. Treat this token like a password. Clear clipboard history if you use Copy.
 3. Enter the token in the browser or the Stream Deck property inspector. Use the same token for this session. Keep it out of URLs, logs and screenshots.
 4. Connect and arm live output in Relay itself when you are ready. With a microphone channel confirmed, the remote voice menu changes the active voice. A pad press uses its normal playback settings. Releasing a Hold or Hold loop pad ends that press. A quick touch selects a pad, while a longer stationary touch begins a hold. The first 150 ms allow a scroll gesture.
-5. **Stop sounds** stops playback and previews. **Mute only** cannot turn the microphone back on. **Disconnect** on the phone releases its held pads. To revoke access for every client, select **Stop bridge** on the PC or quit Relay. Closing the settings panel keeps the session open. Starting it again creates a fresh token.
+5. **Stop sounds** stops playback and previews. **Mute** cannot turn the microphone back on. **Disconnect** on the phone releases its held pads. To revoke access for every client, select **Stop bridge** on the PC or quit Relay. Closing the settings panel keeps the session open. Starting it again creates a fresh token.
 
 A paired client can read all pad names and voice choices. It can trigger live sounds when armed, stop existing playback and mute. Remote requests cannot choose devices, start recording, enable output, unmute, upload files or run commands. Disconnect releases held controls. One-shots, toggled loops and manually selected voices follow normal desktop behavior. Use **Stop sounds** for active loops.
 
@@ -28,7 +44,7 @@ Open the same [local address](http://127.0.0.1:47632) in the phone browser. Type
 adb reverse --remove tcp:47632
 ~~~
 
-## Controller protocol
+## Local controller protocol
 
 Use HTTP/1.1 at exactly `http://127.0.0.1:47632`. Each request uses its own connection. Only the two public controller assets, `/` and `/controller.js`, are available without authorization. Both contain static application code with no session token or pad metadata.
 
@@ -53,12 +69,21 @@ Poll state about once per second while holding controls. A client can optionally
 
 A successful POST returns `{"ok":true}` when the desktop accepts the request. Actual playback still follows cooldowns, loading deadlines and device availability. Watch state for live feedback. Expect 400 for malformed inputs, 401 for a missing or invalid token, 403 for a rejected host or origin, 404 for an unknown action or pad, 405 for a wrong method and 409 for conflicting state. Avoid automatically retrying play requests.
 
+## Phone transport
+
+The [listener](../desktop/Remote/Phone.cs) accepts clients on the selected private subnet only. The HTTPS server uses TLS 1.2 with a session-specific RSA certificate. The phone posts its code in an `X-Relay-Code` header and its random client identifier to `/v1/pair`. Success returns a one-session bearer token. Later requests need the same client and peer address. Relay accepts up to 40 authenticated requests per second. The authorization check runs again when dispatching on the desktop. `POST /v1/leave` revokes the phone. The loopback bridge remains independent.
+
+The browser requests 24 pads at a time with zero-based `X-Relay-Page`. The optional `X-Relay-Search` header contains a URL-encoded name fragment up to 64 decoded characters. The result includes a Boolean `more`. Existing local integrations can omit both headers to keep the original full state.
+
 ## Verify
 
 After building the native binaries, stop any active bridge and run the test from the project root. Add Node 22 or newer to exercise both JavaScript clients.
 
 ~~~powershell
 .\tests\RemoteTests.ps1 -RequireWeb
+.\tests\PhoneTests.ps1
+# Optional with Playwright, Node and Chromium available
+.\tests\PhoneTests.ps1 -BrowserScript tests/PhoneWeb.cjs
 ~~~
 
 This test starts a temporary local listener and synthetic audio host. It checks request validation, per-client holds, expiration, scene release, voice controls, mute-only behavior, stop and token rotation. The Node test runs the served JavaScript in a DOM fixture and the Stream Deck plugin against the same HTTP bridge. These checks do not measure USB forwarding, physical Stream Deck hardware or a mobile browser.

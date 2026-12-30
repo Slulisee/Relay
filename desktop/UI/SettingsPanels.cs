@@ -349,7 +349,7 @@ namespace Relay
             Section(panel,"Neural color");
             var worker=Note("",Lilac);Add(panel,worker,6);Add(panel,neural);
             Add(panel,Pair(Btn("Voice lab",OpenVoiceLab,"tune",Ink,Bg),Btn("Listening test",OpenListening,"phones")));
-            Add(panel,Btn("Train or import My timbre",OpenTraining,"wave"));
+            Add(panel,Btn("My timbres",OpenTraining,"wave"));
             Add(panel,Switch("Voice lock",S.VoiceLock,v=>{S.VoiceLock=v;app.ApplySettings();}));
             Add(panel,Note("Voice lock silences missed neural audio. Turn it off for a radio effect during worker stalls. Disconnecting Relay can restore the original microphone."));
             int voice=-1,lastWorker=-1,previousFrames=-1,previousRate=-1;bool wasReady=false,wasPitched=false;
