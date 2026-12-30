@@ -31,13 +31,7 @@ namespace Relay
                 Forms.NotifyIcon tray=null;HotkeyService keys=null;
                 RegisteredWaitHandle handler=null;
                 try{
-                    app.Initialize(root,fake);
-                    // Software drawing avoids retaining a graphics device
-                    // while the board is in the tray. This setting applies
-                    // only to Relay's WPF process and never to its audio.
-                    if(!app.Settings.GpuDrawing)
-                        System.Windows.Media.RenderOptions.ProcessRenderMode=System.Windows.Interop.RenderMode.SoftwareOnly;
-                    var main=new MainWindow(app);
+                    var main=MainWindow.Open(app,root,fake);
                     wpf.MainWindow=main;
                     wpf.DispatcherUnhandledException+=(s,e)=>{
                         e.Handled=true;

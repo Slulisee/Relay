@@ -48,10 +48,27 @@ namespace Relay
         string previousStatus="";
         Rect beforeCompact;
         bool previousMax;
-        public MainWindow(Controller controller)
+        internal static MainWindow Open(Controller controller,string folder,bool simulated)
+        {
+            MainWindow window=null;
+            try{
+                controller.Initialize(folder,simulated,()=>{
+                    // Set this before creating WPF controls. It affects only this process.
+                    if(!controller.Settings.GpuDrawing)
+                        RenderOptions.ProcessRenderMode=System.Windows.Interop.RenderMode.SoftwareOnly;
+                    window=new MainWindow(controller,true);
+                });
+                window.BindLibrary();
+                return window;
+            }catch{
+                window?.Close();
+                throw;
+            }
+        }
+        public MainWindow(Controller controller):this(controller,false){}
+        MainWindow(Controller controller,bool shellOnly)
         {
             app=controller??throw new ArgumentNullException("controller");
-            app.ReviewPack=ConfirmPack;
             Loc.Init(this,S.Language);
             Title=Loc.Text("Relay  ·  Soundboard & voice changer");
             ApplyTheme(S,this);Chrome(this);
@@ -60,7 +77,15 @@ namespace Relay
             chrome.Background=B(Bg);
             Ui.Scrollbars(chrome);
             Content=chrome;
-            BuildRail();BuildHeader();BuildVoices();BuildTransport();BuildBoard();InstallScenePrompts();
+            // During a large open only settings and board names are available.
+            // No pad queries, input devices, callbacks or audio until Load returns.
+            BuildRail();BuildHeader();BuildVoices();BuildTransport();BuildBoard();
+            if(!shellOnly)BindLibrary();
+        }
+        void BindLibrary()
+        {
+            app.ReviewPack=ConfirmPack;
+            InstallScenePrompts();
             StartControlSupport();
             app.Notify+=Message;app.Changed+=Changed;app.Meters+=Tick;
             dismiss.Tick+=(s,e)=>{dismiss.Stop();NoteStatus();};

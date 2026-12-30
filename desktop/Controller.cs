@@ -58,7 +58,7 @@ namespace Relay
             GC.Collect(2,GCCollectionMode.Forced,true,true);
         }
         public Controller(){}
-        internal void Initialize(string path,bool fake=false){
+        internal void Initialize(string path,bool fake=false,Action buildShell=null){
             simulated=State.Simulated=fake;
             Root=Path.GetFullPath(path);Directory.CreateDirectory(Root);
             media=new Media(Root);
@@ -66,9 +66,9 @@ namespace Relay
             db=new Storage(Path.Combine(Root,"Relay.db"));
             // Program always calls Shutdown, even when opening failed. Never save defaults
             // over a library whose settings could not be decoded or backed up.
-            try{OpenLibraryData(fake);}catch{db.Dispose();db=null;throw;}
+            try{OpenLibraryData(fake,buildShell);}catch{db.Dispose();db=null;throw;}
         }
-        void OpenLibraryData(bool fake){
+        void OpenLibraryData(bool fake,Action buildShell){
             string opts=db.Read("settings");
             if(opts!=null&&String.IsNullOrEmpty(db.Read("release"))){
                 var folder=Directory.CreateDirectory(Path.Combine(Root,"Backups"));
@@ -88,16 +88,23 @@ namespace Relay
             if(Boards.Count==0)Boards.Add("Favorites");
             NormalizeCollections();
             Board=Settings.RememberBoard&&(Boards.Contains(Settings.SelectedBoard)||Virtual(Settings.SelectedBoard))?Settings.SelectedBoard:Boards[0];
-            // Reading names needs no database handle. Overlap the directory
-            // walk with decoding cached rows. Only the UI thread touches SQLite.
+            // The directory walk needs no database handle. For large desktop
+            // opens give Load exclusive use of SQLite while the UI thread builds
+            // controls from settings. Always join before another query or Dispose.
             Task<HashSet<string>> listing=db.LargeLibrary()?Task.Run(()=>media.ListAssets()):null;
-            Pads=db.Load(true);
+            if(listing!=null&&buildShell!=null){
+                var rows=Task.Run(()=>db.Load(true));
+                try{buildShell();}
+                finally{Pads=rows.GetAwaiter().GetResult();}
+                buildShell=null;
+            }else Pads=db.Load(true);
             var present=listing?.GetAwaiter().GetResult();
             foreach(var p in Pads){
                 if(present!=null){
                     string asset=p.Hash;
-                    Media.ValidateHash(asset);
-                    p.BindMedia(media);p.Missing=!present.Contains(asset);
+                    if(!p.Deferred)Media.ValidateHash(asset); // DeferredShape already checked it.
+                    p.Missing=!present.Contains(asset);
+                    p.BindMedia(media);
                 }else{
                     p.File=media.Content(p.Hash);p.Missing=!File.Exists(p.File);
                 }
@@ -117,8 +124,9 @@ namespace Relay
                     WriteOrder();db.Set("seed","1");
                 });
             }
-            if(db.Read("release")!="0.8.6")db.Set("release","0.8.6");
+            if(db.Read("release")!="0.8.7")db.Set("release","0.8.7");
             PrimeSearch();
+            buildShell?.Invoke();
         }
         internal void Start(){
             if(started)return;

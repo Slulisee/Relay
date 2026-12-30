@@ -14,6 +14,7 @@ namespace Relay
                 string path=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"fixture-"+Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(path);
                 using(var storage=new Storage(Path.Combine(path,"Relay.db")))new Controller().CheckMatching(storage);
+                using(var storage=new Storage(Path.Combine(path,"Order.db")))new Controller().CheckScoreMoves(storage);
                 return 0;
             }catch(Exception e){Console.Error.WriteLine(e);return 1;}
         }
@@ -21,6 +22,58 @@ namespace Relay
 
     public partial class Controller
     {
+        internal void CheckScoreMoves(Storage storage){
+            db=storage;
+            for(int i=0;i<257;i++)Pads.Add(new Pad{
+                Id=i+1,Duration=1,Name=i%17==0?"Clip":"Clip "+i,
+                Favorite=i%19==0,Uses=i%5,LastUsed=i%11
+            });
+            nextId=Pads.Count+1;
+            storage.Tx(()=>{foreach(var p in Pads)storage.Put(p);WriteOrder();});
+            int checks=0;
+            void Match(string query,IEnumerable<Pad> expected){
+                if(!Search(query).SequenceEqual(expected))throw new Exception("Stale order at "+checks+" for "+query);
+                checks++;
+            }
+            void CheckOrder(){
+                Match("missing:false",Pads.OrderByDescending(p=>p.Favorite)
+                    .ThenByDescending(p=>p.LastUsed).ThenByDescending(p=>p.Uses));
+                Match("clip",Pads.OrderByDescending(p=>p.Favorite).ThenByDescending(p=>p.Name=="Clip")
+                    .ThenByDescending(p=>p.LastUsed).ThenByDescending(p=>p.Uses));
+                Board="Recent";Match("",Pads.Where(p=>p.LastUsed>0).OrderByDescending(p=>p.LastUsed).Take(100));
+                Board="Starred";Match("",Pads.Where(p=>p.Favorite));
+                Board="Favorites";Match("",Pads);
+            }
+            CheckOrder();
+            var before=rank;
+            Pads[1].LastUsed=1000;Pads[1].Uses++;
+            CheckOrder();
+            if(rank!=before)throw new Exception("A single use rebuilt the entire rank array");
+            // Move both ways, including first and last, equal timestamps and a
+            // score change that leaves the pad in the same position.
+            foreach(int n in new[]{1,2,16,64,65,257}){
+                for(int direction=0;direction<2;direction++){
+                    for(int i=0;i<n;i++){
+                        var p=Pads[(i*73+256)%Pads.Count];
+                        p.LastUsed=direction==0?2000:0;p.Uses=direction==0?30:0;
+                    }
+                    CheckOrder();
+                }
+            }
+            Pads[256].Favorite=true;CheckOrder();
+            Pads[256].Favorite=false;CheckOrder();
+            // Exercise the real edit and undo paths, including a score
+            // change earlier in the list than a replaced pad.
+            var original=Pads[91];var draft=original.Clone();
+            draft.Favorite=!draft.Favorite;draft.Name="Clip";
+            if(!TrySavePad(draft))throw new Exception("Edit failed");
+            Pads[0].Uses++;CheckOrder();
+            Undo();CheckOrder();
+            if(Pads[91]!=original)throw new Exception("Undo failed");
+            Pads.Reverse();CheckOrder();
+            Pads.Reverse();CheckOrder();
+            Console.WriteLine("Passed {0} score changes, ties, stable order, recent and starred views, edit and undo comparisons",checks);
+        }
         internal void CheckMatching(Storage storage){
             var tokens=new[]{"","Radio","VOICE","東京","Σς","Key","ſong","İı","Écho","𝄞","Ü","e\u0301",
                 "bright blue","/folder","A-B","[test]","file.wav","a  b","$@","Straße",new string('a',257)};

@@ -1,6 +1,6 @@
 # Build, tests and remaining work
 
-Relay 0.8.6 is a **Windows x64 preview**. Use these results as examples from specific runs. It has separate simulated-host and hardware tests. No test in the default build opens a real audio callback or arms a real microphone.
+Relay 0.8.7 is a **Windows x64 preview**. Use these results as examples from specific runs. It has separate simulated-host and hardware tests. No test in the default build opens a real audio callback or arms a real microphone.
 
 ## Build from a checkout
 
@@ -24,6 +24,12 @@ The last command opens a separate simulation library and synthetic host. Exit th
 The extensions suite runs 50 [OBS checks](../tests/ObsTests.cs) against a fake WebSocket server on loopback. It requires Node.js 22+ and free loopback port 47632. The VST3 build and packaging retrieve pinned interface headers on first use and check a fixed SHA-256 digest. The Stream Deck packaging command installs a pinned Elgato CLI under build. For the optional Windows ML comparison see [voice test requirements](Voices.md). FFmpeg with libopus and a Windows desktop speech recognizer enable the optional codec and dictation checks.
 
 Packaging creates `dist\RelaySetup.exe`, a portable ZIP and SHA256SUMS.txt. The Stream Deck plugin is separate and included in the hashes if built first. Build the installer from a clean checkout. The installer refuses a staging payload whose file list disagrees with its allowlist.
+
+## 0.8.7 large libraries
+
+- [Offscreen desktop tests](../tests/DesktopUiTests.cs) open real 499-pad and 500-pad fixtures on both sides of the startup threshold. They check German preferences, saved board order, ready pins, missing audio, deferred peaks and disarmed state. An invalid ID must abort without leaving a window or overwriting settings.
+- [Storage tests](../tests/StorageFaultTests.cs) compare the old checksum, multibyte names, malformed cache entries and the original JSON. The tests also cover 64-bit IDs that would look like valid pads if truncated, unavailable indexes and incomplete search data.
+- [Search tests](../tests/SearchMatchTests.cs) compare incremental ranking with a complete sort, including ties, large batches, edits and undo. The [timing examples](Performance.md#startup-and-search-in-087) use generated libraries and a simulated engine.
 
 ## 0.8.6 global shortcuts, pad numbers and meters
 

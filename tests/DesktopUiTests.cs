@@ -86,8 +86,9 @@ namespace Relay
             try
             {
                 string output=Path.GetFullPath(args[0]);
-                var runtime=new Application();
+                var runtime=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
                 System.Threading.SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
+                foreach(int count in new[]{499,500})CheckDesktopOpen(output,count);
                 var controller=new Controller();
                 controller.Initialize(Path.Combine(output,"fixtures-"+Guid.NewGuid().ToString("N")),true);
                 controller.Settings.Language="en";
@@ -96,6 +97,51 @@ namespace Relay
                 return 0;
             }
             catch(Exception e){Console.Error.WriteLine(e);return 1;}
+        }
+        static void CheckDesktopOpen(string output,int count)
+        {
+            string root=Directory.CreateDirectory(Path.Combine(output,"open-"+Guid.NewGuid().ToString("N"))).FullName;
+            string path=Path.Combine(root,"Relay.db");
+            var prefs=new Settings{Language="de",RememberBoard=true,SelectedBoard="Zwei",Voice=3,Listen=true,
+                ReadyPads=new List<int>{count,1,count,1000}};
+            using(var db=new Storage(path)){
+                db.Load();db.EnablePadView();
+                db.Tx(()=>{
+                    db.Set("seed","1");db.Set("release","previous");db.Set("settings",Wire.Json(prefs));
+                    db.Set("boards",Wire.Json(new[]{"Eins","Zwei"}));
+                    db.Set("order",Wire.Json(Enumerable.Range(1,count).Reverse().ToArray()));
+                    for(int i=1;i<=count;i++)db.Put(new Pad{Id=i,Name="Klang "+i,Board="Zwei",Hash=i.ToString("x64"),Peaks=new float[320]});
+                });
+            }
+            var c=new Controller();
+            MainWindow window=null;
+            try{
+                window=MainWindow.Open(c,root,true);
+                if(c.State.Armed||c.State.Attached||c.Settings.Listen||c.Settings.Voice!=0||
+                    window.IsVisible||Loc.Current!="de"||c.Board!="Zwei"||c.Pads.Count!=count||
+                    !c.Pads.Select(p=>p.Id).SequenceEqual(Enumerable.Range(1,count).Reverse())||
+                    !c.Settings.ReadyPads.SequenceEqual(new[]{count,1})||c.Pads[0].Hash!=count.ToString("x64")||
+                    !c.Pads[0].Missing||c.Pads[0].Peaks.Length!=320)throw new Exception("Desktop open "+count);
+            }finally{window?.Close();c.Shutdown();}
+            if(count==500){
+                string expected;
+                using(var db=new Storage(path)){
+                    expected=db.Read("settings");
+                    db.Tx(()=>db.Put(new Pad{Id=-1}));
+                }
+                int windows=Application.Current.Windows.Count;
+                c=new Controller();
+                try{
+                    MainWindow.Open(c,root,true);
+                    throw new Exception("Desktop accepted an invalid ID");
+                }catch(InvalidDataException){}
+                finally{c.Shutdown();}
+                using(var db=new Storage(path)){
+                    if(db.Read("settings")!=expected||Application.Current.Windows.Count!=windows)
+                        throw new Exception("Failed desktop open leaked a window or overwrote preferences");
+                }
+            }
+            Console.WriteLine("PASS desktop open "+count+" pads, saved order, pins, disarmed, offline");
         }
     }
 

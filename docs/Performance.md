@@ -10,6 +10,31 @@ The original `pads` table stays authoritative. The database version remains 1. S
 
 The search engine uses the Windows SQLite trigram index when available and complete. Short terms, unsupported indexes and incomplete indexes use the in-memory metadata. Stable ties follow board order. The app refreshes the sort when the pad objects, play counts or last-used times change.
 
+## Startup and search in 0.8.7
+
+On one Windows PC, six pairs of fresh processes opened copies of a generated 50,000-pad library with separate media files, prebuilt waveform records and one ready pin. The trials alternated which version ran first. The same 48 kHz, 512-frame simulated engine ran in both. Each copy started with its version's normal indexes. Three separate 0.8.7 trials started without the new index to check the first upgrade.
+
+| Median from managed startup | 0.8.6 | 0.8.7 first upgrade | 0.8.7 indexed |
+| --- | ---: | ---: | ---: |
+| Board drawn to an offscreen bitmap | 1,305 ms | 1,151 ms | 634 ms |
+| Simulated engine ready | 1,416 ms | 1,262 ms | 740 ms |
+| First pad confirmed on simulated B1 | 1,555 ms | 1,388 ms | 874 ms |
+
+The test harness started the engine after drawing the board, connected, verified the first pinned sound and disarmed state, then explicitly armed and played it. It checked the playing ID and B1 meter, stopped and disarmed. The app itself never automatically arms. Confirmation ranged from 838 to 909 ms on the six indexed 0.8.7 starts. These times exclude process creation, physical devices, keyboard input, display presentation and receiving apps. Other workloads and computers can be slower.
+
+For libraries with 500 or more sounds the UI thread builds the window from saved preferences and board names while a worker decodes rows. Only the worker accesses the [SQLite connection](https://www.sqlite.org/threadsafe.html) during this step. The UI waits for it even if window construction fails. Device setup and hotkeys come later. After a successful load, a [covering index](https://sqlite.org/queryplanner.html#covidx) on pad IDs lets SQLite check library membership and search coverage without scanning waveform data. It cost 528 KiB in this fixture. A failed index creation leaves ordinary table reads available.
+
+A separate test used 50,000 pad entries across 20 boards sharing eight clips. It compared the original search code with just the ranking change. Each row below summarizes 30 warm text changes through offscreen drawing. The numbers are milliseconds at the 95th percentile on a shared machine.
+
+| Pad scores changed before search | Original | Incremental |
+| --- | ---: | ---: |
+| None | 23.0 | 24.2 |
+| One | 49.0 | 29.6 |
+| Four | 53.7 | 26.3 |
+| Sixteen | 63.6 | 33.5 |
+
+After one play, updating just the order took a median 0.29 ms across 24 trials, down from 15.84 ms. That step allocated zero managed bytes in the probe, down from 400,112. Drawing and filtering still allocate. The app adjusts up to 64 scores in place and fully sorts larger changes or a rebuilt catalog. Equal scores keep their library order. See [test coverage](Testing.md#087-large-libraries).
+
 ## Search and drawing in 0.8.3
 
 The [library](../desktop/Library.cs) now stores four 32-bit summaries per indexed sound. A missing three-character run can rule out a tag, board, group or filename. Possible matches still require comparison. Longer indexed terms can use a smaller set of candidates, with the original SQLite query available for ambiguous text. The [ordering tests](../tests/SearchMatchTests.cs) exercise indexed and unindexed searches, Unicode, sparse IDs and edits.

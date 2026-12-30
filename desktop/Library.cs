@@ -294,6 +294,10 @@ namespace Relay
             readonly int fileStart;
             internal readonly uint Tags,Board,Group,File;
             public readonly bool Loop,Ascii,LabelsAscii;
+            public bool Favorite;
+            public void ReadScore(){
+                Last=Pad.LastUsed;Uses=Pad.Uses;Favorite=Pad.Favorite;
+            }
             static bool ShortAscii(string value,int start=0){
                 if(value==null)return true;
                 if(value.Length-start>256)return false;
@@ -323,7 +327,7 @@ namespace Relay
                     Tags=Runs(p.Tags);Board=Runs(p.Board);Group=Runs(p.Group);File=Runs(p.Source,fileStart);
                 }else Tags=Board=Group=File=uint.MaxValue;
                 Loop=(p.Mode??"").IndexOf("loop",StringComparison.OrdinalIgnoreCase)>=0;
-                Last=p.LastUsed;Uses=p.Uses;
+                ReadScore();
             }
         }
         SearchRow[] catalog,rank;
@@ -331,21 +335,42 @@ namespace Relay
         // remains absent while refining a phrase on this catalog.
         string excludedPrefix;
         static int CompareSearch(SearchRow a,SearchRow b){
-            int d=b.Pad.Favorite.CompareTo(a.Pad.Favorite);
+            int d=b.Favorite.CompareTo(a.Favorite);
             if(d==0)d=b.Last.CompareTo(a.Last);
             if(d==0)d=b.Uses.CompareTo(a.Uses);
             return d==0?a.Position.CompareTo(b.Position):d;
+        }
+        static readonly Comparer<SearchRow> SearchOrder=Comparer<SearchRow>.Create(CompareSearch);
+        void MoveScore(SearchRow row){
+            // Locate the old score before reading the new one. Position breaks
+            // all ties, including several pads triggered on the same frame.
+            int from=Array.BinarySearch(rank,row,SearchOrder);
+            row.ReadScore();
+            // Search the other rows as if the old entry had been removed.
+            int lo=0,hi=rank.Length-1;
+            while(lo<hi){
+                int mid=lo+(hi-lo)/2;
+                if(CompareSearch(rank[mid<from?mid:mid+1],row)<0)lo=mid+1;
+                else hi=mid;
+            }
+            if(lo<from)Array.Copy(rank,lo,rank,lo+1,from-lo);
+            else if(lo>from)Array.Copy(rank,from+1,rank,from,lo-from);
+            rank[lo]=row;
         }
         void IndexSearch(){
             // Live counters can change after a pad has been triggered or a
             // setlist has run. Validate them even when metadata did not change.
             bool reorder=rank==null||catalog==null||catalog.Length!=Pads.Count;
+            int moved=0;
             if(catalog==null||catalog.Length!=Pads.Count)Array.Resize(ref catalog,Pads.Count);
             for(int i=0;i<Pads.Count;i++){
                 var p=Pads[i];var r=catalog[i];
                 if(r==null||r.Pad!=p){catalog[i]=new SearchRow(p,i);reorder=true;}
-                else if(r.Last!=p.LastUsed||r.Uses!=p.Uses){
-                    r.Last=p.LastUsed;r.Uses=p.Uses;reorder=true;
+                else if(r.Last!=p.LastUsed||r.Uses!=p.Uses||r.Favorite!=p.Favorite){
+                    // Bound array shifts during a burst. Structural edits or a
+                    // large batch still rebuild the complete order once.
+                    if(!reorder&&moved++<64)MoveScore(r);
+                    else{r.ReadScore();reorder=true;}
                 }
             }
             if(reorder){

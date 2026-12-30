@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Threading;
@@ -27,6 +28,167 @@ namespace Relay
         }
         static void Open(string root){
             c=new Controller();c.Notify+=s=>Console.WriteLine("notice | "+s);c.Initialize(root,true);
+        }
+        static List<string> Sql(Storage db,string statement){
+            var sql=typeof(Storage).GetMethod("Sql",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic);
+            return (List<string>)sql.Invoke(db,new object[]{statement,new string[0]});
+        }
+        // Independent 0.8.6 checksum, including any final unaligned bytes.
+        static uint LegacyStamp(byte[] blob){
+            unchecked{
+                uint a=101,b=73;int i=0,end=blob.Length-4;
+                for(;i<=end-4;i+=4){a+=BitConverter.ToUInt32(blob,i);b+=a;}
+                for(;i<end;i++){a+=blob[i];b+=a;}
+                return a^(b<<15|b>>17);
+            }
+        }
+        static byte[] Payload(Storage db,int id){
+            string hex=Sql(db,"SELECT hex(payload) FROM pad_view_1 WHERE id="+id).Single();
+            var bytes=new byte[hex.Length/2];
+            for(int i=0;i<bytes.Length;i++)bytes[i]=Convert.ToByte(hex.Substring(i*2,2),16);
+            return bytes;
+        }
+        static void Restamp(Storage db,int id,byte[] blob){
+            BitConverter.GetBytes(LegacyStamp(blob)).CopyTo(blob,blob.Length-4);
+            Sql(db,"UPDATE pad_view_1 SET payload=X'"+BitConverter.ToString(blob).Replace("-","")+"' WHERE id="+id);
+        }
+        static void CheckViewFormat(string home){
+            string path=Path.Combine(home,"format.db");
+            const string multilingual="é東京🎤العربية";
+            int[] lengths={0,1,125,126,127,128,129,130,131,16383,16384,16385};
+            var pads=new List<Pad>();
+            using(var db=new Storage(path)){
+                db.Load();db.EnablePadView();
+                for(int i=0;i<lengths.Length;i++){
+                    int n=lengths[i];
+                    string end=n<2?"":multilingual;
+                    string name=new string('x',n-Encoding.UTF8.GetByteCount(end))+end;
+                    // Vary each flag independently and give each numeric field a distinct value.
+                    pads.Add(new Pad{
+                        Id=i+1,Name=name,Board="Stage 裏",Tags="grüße مرحبا",Source=@"C:\音\声.wav",
+                        Hash=(i+1).ToString("x64"),Key="Alt+7",Group="吹替",Mode="Hold loop",Color="#8040FF",Transcript="e\u0301 한국어 🎧",
+                        Duration=17.25,Start=.125,End=15.75,GainDb=-2.5,Pan=-.625,FadeInMs=16,FadeOutMs=48,
+                        Speed=.875,Pitch=-3,CooldownMs=227,PeakDb=-1.25,Loudness=-21.5,
+                        Favorite=i==0,Reverse=i==1,Normalize=i==2,Missing=i==3,LiveSend=.375,MonitorSend=1.5,
+                        LoopCrossfadeMs=24,DuckUnderSpeech=i==4,VolumeLocked=i==5,Priority=2,ProtectPlayback=i==6,
+                        OtherPads=1,MaxCopies=7,Uses=234,LastUsed=638700000000000123L,SceneVoice=9,Artwork=4,
+                        Peaks=new float[]{0,.125f,.75f,.5f}
+                    });
+                }
+                db.Tx(()=>{foreach(var p in pads)db.Put(p);});
+                var blobs=pads.Select(p=>Payload(db,p.Id)).ToList();
+                Check(blobs.Select(b=>(b.Length-4)%4).Distinct().Count()==4&&
+                    blobs.All(b=>LegacyStamp(b)==BitConverter.ToUInt32(b,b.Length-4)),
+                    "cache stamps match the 0.8.6 word and tail algorithm with zero through three trailing bytes");
+            }
+            using(var db=new Storage(path)){
+                var loaded=db.Load().OrderBy(x=>x.Id).ToArray();
+                Check(db.CachedRows==pads.Count&&loaded.Select(p=>Encoding.UTF8.GetByteCount(p.Name)).SequenceEqual(lengths)&&
+                    loaded.Select(Wire.Json).SequenceEqual(pads.Select(Wire.Json)),
+                    "cached multilingual labels across 127/128 and 16383/16384 UTF-8 bytes preserve all 29 mix fields and peaks");
+            }
+        }
+        static void CheckBadLabels(string home){
+            using(var db=new Storage(Path.Combine(home,"labels.db"))){
+                db.Load();db.EnablePadView();
+                var row=new Pad{Id=1,Name="Original",Hash=new string('b',64),Peaks=new float[]{.125f,.75f}};
+                var other=row.Clone();other.Id=2;other.Name="Valid";
+                db.Tx(()=>{db.Put(row);db.Put(other);});
+                var original=Payload(db,1);
+                void Damaged(string reason,params byte[] prefix){
+                    // Offset four is the first BinaryWriter length (Name).
+                    // Repair the stamp so the parser itself must reject the input.
+                    var bad=(byte[])original.Clone();
+                    prefix.CopyTo(bad,4);
+                    Restamp(db,1,bad);
+                    var rows=db.Load().OrderBy(x=>x.Id).ToArray();
+                    Check(db.CachedRows==1&&rows.Length==2&&Wire.Json(rows[0])==Wire.Json(row)&&Wire.Json(rows[1])==Wire.Json(other),
+                        reason+" falls back to one canonical record, preserving the neighboring cache hit");
+                }
+                Damaged("invalid UTF-8 in a stamped label",8,0xc0,0x80);
+                Damaged("UTF-8 sequence cut by its byte count",8,65,66,67,68,69,70,71,0xe2);
+                Damaged("length past the stamped payload",0xff,0xff,0x7f);
+                Damaged("unterminated 7-bit length",0x80,0x80,0x80);
+                db.EnablePadView();
+                Check(db.Load().Count==2&&db.CachedRows==2,"the next cache fill repairs only the malformed entry");
+            }
+        }
+        static void CheckBadDigests(string home){
+            using(var db=new Storage(Path.Combine(home,"digests.db"))){
+                db.Load();db.EnablePadView();
+                db.Tx(()=>{
+                    for(int i=1;i<=130;i++)db.Put(new Pad{Id=i,Hash=i.ToString("x64"),Peaks=new float[320]});
+                });
+                foreach(int id in new[]{130,1}){
+                    var blob=Payload(db,id);
+                    // The generated hashes are the only runs of 64 hex digits.
+                    int hash=Encoding.ASCII.GetString(blob).IndexOf(id.ToString("x64"),StringComparison.Ordinal);
+                    blob[hash]=(byte)'/';
+                    Restamp(db,id,blob);
+                    var rows=db.Load(true);
+                    Check(db.CachedRows==129&&rows.Count==130&&rows.Single(p=>p.Id==id).Hash==id.ToString("x64"),
+                        "an invalid stamped "+(id==1?"immediate":"deferred")+" media ID recovers from the original record");
+                    db.EnablePadView();
+                }
+            }
+        }
+        static void CheckPadKeys(string home){
+            using(var db=new Storage(Path.Combine(home,"keys.db"))){
+                db.Load();db.EnablePadView();
+                var first=new Pad{Id=1,Name="Valid",Hash=new string('a',64)};
+                var last=first.Clone();last.Id=Storage.FirstPreviewId-1;
+                db.Tx(()=>{db.Put(first);db.Put(last);});
+                bool Intact(){
+                    var ids=db.Load(true).Select(p=>p.Id).OrderBy(i=>i);
+                    return ids.SequenceEqual(new[]{1,last.Id})&&db.HighestPadId==last.Id;
+                }
+                // Both 64-bit keys would truncate to the valid ID 1.
+                foreach(string id in new[]{"4294967297","-4294967295"})
+                    Sql(db,"INSERT INTO pad_view_1 SELECT "+id+",payload FROM pad_view_1 WHERE id=1");
+                Check(Intact()&&db.CachedRows==2,"out-of-range cache keys cannot collide with a valid pad");
+                Sql(db,"DELETE FROM pad_view_1 WHERE id=1");
+                Check(Intact()&&db.CachedRows==1,"a 64-bit cache key cannot stand in for a missing valid entry");
+                foreach(string id in new[]{"-4294967295","0","999999997","2147483648","4294967297","9223372036854775807"}){
+                    Sql(db,"INSERT INTO pads SELECT "+id+",item FROM pads WHERE id=1");
+                    bool rejected=false;
+                    try{db.Load(true);}catch(InvalidDataException){rejected=true;}
+                    Sql(db,"DELETE FROM pads WHERE id="+id);
+                    Check(rejected&&Intact(),"canonical ID "+id+" is rejected before narrowing to an int");
+                }
+            }
+        }
+        static void CheckOptionalIndex(string home){
+            string path=Path.Combine(home,"index.db");
+            using(var db=new Storage(path)){
+                db.Tx(()=>db.Put(new Pad{Id=5,Name="Sample",Hash=new string('c',64)}));
+                Check(db.Load().Single().Id==5&&Sql(db,"PRAGMA index_info(relay_pad_ids)").Count==0,
+                    "a fresh library loads before installing the optional index");
+                db.EnablePadView();
+                Check(Sql(db,"PRAGMA index_info(relay_pad_ids)").Count==1&&db.Load().Count==1,
+                    "a successful open adds the optional ID index");
+                Sql(db,"DROP INDEX relay_pad_ids");
+                Sql(db,"PRAGMA query_only=ON");
+                db.EnablePadView();
+                Check(db.Load().Single().Name=="Sample"&&Sql(db,"PRAGMA index_info(relay_pad_ids)").Count==0,
+                    "failure to create an optional index does not prevent reading a library");
+                Sql(db,"PRAGMA query_only=OFF");
+                Sql(db,"CREATE TABLE relay_pad_ids(note TEXT)");
+                Sql(db,"INSERT INTO relay_pad_ids VALUES('preserve')");
+            }
+            using(var db=new Storage(path)){
+                var row=db.Load().Single();
+                db.EnablePadView();
+                row.Name="Revised";
+                db.Tx(()=>db.Put(row));
+                Check(db.Load().Single().Name==row.Name&&db.CachedRows==1&&
+                    Sql(db,"SELECT note FROM relay_pad_ids").Single()=="preserve",
+                    "an index name collision preserves the existing table and allows cached edits");
+                if(db.Fts){
+                    Sql(db,"DELETE FROM terms WHERE rowid=5");
+                    Check(db.Load().Single().Id==5&&db.Find("Revised")==null,
+                        "partial full-text coverage still requests a complete search without the optional ID index");
+                }
+            }
         }
         static void CheckLibraryMemory(string home){
             var ids=new Storage.SearchIds();
@@ -91,16 +253,19 @@ namespace Relay
                 var rows=db.Load(true).OrderBy(x=>x.Id).ToArray();
                 var packed=rows[592];
                 string digest="0123456789abcdeffffffffffffffffffedcba98765432100000000000000000";
+                var media=new Media(folder);
+                packed.BindMedia(media);
+                Check(packed.Deferred&&packed.Hash==digest&&packed.File==media.Content(digest)&&packed.Deferred,
+                    "binding the packed digest preserves leading zeroes, high bits and the deferred waveform");
                 var linked=packed.Clone();linked.Hash=new string('b',64);
                 Check(packed.Deferred&&packed.Hash==digest&&linked.Hash!=packed.Hash&&packed.Deferred,
                     "packed digest preserves every hex digit including high bits and leading zeroes, independently of clone edits");
                 var a=rows.Last();
                 var b=a.Clone();
                 Check(rows.Count(x=>x.Deferred)==472&&a.Deferred&&b.Deferred,"warm library defers cold shapes and the clone stays lazy");
-                var sql=typeof(Storage).GetMethod("Sql",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic);
-                sql.Invoke(db,new object[]{"UPDATE pad_view_1 SET payload=zeroblob(45) WHERE id=600",new string[0]});
+                Sql(db,"UPDATE pad_view_1 SET payload=zeroblob(45) WHERE id=600");
                 Check(b.Peaks[319]==600/1024f&&!a.Deferred&&a.Peaks==b.Peaks,"a damaged view falls back to one shared canonical shape");
-                sql.Invoke(db,new object[]{"DELETE FROM pad_view_1 WHERE id=599",new string[0]});
+                Sql(db,"DELETE FROM pad_view_1 WHERE id=599");
                 Check(rows[598].Peaks[319]==599/1024f,"a missing view falls back to canonical peaks");
                 Check(packed.Peaks[319]==593/1024f&&packed.Hash==digest&&linked.Peaks==packed.Peaks,
                     "loading a shape leaves the full asset identifier unchanged");
@@ -149,12 +314,16 @@ namespace Relay
             }
             CheckLibraryMemory(home);
             CheckDeferredShapes(home);
+            CheckViewFormat(home);
+            CheckBadLabels(home);
+            CheckPadKeys(home);
+            CheckOptionalIndex(home);
+            CheckBadDigests(home);
             await c.BackupLibrary(backup);
             string hash=Media.Digest(backup);
             var field=typeof(Controller).GetField("db",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic);
-            var con=field.GetValue(c);
-            var sql=typeof(Storage).GetMethod("Sql",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic);
-            Func<string,List<string>> run=stmt=>(List<string>)sql.Invoke(con,new object[]{stmt,new string[0]});
+            var con=(Storage)field.GetValue(c);
+            Func<string,List<string>> run=stmt=>Sql(con,stmt);
             // Limit the database, never fill the physical disk.
             int pages=int.Parse(run("PRAGMA page_count")[0]);
             run("PRAGMA max_page_count="+pages);

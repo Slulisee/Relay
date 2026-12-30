@@ -17,7 +17,8 @@ namespace Relay
         public static double Clamp(double x,double lo,double hi){return double.IsNaN(x)||double.IsInfinity(x)?lo:Math.Min(hi,Math.Max(lo,x));}
     }
 
-    // Built into Windows 10 and 11. One connection belongs to the controller thread.
+    // Built into Windows 10 and 11. One owner at a time. Desktop startup may
+    // lend the connection to Load until its worker has joined.
     internal sealed class Storage : IDisposable
     {
         const string Lib="winsqlite3.dll";
@@ -152,6 +153,13 @@ namespace Relay
         }
         internal bool Warming=>refill!=null&&refill.Count!=0;
         internal void EnablePadView(){
+            // ID enumeration and the search coverage check need only the row
+            // keys. Reading the pads table twice also visits the JSON and
+            // waveform pages. A small covering index avoids both scans.
+            // Install only after a successful load. Old writers maintain
+            // this index automatically and a failed CREATE is non-fatal.
+            try{Sql("CREATE INDEX IF NOT EXISTS relay_pad_ids ON pads(id)");}
+            catch(IOException){/* The original table remains sufficient. */}
             if(!view){
                 try{
                     CheckPadSchema();
@@ -197,17 +205,25 @@ namespace Relay
         [DllImport(Lib, CallingConvention=CallingConvention.Cdecl)] static extern IntPtr sqlite3_column_blob(IntPtr stmt,int column);
         [DllImport(Lib, CallingConvention=CallingConvention.Cdecl)] static extern int sqlite3_column_bytes(IntPtr stmt,int column);
         [DllImport(Lib, CallingConvention=CallingConvention.Cdecl)] static extern int sqlite3_column_int(IntPtr stmt,int column);
+        [DllImport(Lib, CallingConvention=CallingConvention.Cdecl)] static extern long sqlite3_column_int64(IntPtr stmt,int column);
         [DllImport(Lib, CallingConvention=CallingConvention.Cdecl)] static extern int sqlite3_bind_int(IntPtr stmt,int index,int value);
         [DllImport(Lib, CallingConvention=CallingConvention.Cdecl)] static extern int sqlite3_bind_blob(IntPtr stmt,int index,byte[] buffer,int length,IntPtr destroy);
         readonly MemoryStream scratch=new MemoryStream(4096);
         byte[] peakBuffer=new byte[1280];
         // Catch torn or accidental changes to the optional read cache. This is
         // a data-integrity check. The canonical row is always the recovery path.
-        static uint Checksum(byte[] bytes,int count){
+        uint[] checkWords=new uint[512];
+        uint Checksum(byte[] bytes,int count){
+            // The desktop and the existing binary format are little-endian.
+            // Copy complete words once instead of calling BitConverter on
+            // each unaligned value. Preserve the final 0 to 3 bytes exactly.
+            int words=count/4;
+            if(checkWords.Length<words)checkWords=new uint[words];
+            Buffer.BlockCopy(bytes,0,checkWords,0,words*4);
             unchecked{
-                uint a=101,b=73;int i=0;
-                for(;i<=count-4;i+=4){a+=BitConverter.ToUInt32(bytes,i);b+=a;}
-                for(;i<count;i++){a+=bytes[i];b+=a;}
+                uint a=101,b=73;
+                for(int i=0;i<words;i++){a+=checkWords[i];b+=a;}
+                for(int i=words*4;i<count;i++){a+=bytes[i];b+=a;}
                 return a^(b<<15|b>>17);
             }
         }
@@ -275,8 +291,8 @@ namespace Relay
                 return result;
             }
         }
-        // Only the desktop opts into this path. All access stays on the
-        // controller thread. A clone shares the handle until it gets a new
+        // Only the desktop opts into this path. After startup, resolution
+        // stays on the controller thread. A clone shares the handle until it gets a new
         // waveform. Preserve the old shape before a replace or delete so an
         // undo never depends on a row which no longer exists.
         internal sealed class DeferredShape
@@ -330,13 +346,32 @@ namespace Relay
                         if(p!=null&&p.Hash==hash)return p.Peaks;
                     }
                 }finally{sqlite3_finalize(st);}
-            }catch(Exception e)when(e is IOException||e is FormatException||e is ArgumentException){}
+            }catch(Exception e)when(e is IOException||e is FormatException||e is ArgumentException||e is InvalidDataException){}
             var json=Sql("SELECT item FROM pads WHERE id=?",id.ToString(CultureInfo.InvariantCulture)).SingleOrDefault();
             var row=json==null?null:ReadLegacy(json);
             if(row==null||row.Id!=id||row.Hash!=hash||row.Peaks==null)
                 throw new InvalidDataException("This sound changed on disk. Reopen the library.");
             return row.Peaks;
         }
+        // BinaryWriter prefixes each string with a 7-bit encoded UTF-8 byte
+        // count. A cache entry is bounded to 512 KiB, so three bytes suffice.
+        // Decode in place without BinaryReader's temporary text buffers.
+        static readonly Encoding cacheText=new UTF8Encoding(false,true);
+        static string ReadLabel(byte[] bytes,ref int offset,int end){
+            int length=0;
+            for(int shift=0;shift<=14&&offset<end;shift+=7){
+                int octet=bytes[offset++];
+                length|=(octet&127)<<shift;
+                if((octet&128)!=0)continue;
+                if(length>end-offset)break;
+                if(length==0)return "";
+                var value=cacheText.GetString(bytes,offset,length);
+                offset+=length;
+                return value;
+            }
+            throw new FormatException("Invalid cached label.");
+        }
+        BinaryReader viewReader;
         Pad ReadView(IntPtr st,int id,LoadPool pool,bool defer,uint? expected=null){
             int count=sqlite3_column_bytes(st,1);
             if(count<32||count>512*1024)return null;
@@ -345,18 +380,18 @@ namespace Relay
             Marshal.Copy(sqlite3_column_blob(st,1),bytes,0,count);
             uint stamp=BitConverter.ToUInt32(bytes,count-4);
             if((expected.HasValue&&expected.Value!=stamp)||Checksum(bytes,count-4)!=stamp)return null;
-            var r=new BinaryReader(scratch,Encoding.UTF8,true);
-            if(r.ReadInt32()!=id)return null;
+            if(BitConverter.ToInt32(bytes,0)!=id)return null;
+            int pos=4;
             var p=new Pad{
-                Id=id,Name=r.ReadString(),Board=r.ReadString(),Tags=r.ReadString(),Source=r.ReadString(),Hash=r.ReadString(),
-                Key=r.ReadString(),Group=r.ReadString(),Mode=r.ReadString(),Color=r.ReadString(),Transcript=r.ReadString(),
-                Duration=r.ReadDouble(),Start=r.ReadDouble(),End=r.ReadDouble(),GainDb=r.ReadDouble(),Pan=r.ReadDouble(),FadeInMs=r.ReadDouble(),
-                FadeOutMs=r.ReadDouble(),Speed=r.ReadDouble(),Pitch=r.ReadDouble(),CooldownMs=r.ReadDouble(),PeakDb=r.ReadDouble(),Loudness=r.ReadDouble(),
-                Favorite=r.ReadBoolean(),Reverse=r.ReadBoolean(),Normalize=r.ReadBoolean(),Missing=r.ReadBoolean(),LiveSend=r.ReadDouble(),
-                MonitorSend=r.ReadDouble(),LoopCrossfadeMs=r.ReadDouble(),DuckUnderSpeech=r.ReadBoolean(),VolumeLocked=r.ReadBoolean(),
-                Priority=r.ReadInt32(),ProtectPlayback=r.ReadBoolean(),OtherPads=r.ReadInt32(),MaxCopies=r.ReadInt32(),Uses=r.ReadInt32(),
-                LastUsed=r.ReadInt64(),SceneVoice=r.ReadInt32(),Artwork=r.ReadInt32()
+                Id=id,Name=ReadLabel(bytes,ref pos,count-4),Board=ReadLabel(bytes,ref pos,count-4),
+                Tags=ReadLabel(bytes,ref pos,count-4),Source=ReadLabel(bytes,ref pos,count-4),
+                Hash=ReadLabel(bytes,ref pos,count-4),Key=ReadLabel(bytes,ref pos,count-4),
+                Group=ReadLabel(bytes,ref pos,count-4),Mode=ReadLabel(bytes,ref pos,count-4),
+                Color=ReadLabel(bytes,ref pos,count-4),Transcript=ReadLabel(bytes,ref pos,count-4)
             };
+            scratch.Position=pos;
+            var r=viewReader??(viewReader=new BinaryReader(scratch,Encoding.UTF8,true));
+            ReadMix(p,r);
             int n=r.ReadInt32();
             if(n<0||n>32768||n%4!=0||scratch.Position+n!=count-4)return null;
             pool.Metadata(p);
@@ -364,8 +399,25 @@ namespace Relay
                 var shape=new DeferredShape(this,id,p.Hash,stamp);
                 unread.Add(id,shape);
                 p.DeferShape(shape);
-            }else p.Peaks=pool.Peaks(p.Hash,bytes,(int)scratch.Position,n);
+            }else{
+                // A desktop open must reject a damaged media ID while the
+                // authoritative JSON is still available as a per-row fallback.
+                if(defer)Media.ValidateHash(p.Hash);
+                p.Peaks=pool.Peaks(p.Hash,bytes,(int)scratch.Position,n);
+            }
             return p;
+        }
+        static void ReadMix(Pad p,BinaryReader r){
+            p.Duration=r.ReadDouble();p.Start=r.ReadDouble();p.End=r.ReadDouble();
+            p.GainDb=r.ReadDouble();p.Pan=r.ReadDouble();p.FadeInMs=r.ReadDouble();
+            p.FadeOutMs=r.ReadDouble();p.Speed=r.ReadDouble();p.Pitch=r.ReadDouble();
+            p.CooldownMs=r.ReadDouble();p.PeakDb=r.ReadDouble();p.Loudness=r.ReadDouble();
+            p.Favorite=r.ReadBoolean();p.Reverse=r.ReadBoolean();p.Normalize=r.ReadBoolean();
+            p.Missing=r.ReadBoolean();p.LiveSend=r.ReadDouble();p.MonitorSend=r.ReadDouble();
+            p.LoopCrossfadeMs=r.ReadDouble();p.DuckUnderSpeech=r.ReadBoolean();p.VolumeLocked=r.ReadBoolean();
+            p.Priority=r.ReadInt32();p.ProtectPlayback=r.ReadBoolean();p.OtherPads=r.ReadInt32();
+            p.MaxCopies=r.ReadInt32();p.Uses=r.ReadInt32();p.LastUsed=r.ReadInt64();
+            p.SceneVoice=r.ReadInt32();p.Artwork=r.ReadInt32();
         }
         internal int CachedRows{get;private set;}
         static int[] Order(string json){
@@ -385,6 +437,22 @@ namespace Relay
         }
         // Avoid counting the whole table just to select a startup strategy.
         internal bool LargeLibrary()=>Sql("SELECT 1 FROM pads LIMIT 1 OFFSET 499").Count!=0;
+        int[] PadIds(int capacity){
+            var keys=new List<int>(capacity);
+            IntPtr st;
+            Check(sqlite3_prepare16_v2(db,"SELECT id FROM pads ORDER BY id",-1,out st,IntPtr.Zero));
+            try{
+                int code;
+                while((code=sqlite3_step(st))==100){
+                    long id=sqlite3_column_int64(st,0);
+                    if(id<1||id>=FirstPreviewId)
+                        throw new InvalidDataException("Invalid pad identifier. Restore a known-good library backup.");
+                    keys.Add((int)id);
+                }
+                if(code!=101)Check(code);
+            }finally{sqlite3_finalize(st);}
+            return keys.ToArray();
+        }
         public List<Pad> Load(bool deferShapes=false){
             foreach(var pending in unread.Values.ToArray())pending?.Resolve();
             unread.Clear();
@@ -399,9 +467,11 @@ namespace Relay
                 try{
                     int r;
                     while((r=sqlite3_step(st))==100){
-                        int id=sqlite3_column_int(st,0);
+                        long key=sqlite3_column_int64(st,0);
+                        if(key<1||key>=FirstPreviewId)continue;
+                        int id=(int)key;
                         Pad p=null;
-                        try{p=ReadView(st,id,pool,deferShapes);}catch(Exception e)when(e is IOException||e is FormatException||e is ArgumentException){}
+                        try{p=ReadView(st,id,pool,deferShapes);}catch(Exception e)when(e is IOException||e is FormatException||e is ArgumentException||e is InvalidDataException){}
                         if(p!=null)byId.Add(id,p);
                     }
                     if(r!=101)Check(r);
@@ -409,9 +479,7 @@ namespace Relay
             }
             // Read only row identities first. Never fetch the large JSON / waveform
             // bodies for warm hits. A corrupt or deleted side row misses individually.
-            var allIds=Sql("SELECT id FROM pads ORDER BY id").Select(int.Parse).ToArray();
-            if(allIds.Length!=0&&(allIds[0]<1||allIds[allIds.Length-1]>=FirstPreviewId))
-                throw new InvalidDataException("Invalid pad identifier. Restore a known-good library backup.");
+            var allIds=PadIds(ids.Length);
             HighestPadId=allIds.Length==0?0:allIds[allIds.Length-1];
             // A library may move here from a Windows version without trigram
             // support. A newly created, empty index is not evidence of no hits.

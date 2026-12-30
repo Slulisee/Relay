@@ -23,7 +23,12 @@ namespace Relay
             get{return file is Media media?media.Content(Hash):(string)file;}
             set{file=value;}
         }
-        internal void BindMedia(Media media){file=media;}
+        // Only called while binding untouched database rows. Keep the decoded
+        // hash through the directory lookup, then release the redundant text.
+        internal void BindMedia(Media media){
+            file=media;
+            if(peaks is Storage.DeferredShape shape)asset=shape;
+        }
         public double Duration, GainDb, PeakDb, Loudness;
         public bool Favorite, Reverse, Normalize, Missing;
         public bool DuckUnderSpeech=true, VolumeLocked, ProtectPlayback;
@@ -64,7 +69,7 @@ namespace Relay
             get{return peaks is Storage.DeferredShape shape?shape.Resolve():(float[])peaks;}
             set{peaks=value;}
         }
-        internal void DeferShape(Storage.DeferredShape shape){asset=peaks=shape;}
+        internal void DeferShape(Storage.DeferredShape shape){peaks=shape;}
         internal bool Deferred=>peaks is Storage.DeferredShape shape&&!shape.Loaded;
         public string Transcript="";
         public Pad Clone(){
