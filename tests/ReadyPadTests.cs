@@ -60,8 +60,9 @@ namespace Relay
             Assert(await c.ArmAsync(true),"synthetic arm");await Wait(()=>c.State.Armed,"active");
             Pad pulse=await c.PrepareStimulus();
             var g=new Gesture{Target="Play pad",Id=pulse.Id,Key="Ctrl+F7",Mode="Press"};
-            var rows=new List<string>{"index,gesture_ms,peak_observed_ms,first_sample,frames_published"};
+            var rows=new List<string>{"index,gesture_ms,peak_observed_ms,first_sample,frames_published,first_mix_status,peak_callback"};
             var starts=new List<double>();var seen=new List<double>();var published=new List<int>();
+            var early=new List<int>();var callbacks=new List<long>();
             var watch=Stopwatch.StartNew();
             var capture=c.CheckMix(ReviewTap.Mix,10);
             var random=new Random(8551);
@@ -76,8 +77,16 @@ namespace Relay
                 c.RunGesture(g);
                 while(true){
                     var peak=await c.Probe("STATUS");
-                    if(D(peak[9])>.32){seen.Add(watch.Elapsed.TotalMilliseconds);break;}
+                    if(D(peak[9])>.32){seen.Add(watch.Elapsed.TotalMilliseconds);callbacks.Add(long.Parse(peak[21]));break;}
                     if(watch.Elapsed.TotalMilliseconds-starts[i]>100)throw new Exception("Missing timed pulse "+i);
+                }
+                // The meter is published during render. The same callback appends
+                // its samples to the take only after render returns. Keep the
+                // first observation for timing, then verify the committed block.
+                early.Add(int.Parse((await c.Probe("MIX","STATUS"))[2]));
+                while(long.Parse((await c.Probe("HEALTH"))[2])<callbacks[i]){
+                    if(watch.Elapsed.TotalMilliseconds-seen[i]>100)
+                        throw new Exception("Unfinished callback "+callbacks[i]+" for pulse "+i);
                 }
                 var head=await c.Probe("MIX","STATUS");
                 published.Add(int.Parse(head[2]));
@@ -93,14 +102,18 @@ namespace Relay
                 on=high;
             }
             Assert(onsets.Count==100&&pulse.Uses==100,"all 100 gestures produced distinct emitted pulses and play counts");
-            var delays=new List<double>();int crossed=0;
+            var delays=new List<double>();int crossed=0,pending=0;
             for(int i=0;i<100;i++){
-                if(onsets[i]%512!=0||onsets[i]>=published[i])throw new Exception("Unexpected sample offset "+i);
+                if(onsets[i]%512!=0||onsets[i]>=published[i]||early[i]<onsets[i]||published[i]<early[i])
+                    throw new Exception("Unexpected sample offset "+i+" onset "+onsets[i]+" immediate "+early[i]+
+                        " committed "+published[i]+" callback "+callbacks[i]);
+                if(early[i]==onsets[i])pending++;
                 if(published[i]-onsets[i]>512)crossed++;
-                rows.Add(String.Format(System.Globalization.CultureInfo.InvariantCulture,"{0},{1:F4},{2:F4},{3},{4}",i,starts[i],seen[i],onsets[i],published[i]));
+                rows.Add(String.Format(System.Globalization.CultureInfo.InvariantCulture,"{0},{1:F4},{2:F4},{3},{4},{5},{6}",i,starts[i],seen[i],onsets[i],published[i],early[i],callbacks[i]));
                 delays.Add(seen[i]-starts[i]);
             }
             File.WriteAllLines(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"gesture-observations.csv"),rows);
+            Console.WriteLine("Initial progress reads before the metered block committed: "+pending);
             delays.Sort();double budget=512000d/48000+3;
             Console.WriteLine(String.Format(System.Globalization.CultureInfo.InvariantCulture,
                 "Simulated gesture to first observed peak in ms, n=100 p50 {0:F3} p95 {1:F3} p99 {2:F3} max {3:F3}, {4} later-block observations.",

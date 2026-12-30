@@ -372,10 +372,8 @@ namespace Relay
             };
             panelTick();
         }
-        void OpenCapture()
+        void OpenMicCapture(StackPanel panel)
         {
-            if(app.HasCaptureReview){OpenCaptureReview(app.CaptureReview);return;}
-            var panel=PanelView("Capture & replay");
             var stripWarning=Note(Controller.MutedStripNotice,Gold);Add(panel,stripWarning,0);
             var mode=Switch("Review before saving",S.ReviewCaptures,v=>{S.ReviewCaptures=v;app.ApplySettings();});
             Add(panel,mode,0);
@@ -396,28 +394,27 @@ namespace Relay
             {
                 int n=seconds;
                 var b=Btn(n==0?"Off":n+" s",()=>{
-                    if(app.PreparingCapture||app.CheckingMix||Live.Recording||app.HasCaptureReview)return;
+                    if(app.AppReplayActive||app.PreparingCapture||app.CheckingMix||Live.Recording||app.HasCaptureReview)return;
                     if(n!=0&&(!Live.Attached||Live.Muted||!app.CanUseMic))return;
                     S.Replay=n;app.ApplySettings();repaint();
                 });
                 choices.Add(b);buttons.Children.Add(Space(b,2,0,2));
             }
             Add(panel,buttons);repaint();
-            var save=Btn("Save recent audio",()=>{if(S.Replay>0)app.SaveReplay(S.Replay);},"plus");
+            var save=Btn("Save recent audio",()=>{if(S.Replay>0&&!app.AppReplayActive)app.SaveReplay(S.Replay);},"plus");
             Add(panel,save);
             Section(panel,"Make a sound");
             Add(panel,Pair(Btn("Text to speech",OpenSpeech),Btn("Create effect",OpenEffects)));
             int replayBefore=-1;
             bool rec=!Live.Recording,review=!S.ReviewCaptures;
             panelTick=()=>{
-                if(app.HasCaptureReview){OpenCaptureReview(app.CaptureReview);return;}
-                bool busy=app.PreparingCapture||app.CheckingMix;
+                bool busy=app.AppReplayActive||app.PreparingCapture||app.CheckingMix;
                 Ui.Show(stripWarning,!app.CanUseMic);
                 mode.IsEnabled=!Live.Recording&&!busy;
                 mix.IsEnabled=mode.IsEnabled&&app.CanUseMic;
                 if(review!=S.ReviewCaptures){
                     review=S.ReviewCaptures;
-                    hint.Text=review?"Trim mic, app and replay recordings before adding a pad. No automatic playback.":
+                    hint.Text=review?"Trim recordings before adding a pad. No automatic playback.":
                         "Finish adds a pad immediately. New clips never play automatically.";
                     Look(save,review?"Review recent audio":"Save recent audio",review?"phones":"plus",Tile,Ink);
                 }
@@ -436,7 +433,6 @@ namespace Relay
                 elapsed.Text=rec?"●  "+Time(app.CaptureSeconds):app.PreparingCapture?"Preparing draft":StripMuted?"Mic strip muted":Live.Attached?"Ready":"Offline";
                 capture.IsEnabled=app.CanUseMic&&!busy&&!Live.Muted&&(Live.Attached||rec)&&!Live.Loopback;
             };
-            LoopbackControls(panel);panelTick();
         }
         void OpenEffects()
         {

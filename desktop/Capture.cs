@@ -24,6 +24,7 @@ namespace Relay
             catch(Exception e)when(e is IOException||e is UnauthorizedAccessException){Message("Could not remove temporary audio. Restart Relay to retry.");}
         }
         public async void Capture(){
+            if(AppReplayActive)return;
             if(CaptureBlocked())return;
             if(State.Loopback){StopLoopback(true);return;}
             int current=session,generation=++captureGeneration;
@@ -51,12 +52,14 @@ namespace Relay
             }finally{capturePending=false;Refresh();}
         }
         public async void CaptureCancel(){
+            if(AppReplayActive){ForgetAppReplay();return;}
             if(State.Loopback){StopLoopback(false);return;}
             if(!State.Recording&&!capturePending)return;
             captureGeneration++;
             State.Recording=false;await Send("CAPTURE","CANCEL");Refresh();
         }
         public async void SaveReplay(int seconds){
+            if(AppReplayActive){ReviewAppReplay();return;}
             if(CaptureBlocked())return;
             if(!State.Attached||State.Muted||State.Recording||Settings.Replay==0){Message("Enable replay before saving a clip.");return;}
             int current=session,generation=++captureGeneration;
@@ -73,7 +76,7 @@ namespace Relay
         // with an injected fixture. Never launch a hardware capture in it.
         internal string SyntheticCaptureHelper {private get;set;}
         public async void StartLoopback(int pid){
-            if(CaptureBlocked()||loop!=null||State.Recording||State.Muted)return;
+            if(AppReplayActive||CaptureBlocked()||loop!=null||State.Recording||State.Muted)return;
             if(simulated&&String.IsNullOrEmpty(SyntheticCaptureHelper)){Message("App recording is unavailable in simulation.");return;}
             int current=session,generation=++captureGeneration;
             ReviewRecording=Settings.ReviewCaptures;
@@ -112,6 +115,7 @@ namespace Relay
             }
         }
         public void StopLoopback(bool save){
+            if(AppReplayActive){if(!save)ForgetAppReplay();return;}
             if(loop==null)return;
             if(!save){discardLoop=true;captureGeneration++;}
             try{

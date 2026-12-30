@@ -4,13 +4,13 @@
 
 A free Windows soundboard and live voice changer. Preview a clip in your headphones, perform it through your chat mic, and get back to a clean voice with one key. No account, subscription or cloud processing.
 
-**[Download the Windows x64 preview](https://github.com/Slulisee/Relay/releases/tag/v0.8.9)** · [Installation and handbook](docs/Handbook.md) · [What's been tested](docs/Testing.md) · [MIT license](LICENSE)
+**[Download the Windows x64 preview](https://github.com/Slulisee/Relay/releases/tag/v0.9.0)** · [Installation and handbook](docs/Handbook.md) · [What's been tested](docs/Testing.md) · [MIT license](LICENSE)
 
 ![Relay's eight starter pads in the Paper theme, rendered in the offline test harness](docs/images/board.png)
 
 ## First sound in headphones
 
-1. Get **RelaySetup.exe** from [Releases](https://github.com/Slulisee/Relay/releases/tag/v0.8.9) and choose **Install Relay**. The installer follows Windows and has a four-language selector. The preview is unsigned. Checksums and a portable ZIP are included with the release.
+1. Get **RelaySetup.exe** from [Releases](https://github.com/Slulisee/Relay/releases/tag/v0.9.0) and choose **Install Relay**. The installer follows Windows and has a four-language selector. The preview is unsigned. Checksums and a portable ZIP are included with the release.
 2. Open **Audio setup → Windows audio**. Choose headphones for the monitor and leave the broadcast output empty. Click **Connect** in the panel.
 3. Click the **headphones** on Glass ping. You should hear a short cue locally. Use **Enable Local** to play the board without a broadcast device.
 
@@ -25,6 +25,14 @@ A free Windows soundboard and live voice changer. Preview a clip in your headpho
 **Voicemeeter is optional.** Windows needs a render-to-capture bridge for other apps to receive the mix. Relay does not install a virtual mic driver. [VB-CABLE](https://vb-audio.com/Cable/) is one separate option.
 
 Run **Check microphone**, select the correct voice channel and apply the route. Enable the output only when ready. An ordinary pad press now sends audio. The headphones button remains local. **Stop sounds** stops clips, **Clean** removes voice processing. Use a hardware or mixer master mute for privacy because the original Potato mic can return on disconnect.
+
+## New in 0.9.0
+
+**Keep the last few seconds of one app.** With audio connected and mic replay off, open **Capture → App replay**. Pick a running app, choose 5, 15 or 30 seconds, then click **Start app replay** before the moment you want to catch. Windows includes the app’s child processes, so a browser can include more than one tab.
+
+**Stop & review** opens a private draft. Listen, trim and save only what you want to keep. **Stop & forget** drops the history. Closing the panel keeps replay running. The board and tray indicate when it’s on. Requires Windows build 20348 or newer, typically Windows 11. [Compatibility and tests](docs/Testing.md#090-app-replay).
+
+![App replay running for 15 seconds of history in the simulated Paper board, with controls to review or forget](docs/images/app-replay.png)
 
 ## New in 0.8.9
 
@@ -167,7 +175,7 @@ Large libraries now use a rebuildable local cache. The board updates search resu
 - **[Listening test](docs/Listening.md)** lets you compare voices blind, rate what you heard and measure delay from a paired recording.
 - **[Playback priority](docs/PadMix.md)** protects a cue when all live slots are occupied. The mixer now handles common playback loops in batches.
 - **[Signal check](docs/Signal.md)** shows callback timing, limiter action and available B1 master settings. Mute has a dedicated connection.
-- Bind **Save recent audio** to a key or mouse button. It only works after you switch on mic replay and never plays the saved clip automatically.
+- Bind **Save recent audio** to a key or mouse button. It clips active mic history or stops an active app replay for review. It never starts recording or plays a clip.
 
 ## Editing and performance
 

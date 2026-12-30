@@ -2,7 +2,7 @@
 
 Relay permet de déclencher des sons et de transformer votre voix. Pour commencer, un casque suffit. Pour envoyer le résultat à une application de discussion, utilisez Voicemeeter Potato ou un câble audio virtuel.
 
-[Télécharger pour Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.8.9) · [Manuel en anglais](Handbook.md) · [Accueil](../README.md)
+[Télécharger pour Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.9.0) · [Manuel en anglais](Handbook.md) · [Accueil](../README.md)
 
 ## Installation
 
@@ -30,6 +30,17 @@ Quittez les appels et arrêtez les diffusions. Laissez la sortie désactivée et
 Si les deux canaux portent le même micro, choisissez le canal gauche. En cas d’opposition de phase, gardez un seul canal. Après avoir changé de micro, vérifiez le canal à nouveau. **Vérifier B1** affiche aussi le niveau d’entrée Windows.
 
 **Tout arrêter** interrompt les sons. Le micro peut rester audible. Pour un échange privé, coupez le micro sur le matériel ou sur le bus principal B1 de Potato. Une capture du son du bureau peut inclure les aperçus au casque.
+
+## Relay 0.9.0 · Garder les dernières secondes d’une appli
+
+1. Connectez Relay à **Audio Windows** ou à **Voicemeeter Potato**. Vous pouvez laisser la diffusion coupée. Choisissez **Capture → Micro → Rappel instantané → Non**.
+2. Ouvrez **Replay d’appli → Choisir une appli…**. Vérifiez le nom et le numéro du processus (PID). La capture inclut aussi ses processus enfants. Dans un navigateur, elle peut couvrir plusieurs onglets.
+3. Choisissez **5 s**, **15 s** ou **30 s**, puis **Démarrer le replay**. Relay conserve les dernières secondes en mémoire, même après la fermeture du panneau.
+4. Cliquez sur l’icône rouge de capture ou faites un clic droit sur l’icône Relay dans la zone de notification. **Arrêter et revoir** ouvre la prise. Cliquez sur **Garder la sélection** pour créer un pad. **Arrêter et effacer** supprime la prise.
+
+Pendant le **Replay d’appli**, le raccourci **Garder l’audio récent** arrête la capture et ouvre la prise pour vérification. Pour le rappel du micro, le raccourci suit le réglage **Vérifier avant d’enregistrer**.
+
+Pour une prise unique, choisissez **Appli → Capturer l’appli**. Le replay reste désactivé au redémarrage de Relay.
 
 ## Relay 0.8.9 · Partager uniquement les extraits choisis
 
@@ -76,7 +87,7 @@ Utilise **F1 → Rechercher dans le guide** hors ligne. **Ctrl+J** ouvre la lect
 
 ## Relay 0.4
 
-Le **Diagnostic audio** affiche les niveaux et les temps de traitement. Laissez la diffusion coupée pour cet essai. Dans le menu d’un son, choisissez **Séparation de pistes** pour isoler les percussions sans téléchargement. Dans le studio vocal, le **Test d’écoute** compare vos enregistrements à l’aveugle. Le raccourci **Garder l’audio récent** crée un brouillon privé si vous avez activé la mémoire tampon du micro.
+Le **Diagnostic audio** affiche les niveaux et les temps de traitement. Laissez la diffusion coupée pour cet essai. Dans le menu d’un son, choisissez **Séparation de pistes** pour isoler les percussions sans téléchargement. Dans le studio vocal, le **Test d’écoute** compare vos enregistrements à l’aveugle.
 
 ## Relay 0.5
 
@@ -89,7 +100,7 @@ Sélectionnez plusieurs sons et ouvrez **Modifier → Égaliser les niveaux**. D
 ## Voix, enregistrement et sauvegarde
 
 - Quittez les appels, branchez votre casque, sélectionnez le canal du micro et laissez la sortie désactivée. Dans **Studio vocal → Essayer ma voix**, choisissez **Enregistrer 3 secondes**. Écoutez la même phrase avec plusieurs voix. Fermer le panneau efface la prise. Potato peut toujours transmettre le micro d’origine à B1.
-- Dans **Capture et rappel**, activez **Vérifier avant d’enregistrer**. Ajustez les limites et cliquez sur **Garder la sélection**.
+- Dans **Capture → Micro** ou **Capture → Appli**, activez **Vérifier avant d’enregistrer**. Ajustez les limites et cliquez sur **Garder la sélection**.
 - Des sons manquent ? Dans **Bibliothèque → Récupérer les sons**, choisissez une sauvegarde ou un pack. Relay ne copie que les fichiers manquants qui correspondent exactement. Vos réglages restent intacts.
 
 ## Annonces dans une scène

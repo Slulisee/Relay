@@ -2,12 +2,12 @@
 
 Start with headphones and a low monitor level. Pick **one** route below. If other people are listening, wait until you can test privately before enabling a send. Even with Relay disarmed, your existing mixer may still carry your microphone.
 
-[Download the Windows build](https://github.com/Slulisee/Relay/releases/tag/v0.8.9) · [Installation](#installation) · [Headphones only](#headphones-only) · [Voicemeeter Potato](#voicemeeter-potato) · [Windows with a virtual cable](#windows-with-a-virtual-cable) · [Troubleshooting](#troubleshooting)
+[Download the Windows build](https://github.com/Slulisee/Relay/releases/tag/v0.9.0) · [Installation](#installation) · [Headphones only](#headphones-only) · [Voicemeeter Potato](#voicemeeter-potato) · [Windows with a virtual cable](#windows-with-a-virtual-cable) · [App replay](#app-replay) · [Troubleshooting](#troubleshooting)
 
 ## Installation
 
 1. Use a Windows 11 x64 PC with desktop audio and .NET Framework 4.8 or later. Windows 10, Windows on ARM, macOS and Linux have no validated release. Windows N users may need the [Media Feature Pack](https://support.microsoft.com/en-us/windows/media-feature-pack-for-windows-n-8622b390-4ce6-43c9-9b42-549e5328e407).
-2. On the [release page](https://github.com/Slulisee/Relay/releases/tag/v0.8.9), expand **Assets** and get **RelaySetup.exe**. The GitHub source archives are for developers. The preview installer is unsigned. If Windows reports an unknown publisher, check the source and verify the download against **SHA256SUMS.txt**. Keep security controls in place.
+2. On the [release page](https://github.com/Slulisee/Relay/releases/tag/v0.9.0), expand **Assets** and get **RelaySetup.exe**. The GitHub source archives are for developers. The preview installer is unsigned. If Windows reports an unknown publisher, check the source and verify the download against **SHA256SUMS.txt**. Keep security controls in place.
 3. Double-click **RelaySetup.exe**. Choose whether to add a desktop shortcut, then **Install Relay**. It installs in `%LOCALAPPDATA%\Programs\Relay` for the current account and adds a Start menu entry. No mixer or driver is installed or reconfigured.
 4. For a portable copy, extract **Relay-Windows-x64.zip** to a writable folder and run **Relay.exe**. Keep the helper programs next to it. Both editions normally use the same local library.
 5. The first launch builds eight starter sounds locally. Press **F1** for the guide. The program opens disarmed. The upper **Connect** button opens **Audio setup**. The panel has a second **Connect** button to apply your route.
@@ -111,7 +111,8 @@ Open **Preferences → Library tools** to group boards, subscribe to local folde
 - Search across boards with **Ctrl+K**. Try `tag:effect`, `key:F8`, `board:Favorites`, `loop:true` or `<3s`. Add searchable terms or a transcript in the editor. Recent keeps the last 100 used pads. Compact view prioritizes starred sounds.
 - Choose **… → Edit pad** on a sound or press **F2** with the pad focused. Drag the waveform edges to trim. Scroll to zoom, Shift+scroll to pan. Adjust level, pan, fades, pitch, speed, reverse and normalization. Give the sound a key, color, print, cooldown and optional exclusive group. Pads in one exclusive group replace one another. **Preview** auditions the edit locally. **Save** commits it. If the library cannot save your edit, the panel stays open. Fix the issue and try **Save** again before closing the panel. **Export WAV** writes a new 48 kHz stereo PCM file.
 - Playback choices include one shot, restart, play/stop, pause/resume, overlap, hold, hold loop and loop. Try restart for short cues, hold loop for a temporary ambience, and a shared exclusive group for mutually exclusive tracks. When you hold a sound from two controls, the second accepted press restarts it. Releasing the first control leaves the newer sound alone. A press blocked by cooldown has no sound to release.
-- **Create effect** generates an original sound on the PC. **Text to speech** uses installed Windows desktop voices. [Templates](https://github.com/Slulisee/Relay/blob/main/docs/Speech.md) support editable fields, pauses, pronunciation rules and a headphone preview. **Capture** records a mic or a selected application for up to 30 seconds. Finish or discard the draft. Optional mic replay keeps 5, 15 or 30 seconds for **Save recent audio**. It starts off. Record only material you are allowed to capture.
+- **Create effect** generates an original sound on the PC. **Text to speech** uses installed Windows desktop voices. [Templates](https://github.com/Slulisee/Relay/blob/main/docs/Speech.md) support editable fields, pauses, pronunciation rules and a headphone preview.
+- **[Capture](#capture-and-review)** records a mic or app for up to 30 seconds. For a moment you might miss, start [App replay](#app-replay) or mic replay ahead of time. Both start off.
 
 Right-click a sound and open **Find similar or transcribe** to compare its sound with other pads, or use an installed desktop speech recognizer. Check the draft before saving. Choose **Slice, isolate & tag** to review cut points, phase, center or sides and suggested tags. Stereo channel separation cannot reliably separate individual instruments. Recording quality, language and background music affect recognition. [Discovery guide](https://github.com/Slulisee/Relay/blob/main/docs/Discover.md)
 
@@ -125,14 +126,41 @@ If Relay reports an unexpected audio layout, stop using that route and check the
 
 ## Capture and review
 
-Open **Capture & replay** to record up to 30 seconds from the mic or one selected app and its child processes. **Finish & save** adds a pad immediately. **Discard** cancels. To check a take before saving, switch on **Review before saving** first.
+Choose **Capture** in the sidebar or **… → Capture and replay** beside the board name. The panel has three tabs. Record only material you have permission to capture. An app can play private calls, notifications or audio from several browser tabs.
 
-1. Choose **Record mic** or select an app and choose **Record app**. Choose **Finish & review** or let the timer finish. With mic replay enabled, **Review recent audio** and the **Save recent audio** shortcut use the same review.
-2. Name the pad. Drag either edge of the waveform or enter the start and end times in seconds. With the waveform focused, Left and Right move the start. Hold Shift to move the end or Ctrl for a 1 ms step. **Reset** selects the full take.
-3. Use **Disarm output** before **Private preview**. This clears rolling replay and keeps the finished take. Use headphones on your monitor. Preview never starts automatically. If you recorded an app offline, save or discard the take before connecting.
-4. Choose **Save selection** to add just the highlighted audio to the board or **Discard take** to clear it. Closing the panel stops preview. Return to **Capture & replay** to finish the pending take before starting another recording.
+| Tab | What to choose | What happens |
+|---|---|---|
+| Mic | **Record mic** on a connected route | Records a single take of up to 30 seconds. Starting a take clears mic replay. |
+| App | **Choose an app… → Record app** | Records up to 30 seconds from that app and its child processes. This also works with Relay disconnected. |
+| App replay | **Choose an app…**, a duration and **Start app replay** | Keeps the last 5, 15 or 30 seconds while it runs. You always review before saving. |
 
-Mute, a lost connection, reconnecting, locking Windows or quitting Relay clears an unsaved review. The review uses memory and temporary files for transfer. Relay removes those files after use and retries interrupted cleanup at startup. The full recording only enters your library if you save the entire range.
+**Quick saving applies to Mic and App.** With **Review before saving** off, **Finish & save** or reaching the end of the timer adds a pad immediately. **Discard** cancels. Switch on **Review before saving** before starting to use **Finish & review** or review when the timer ends.
+
+For rolling microphone history choose **Mic → Instant replay → 5 s**, **15 s** or **30 s**. **Save recent audio** adds a pad with quick saving on. With review enabled, **Review recent audio** opens a private draft. **Off** clears the mic buffer. Switching tabs alone leaves it running.
+
+### App replay
+
+Use Relay 0.9.0 on Windows 11 x64 with the matching `RelayCapture.exe` next to `Relay.exe`. [Windows process capture](Testing.md#090-app-replay) requires build 20348 or later and access to the selected app. Relay never falls back to recording the whole desktop. App capture is unavailable in **Simulation**.
+
+1. Connect **Windows audio** or **Voicemeeter Potato** in **Audio setup**. A [headphones-only connection](#headphones-only) works. Leave live output off for a private test. Potato may still pass your ordinary mic to B1. Relay mute and a muted Potato mic strip block app replay. Finish any recording or mix check and save or discard a pending review.
+2. Open **Capture → Mic → Instant replay** and select **Off** if needed. Wait for the change to finish. Choose **App replay → Choose an app…**. Check the process name and number (PID). The app and its children are included together. A browser can include more than the tab you want.
+3. Choose **5 s**, **15 s** or **30 s**, then **Start app replay**. Wait for **Replay running** before playing the sound. The bar estimates elapsed history. It can fill during silence. New audio replaces old audio continuously, even after the bar fills.
+4. **Closing the panel or minimizing Relay keeps recording.** Look for the red indicator on the board, compact view or notification-area icon. Click the board’s red record button to reopen the controls. Right-click the tray icon for the same two stop actions. **Stop sounds** ends playback and leaves replay running.
+5. Choose **Stop & review** to end capture and keep the available interval as one [private draft](#review-a-take). You can stop early. **Stop & forget** cancels even during startup or while a review is being prepared. Wait for the recording indicator to clear. To collect more audio, start a new session explicitly.
+
+**Use a shortcut.** In **Hotkeys → Gestures**, bind **Save recent audio** to a press. During an active app replay it requests **Stop & review**, even when quick saving is enabled. Reopen **Capture** if the panel was closed. During mic replay the same shortcut follows **Review before saving**. It never starts either recorder or plays the result.
+
+**When history is lost.** Disarming, muting Relay, changing the Potato strip mute state, losing or reconnecting audio, closing the source, locking or disconnecting the Windows session, suspending the PC or exiting Relay ends an active app replay. Unlocking or reopening an app does not restart recording. If the source restarts, select it again even if its name looks unchanged.
+
+**Memory and privacy.** The helper keeps a rolling 48 kHz stereo buffer in memory. At 30 seconds its 16-bit samples occupy 5.76 MB. Review needs additional memory. The helper transfers the requested interval directly to Relay without writing a recording file. Windows can page process memory to disk. Relay never sends the replay directly to your mic. Check whether your mixer or streaming software already captures the app or your headphone monitor.
+
+### Review a take
+
+1. Name the pad. Drag either edge of the waveform or enter the start and end times in seconds. With the waveform focused, Left and Right move the start. Hold Shift to move the end or Ctrl for a 1 ms step. **Reset** selects the full take.
+2. If live output is enabled, choose **Disarm output** before **Private preview**. This keeps the completed take. Use headphones on your monitor. Preview never starts automatically. If you recorded an app offline, save or discard the take before connecting.
+3. Choose **Save selection** to add just the highlighted audio to the board or **Discard take** to clear it. Closing the panel stops preview. Reopen **Capture** to finish the pending take before starting another recording.
+
+Mute, a lost connection, reconnecting, locking Windows or quitting Relay clears an unsaved review. Single takes and mic replay use temporary files for transfer. Private preview and saving can also use temporary files for the selection. Relay removes these after use and retries interrupted cleanup at startup. Review what the app actually played before sharing a pad.
 
 ## Give push-to-talk a head start
 
@@ -186,7 +214,7 @@ Use **Preferences** for separate live and headphone levels, plus ducking. Duckin
 2. Open the pad menu and choose [Stem separation](Stems.md) → **Sustain and percussion → Separate**. Preview the attacks and the sustained sound separately. Use the existing pad for comparison. You can try this with a starter sound, without downloading a model.
 3. For a spoken pad, go to **Voice studio** → [Listening test](Listening.md). Choose a phrase, leave live output off and compare A, B and X. Keep a vote only after hearing each one.
 4. To keep an important sound playing on a busy board, open **Edit sound** → [Playback priority](PadMix.md). Use **Protect** sparingly. If all live slots are protected, a new pad can be refused. Stop and mute remain available.
-5. For a private draft, enable **Instant replay** in Capture and bind **Save recent audio** under Gestures. Choose **Off** to forget the rolling buffer. Disarm, mute and reconnect clear it too.
+5. For a private mic draft, turn on **Capture → Mic → Review before saving** and choose a duration under **Instant replay**. Bind **Save recent audio** under Gestures. **Off**, disarm, mute and reconnect clear mic history. For a game sound, use [App replay](#app-replay).
 
 ## Keyboard and controllers
 
@@ -266,5 +294,7 @@ Share copy renders a single stereo pass at 48 kHz with the trim, reverse, speed,
 | OUT callback is busy | Another client owns the Potato insert. Close it deliberately if appropriate or choose Windows audio. Relay does not take it over. |
 | Crackles or a late scene | Check missed callbacks, close heavy jobs, choose a simpler voice and test the device buffer separately. The displayed period is only one device block. |
 | Missing sound or failed import | Use **Relink file**, check codecs and free space, or try a short WAV. Four hours is the source ceiling. Pitch, speed and reverse use a 128 MiB processing limit, about 349 s at normal speed. Trim first. |
+| App missing or replay unavailable | Open its main window in your unlocked Windows session. Reopen the picker to refresh the list. Relay, Voicemeeter and the Windows audio engine are excluded. Check the audio connection and turn mic replay off. |
+| Empty or incomplete app replay | Start a new session and play a short sound in the chosen app. Stop promptly. Silence pushes earlier audio out of the window. An app may play through an unrelated process. Missing timing data can reset the buffer. Relay discards silent or incomplete results. |
 | The app vanished | Check the notification area. Restore from the tray, or turn off **Minimize to tray**. |
 | Need help | [Open an issue](https://github.com/Slulisee/Relay/issues) with version, Windows build, route type and reproduction steps. Remove personal names, tokens, recordings and paths. |

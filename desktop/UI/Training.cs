@@ -1,8 +1,6 @@
 using System;
-using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
-using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -117,52 +115,6 @@ namespace Relay
             save.IsEnabled=File.Exists(ActiveProfile)&&!learning;
             train.IsEnabled=load.IsEnabled=!learning;
             Footer(Pair(Btn("Voice studio",OpenStudio),train));
-        }
-        void LoopbackControls(StackPanel panel)
-        {
-            Section(panel,"Capture an app");
-            Add(panel,Note("Choose a running app. Recording includes its child processes. This creates a draft sound and has no path to the live mic."));
-            var selector=Col();int id=0;
-            Action refresh=()=>{
-                var options=new SortedDictionary<string,int>(StringComparer.OrdinalIgnoreCase);
-                int session;
-                using(var current=Process.GetCurrentProcess())session=current.SessionId;
-                foreach(var proc in Process.GetProcesses())
-                using(proc)
-                {
-                    try
-                    {
-                        if(proc.MainWindowHandle==IntPtr.Zero||proc.SessionId!=session)continue;
-                        var name=proc.ProcessName;
-                        if(name.StartsWith("Relay",StringComparison.OrdinalIgnoreCase)||name.StartsWith("voicemeeter",StringComparison.OrdinalIgnoreCase))continue;
-                        options[name+"   ·   "+proc.Id]=proc.Id;
-                    }
-                    catch(InvalidOperationException){}catch(System.ComponentModel.Win32Exception){}
-                }
-                id=0;selector.Children.Clear();
-                selector.Children.Add(Pick("Application to record",options.Keys.ToList(),"Choose an app…",name=>id=options[name]));
-            };
-            refresh();
-            Add(panel,Split(selector,Space(Btn("",refresh,"undo",Tile,Muted,"Refresh app list"),8)));
-            var launch=Btn("Record app",()=>{
-                if(Live.Loopback){app.StopLoopback(true);return;}
-                if(!app.CanUseMic){Message(Controller.MutedStripNotice);return;}
-                if(id==0){Message("Select a running app first.");return;}
-                app.StartLoopback(id);
-            },"record",RedDim,Red);
-            launch.Padding=new Thickness(4,0,4,0);
-            var cancel=Btn("Discard",()=>app.StopLoopback(false));
-            Add(panel,Pair(launch,cancel));
-            bool active=!Live.Loopback;
-            panelTick+=()=>{
-                launch.IsEnabled=app.CanUseMic&&!Live.Muted&&!app.PreparingCapture&&!app.CheckingMix&&(!Live.Recording||Live.Loopback);
-                if(active!=Live.Loopback)
-                {
-                    active=Live.Loopback;
-                    Look(launch,active?(app.ReviewRecording?"Finish & review":"Finish & save"):"Record app",active?"stop":"record",RedDim,Red);
-                    cancel.IsEnabled=active;selector.IsEnabled=!active;
-                }
-            };
         }
     }
 }

@@ -82,7 +82,12 @@ namespace Relay
             undo=Btn("",app.Undo,"undo",Tile,Muted,"Undo last library change  ·  Ctrl+Z");
             shuffle=Btn("",()=>{if(CanSend())app.RandomPad();},"shuffle",Tile,Muted,"Random pad from current board");
             speech=Btn("",OpenSpeech,"speech",Tile,Muted,"Text to speech");
-            record=Btn("",()=>{if(Live.Recording)app.Capture();else if(Live.Loopback)app.StopLoopback(true);else OpenCapture();},"record",Tile,Muted,"Capture, replay or record a mic clip");
+            record=Btn("",()=>{
+                if(app.AppReplayActive)OpenCapture();
+                else if(Live.Loopback)app.StopLoopback(true);
+                else if(Live.Recording)app.Capture();
+                else OpenCapture();
+            },"record",Tile,Muted,"Capture, replay or record a mic clip");
             hotkeys=Btn("",OpenHotkeys,"tune",Tile,Muted,"Global hotkeys and app profiles");
             selectPads=Btn("",()=>SelectionMode(!selecting),"check",Tile,Muted,"Select multiple pads  ·  Ctrl+click");
             add=Btn("Import",ImportFiles,"plus",Ink,Bg,"Import files or drop a folder");

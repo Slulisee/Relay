@@ -21,7 +21,7 @@ namespace Relay
         Link engine,loader,emergency,voicePrep;
         Process audio;
         bool polling,closing,connecting,started,attached,simulated,loadingDevices;
-        int revision,session,replayMode=-1;
+        int revision,session,replayWrites,replayMode=-1;
         DispatcherTimer clock,saveTimer;
         readonly Stopwatch time=Stopwatch.StartNew();
         readonly SemaphoreSlim jobs=new SemaphoreSlim(1);
@@ -124,7 +124,7 @@ namespace Relay
                     WriteOrder();db.Set("seed","1");
                 });
             }
-            if(db.Read("release")!="0.8.9")db.Set("release","0.8.9");
+            if(db.Read("release")!="0.9.0")db.Set("release","0.9.0");
             PrimeSearch();
             buildShell?.Invoke();
         }
@@ -264,7 +264,7 @@ namespace Relay
             }
             if(r.Length>16)SyncTokens(r[16]);
             ReadTransport(r);
-            if(State.Recording&&CaptureSeconds>=29.9&&!capturePending)Capture();
+            if(State.Recording&&!AppReplayActive&&CaptureSeconds>=29.9&&!capturePending)Capture();
             if(previous!=State.Armed||was!=State.Attached||State.Muted!=wasMuted||wasStrip!=State.StripMuted)Refresh();
             Meters?.Invoke();
         }
@@ -563,12 +563,15 @@ namespace Relay
             if(!CanUseMic)return;
             if(replayMode!=Settings.Replay&&!State.Recording&&!capturePending){
                 int s=Settings.Replay;
-                if(await Send("REPLAY",s))replayMode=s;
+                replayWrites++;
+                try{if(await Send("REPLAY",s))replayMode=s;}
+                finally{replayWrites--;}
             }
             if(State.Armed)await SendVoice(select:false);
         }
         bool optionsDirty,updating;
         public async void ApplySettings(){
+            if(AppReplayActive)Settings.Replay=0;
             ApplyWorkPolicy();
             if(saveTimer!=null){saveTimer.Stop();saveTimer.Start();}
             if(State.Attached&&connectedRoute!=RouteKey()){

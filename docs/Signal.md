@@ -50,7 +50,7 @@ Watch whether the counts keep increasing. They can reveal mismatched delivery ra
 
 Mute uses its own control connection. Wait for the confirmed muted state. For privacy, use the hardware or mixer master mute. If Relay disconnects, an ordinary microphone can return. Mute, disarm, reconnect, Windows session lock and suspend discard the in-memory mic history. Unlocking does not arm live output. Turn on replay explicitly for each new session.
 
-For a quick clip, choose **Capture → Instant replay → 5 s**. In **Hotkeys → Gestures**, assign **Save recent audio** to a press. It saves the available microphone history as a new private pad. This shortcut never enables capture. Choose **Off** to discard the buffer. Saved drafts remain in the library until removed.
+For a quick clip, choose **Capture → Instant replay → 5 s**. In **Hotkeys → Gestures**, assign **Save recent audio** to a press. With **Review before saving** on, the available microphone history opens as a private draft. With it off, the clip becomes a new pad. If **App replay** is active instead, the shortcut stops it and opens a private draft. You must still save that draft separately. This shortcut never enables capture. Choose **Off** to discard the buffer. Saved drafts remain in the library until removed.
 
 ## Test coverage
 

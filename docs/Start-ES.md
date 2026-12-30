@@ -2,7 +2,7 @@
 
 Relay permite reproducir sonidos y cambiar tu voz. Para probarlo a solas basta con unos auriculares. Para enviar la mezcla al chat necesitas Voicemeeter Potato o un cable de audio virtual.
 
-[Descarga para Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.8.9) · [Manual en inglés](Handbook.md) · [Inicio](../README.md)
+[Descarga para Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.9.0) · [Manual en inglés](Handbook.md) · [Inicio](../README.md)
 
 ## Instalación
 
@@ -30,6 +30,17 @@ Cierra las llamadas y detén las emisiones. Deja la salida desactivada y pulsa *
 Si ambos canales llevan la misma señal de micrófono, elige el canal izquierdo. Si hay una advertencia de polaridad opuesta, usa un solo canal. Vuelve a comprobarlo tras cambiar el micrófono. **Comprobar B1** también muestra el nivel de entrada de Windows.
 
 **Parar sonidos** detiene los clips. El micrófono puede seguir abierto. Para tener privacidad, silencia el micrófono físico o la salida principal B1 de Potato. Si grabas el audio del escritorio, la grabación puede incluir las escuchas privadas.
+
+## Relay 0.9.0 · Guardar los últimos segundos de una aplicación
+
+1. Conecta Relay a **Audio Windows** o a **Voicemeeter Potato**. Puedes dejar el envío desactivado. Elige **Captura → Micro → Repetición instantánea → No**.
+2. Abre **Repetición de app → Elegir aplicación…**. Comprueba el nombre y el identificador del proceso (PID). La captura incluye los procesos secundarios, así que en un navegador puede abarcar varias pestañas.
+3. Elige **5 s**, **15 s** o **30 s** y pulsa **Iniciar repetición de app**. Relay conserva los últimos segundos en memoria. Si cierras el panel, la grabación continúa.
+4. Pulsa el icono rojo de grabación o haz clic derecho en el icono de Relay del área de notificación. **Parar y revisar** abre la toma. Pulsa **Guardar selección** para crear un pad. **Parar y borrar** descarta la toma.
+
+Durante la **Repetición de app**, el atajo **Guardar audio reciente** detiene la grabación y abre la toma para revisarla. Con la repetición del micrófono, el atajo respeta la opción **Revisar antes de guardar**.
+
+Para una grabación puntual, elige **Aplicación → Grabar aplicación**. Al volver a abrir Relay, la repetición sigue desactivada.
 
 ## Relay 0.8.9 · Compartir solo los fragmentos elegidos
 
@@ -76,7 +87,7 @@ Usa **F1 → Buscar en el manual** sin conexión. **Ctrl+J** abre la reproducci�
 
 ## Relay 0.4
 
-Abre **Diagnóstico de audio** para comprobar los niveles y los tiempos de procesamiento. Mantén el envío desactivado durante la prueba. En el menú del sonido, elige **Separación de pistas** para aislar la percusión sin descargar modelos. En el estudio de voz, **Prueba de escucha** permite comparar grabaciones a ciegas. El atajo **Guardar audio reciente** crea un borrador privado si has activado la memoria temporal del micrófono.
+Abre **Diagnóstico de audio** para comprobar los niveles y los tiempos de procesamiento. Mantén el envío desactivado durante la prueba. En el menú del sonido, elige **Separación de pistas** para aislar la percusión sin descargar modelos. En el estudio de voz, **Prueba de escucha** permite comparar grabaciones a ciegas.
 
 ## Relay 0.5
 
@@ -89,7 +100,7 @@ Selecciona varios sonidos y abre **Editar lote → Igualar niveles**. Desactiva 
 ## Voz, grabación y copia de seguridad
 
 - Sal de las llamadas, conecta los auriculares, selecciona el canal del micrófono y deja la salida desactivada. En **Estudio de voz → Probar mi voz**, pulsa **Grabar 3 segundos**. Escucha la misma frase con distintas voces. Al cerrar el panel se descarta la toma. Potato puede seguir enviando el micrófono original a B1.
-- En **Captura y repetición**, activa **Revisar antes de guardar**. Ajusta el inicio y el final y pulsa **Guardar selección**.
+- En **Captura → Micro** o **Captura → Aplicación**, activa **Revisar antes de guardar**. Ajusta el inicio y el final y pulsa **Guardar selección**.
 - Si faltan sonidos, abre **Biblioteca → Recuperar audio**. Elige una copia de seguridad o un paquete. Relay solo copia los archivos que faltan y coinciden exactamente. Conserva tus ajustes actuales.
 
 ## Anuncios en una escena

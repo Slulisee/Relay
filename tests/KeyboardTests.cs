@@ -32,6 +32,10 @@ namespace Relay
         static extern bool GetUserObjectInformation(IntPtr handle,int index,StringBuilder buffer,int bytes,out int used);
         [DllImport("kernel32.dll")]
         static extern uint GetCurrentThreadId();
+        [DllImport("user32.dll",SetLastError=true)]
+        static extern bool GetKeyboardState([Out] byte[] state);
+        [DllImport("user32.dll",SetLastError=true)]
+        static extern bool SetKeyboardState([In] byte[] state);
         internal static readonly string Stage=AppDomain.CurrentDomain.BaseDirectory;
         static readonly string DesktopName="Relay_Keyboard_"+Guid.NewGuid().ToString("N");
         static StreamWriter report;
@@ -92,10 +96,25 @@ namespace Relay
                 if(!GetUserObjectInformation(GetThreadDesktop(GetCurrentThreadId()),2,actual,actual.Capacity*2,out used)||actual.ToString()!=expected)
                     throw new InvalidOperationException("Desktop isolation not verified, no UI shown.");
                 Log("Verified private desktop. No display switch or input injection.");
-                Exercise();
+                WithKeyboardState(false,Exercise);
                 Log("Checks "+Checks+", defects "+Defects);
                 result=Defects==0?0:2;
             }catch(Exception e){Log(e.ToString());result=1;}
+        }
+        // Even a new private desktop can inherit held modifiers. Only change
+        // the verified worker's input queue. Nested Shift gestures restore
+        // the plain state before the next unmodified action.
+        internal static void WithKeyboardState(bool shift,Action action){
+            var saved=new byte[256];
+            if(!GetKeyboardState(saved))throw new Win32Exception(Marshal.GetLastWin32Error());
+            var keys=new byte[256];
+            if(shift)keys[0x10]=keys[0xa0]=0x80; // VK_SHIFT and VK_LSHIFT
+            try{
+                if(!SetKeyboardState(keys))throw new Win32Exception(Marshal.GetLastWin32Error());
+                action();
+            }finally{
+                if(!SetKeyboardState(saved))throw new Win32Exception(Marshal.GetLastWin32Error());
+            }
         }
         [MethodImpl(MethodImplOptions.NoInlining)]
         static void Exercise(){
@@ -376,6 +395,12 @@ namespace Relay
                 AutomationProperties.GetLiveSetting(selectedLabel)==AutomationLiveSetting.Polite,"Selected sound exposes state and live count");
             Invoke(body);
             Check(marked.Count==0&&Peer(body).GetItemStatus()=="Not selected"&&app.Disconnected(),"Invoke deselects without routing sound");
+            body.Focus();Press(Key.Enter);
+            cells[2].Body.Focus();
+            WithKeyboardState(true,()=>Press(Key.Enter));
+            Check(marked.SetEquals(hits.Take(3).Select(p=>p.Id))&&Peer(cells[1].Body).GetItemStatus()=="Selected"&&
+                Keyboard.Modifiers==ModifierKeys.None&&app.Disconnected(),"Shift+Enter selects the inclusive range without playback");
+            body.Focus();
             Press(Key.Escape);
             Check(!selecting&&ReadName(body).StartsWith("Play ")&&String.IsNullOrEmpty(Peer(body).GetItemStatus()),"Leaving selection restores play action and clears state");
             body.Focus();Press(Key.F2);
@@ -383,6 +408,11 @@ namespace Relay
             wave.Focus();string before=ReadName(wave);Press(Key.Right);
             Check(wave.IsKeyboardFocused&&ReadName(wave)!=before&&Peer(wave).GetItemStatus().Contains("Start in seconds 0.01"),
                 "Keyboard trim exposes precise endpoints through an automation peer");
+            double end=wave.High;
+            WithKeyboardState(true,()=>Press(Key.Left));
+            Check(wave.IsKeyboardFocused&&wave.Low==.01&&Math.Abs(wave.High-(end-.01))<1e-8&&
+                Peer(wave).GetItemStatus().EndsWith("End in seconds "+wave.High.ToString("0.#####",Ui.Inv))&&
+                Keyboard.Modifiers==ModifierKeys.None,"Shift+Left trims only the end and announces its new value");
             var zoom=Descend<Button>(openPanel).First(b=>ReadName(b)=="1×");Invoke(zoom);
             Check(ReadName(zoom)=="2×"&&zoom.Content.ToString()==ReadName(zoom),"Zoom label follows displayed scale");
             Press(Key.Escape);

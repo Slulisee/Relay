@@ -2,7 +2,7 @@
 
 Mit Relay kannst du Sounds über dein Mikrofon abspielen und deine Stimme verändern. Zum Ausprobieren reichen Kopfhörer. Für den Sprachchat brauchst du Voicemeeter Potato oder ein virtuelles Audiokabel.
 
-[Download für Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.8.9) · [Handbuch auf Englisch](Handbook.md) · [Zurück zur Übersicht](../README.md)
+[Download für Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.9.0) · [Handbuch auf Englisch](Handbook.md) · [Zurück zur Übersicht](../README.md)
 
 ## Installation
 
@@ -30,6 +30,17 @@ Beende zuerst Anrufe und Streams. Lass die Live-Ausgabe aus und wähle **Mikrofo
 Zeigen beide Kanäle dasselbe Mikrofonsignal, wähle **Mikro links**. Bei einer Warnung vor Gegenphase verwende nur einen Eingang. Nach einem Mikrofonwechsel prüfst du den Kanal erneut. Unter **B1 prüfen** siehst du auch den Windows-Eingangspegel.
 
 **Alles stoppen** beendet die Sounds. Das Mikrofon kann weiterhin zu hören sein. Für eine sichere Stummschaltung nutze den Schalter am Mikrofon oder den B1-Master in Potato. Eine Aufnahme des Desktops kann auch die Vorschau erfassen.
+
+## Relay 0.9.0 · Die letzten Sekunden einer App aufnehmen
+
+1. Verbinde Relay mit **Windows-Audio** oder **Voicemeeter Potato**. Die Live-Ausgabe kann aus bleiben. Wähle **Aufnahme → Mikro → Sofortrückschau → Aus**.
+2. Öffne **App-Rückblick → App auswählen…**. Prüfe den Namen und die Prozessnummer (PID). Die Aufnahme erfasst auch Unterprozesse, im Browser also eventuell mehrere Tabs.
+3. Wähle **5 s**, **15 s** oder **30 s** und klicke auf **App-Rückblick starten**. Relay behält die letzten Sekunden im Arbeitsspeicher. Auch bei geschlossenem Bedienfeld läuft die Aufnahme weiter.
+4. Klicke auf das rote Aufnahmesymbol oder mit der rechten Maustaste auf das Relay-Symbol im Infobereich. **Stoppen & prüfen** öffnet den Ausschnitt. Erst **Auswahl speichern** legt ein Pad an. **Stoppen & löschen** verwirft die Aufnahme.
+
+Bei aktivem **App-Rückblick** beendet das Kürzel **Letzte Sekunden sichern** die Aufnahme und öffnet die Prüfung. Für die Sofortrückschau des Mikrofons gilt die Einstellung **Vor dem Speichern prüfen**.
+
+Für eine einzelne Aufnahme wähle **App → App aufnehmen**. Der Rückblick startet bei einem erneuten Öffnen von Relay nie von selbst.
 
 ## Relay 0.8.9 · Nur den Ausschnitt teilen
 
@@ -76,7 +87,7 @@ Unter **F1 → Handbuch durchsuchen** findest du die Anleitungen auch offline. *
 
 ## Relay 0.4
 
-Unter **Signalprüfung** in den Audioeinstellungen kannst du Pegel und die Verarbeitungszeit prüfen. Lass die Live-Ausgabe beim Test aus. Über das Menü eines Sounds kannst du **Spuren trennen**. Für Töne und Percussion brauchst du kein zusätzliches Modell. Im Sprachstudio gibt es einen **Hörtest** für eigene Aufnahmen. Mit **Letzte Sekunden sichern** speicherst du einen privaten Entwurf, wenn du den Mikrofonpuffer zuvor aktiviert hast.
+Unter **Signalprüfung** in den Audioeinstellungen kannst du Pegel und die Verarbeitungszeit prüfen. Lass die Live-Ausgabe beim Test aus. Über das Menü eines Sounds kannst du **Spuren trennen**. Für Töne und Percussion brauchst du kein zusätzliches Modell. Im Sprachstudio gibt es einen **Hörtest** für eigene Aufnahmen.
 
 ## Relay 0.5
 
@@ -89,7 +100,7 @@ Wähle mehrere Sounds aus und öffne **Bearbeiten → Pegel angleichen**. Lass d
 ## Stimme, Aufnahme und Sicherung
 
 - Beende zuerst alle Anrufe. Verbinde die Kopfhörer, wähle den Mikrofonkanal und lass die Ausgabe aus. Unter **Stimmstudio → Stimme ausprobieren** kannst du **3 Sekunden aufnehmen** und denselben Satz mit verschiedenen Stimmen hören. Beim Schließen wird er verworfen. Potato kann das unveränderte Mikrofon weiterhin an B1 senden.
-- Aktiviere unter **Aufnahme & Rückschau** die Option **Vor dem Speichern prüfen**. Wähle den gewünschten Bereich und drücke **Auswahl speichern**.
+- Aktiviere unter **Aufnahme → Mikro** oder **Aufnahme → App** die Option **Vor dem Speichern prüfen**. Wähle den gewünschten Bereich und drücke **Auswahl speichern**.
 - Fehlen Sounds, öffne **Bibliothek → Audio wiederherstellen**. Wähle eine Sicherung oder ein Board-Paket. Relay ergänzt nur passende fehlende Dateien und behält deine aktuellen Einstellungen.
 
 ## Ansagen in Szenen

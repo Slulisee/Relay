@@ -252,6 +252,7 @@ namespace Relay
             else if(StripMuted)msg=StripHint;
             else if(app.InPhrase)msg="Temporary phrase. Close the panel to discard.";
             else if(app.CheckingMix)msg="Checking the mix. Close the panel to discard.";
+            else if(app.AppReplayActive)msg="App replay is on. Open Capture & replay to review or stop.";
             else if(s.Loopback)msg="Recording selected app · Finish or discard in Capture & replay.";
             else if(s.Recording)msg="Recording microphone · Finish or discard in Capture & replay.";
             else if(app.HasCaptureReview)msg="Review your recording in Capture & replay.";
@@ -268,8 +269,9 @@ namespace Relay
             var s=Live;
             arm.IsEnabled=!s.Muted&&!app.InPhrase;
             bool stripChange=wasStripMuted!=StripMuted||wasPadsOnly!=s.PadsOnly||wasAllowed!=S.PadsWhileMuted||wasFault!=RouteFault;
+            bool recording=s.Recording||s.Loopback||app.AppReplayActive;
             bool reportRoute=stripChange||wasArmed!=s.Armed||wasMuted!=s.Muted||wasAttached!=s.Attached||
-                previousVoice!=s.Voice||wasRecording!=(s.Recording||s.Loopback);
+                previousVoice!=s.Voice||wasRecording!=recording;
             if(force||reportRoute||wasStandalone!=S.Standalone||wasSimulation!=s.Simulated)
             {
                 bool wasLive=wasArmed;
@@ -321,13 +323,20 @@ namespace Relay
                 Look(monitor,S.Monitor?"Monitor on":"Monitor off","phones",S.Monitor?LilacDim:Tile,S.Monitor?Lilac:Muted);
             }
             bool reviewChanged=wasReviewPending!=app.HasCaptureReview;
-            if(force||(s.Recording||s.Loopback)!=wasRecording||reviewChanged)
+            if(force||recording!=wasRecording||reviewChanged||wasAppReplay!=app.AppReplayActive)
             {
-                wasRecording=s.Recording||s.Loopback;
+                if(app.AppReplayActive&&!wasAppReplay)dismiss.Stop();
+                wasRecording=recording;wasAppReplay=app.AppReplayActive;
                 wasReviewPending=app.HasCaptureReview;
-                Loc.Tip(record,wasReviewPending?"Review recording":"Capture, replay or record a mic clip");
-                Look(record,wasRecording?"Finish":"",wasReviewPending?"phones":"record",
+                Loc.Tip(record,app.AppReplayActive?"App replay is on. Open Capture & replay to review or stop.":
+                    wasReviewPending?"Review recording":"Capture, replay or record a mic clip");
+                Look(record,wasRecording&&!app.AppReplayActive?"Finish":"",wasReviewPending?"phones":"record",
                     wasRecording?RedDim:wasReviewPending?LilacDim:Tile,wasRecording?Red:wasReviewPending?Lilac:Muted);
+                if(app.AppReplayActive){
+                    string source="PID "+app.AppReplayPid+" · "+app.AppReplayName;
+                    Loc.RawAction(record,Loc.Text("App replay")+" · "+source,
+                        Loc.Text("App replay is on. Open Capture & replay to review or stop.")+"\n"+source);
+                }
                 Ui.Show(record,!Side(WindowWidth())&&WindowWidth()>700||wasRecording||wasReviewPending);
             }
             if(force||s.Busy!=wasBusy){wasBusy=s.Busy;Loc.Tip(add,s.Busy?"Library tasks in progress":"Import files or drop a folder"); }
@@ -366,7 +375,7 @@ namespace Relay
             if(app.ActiveSetlist!=null)current=app.PerformanceTitle+"   ·   "+current;
             if(app.InPhrase)current=Loc.Text(app.PhraseCapturing?"Recording phrase":"Try my voice")+"   ·   "+current;
             else if(app.CheckingMix)current="●  "+Loc.Text("Mix check")+"    "+Time(app.CheckSeconds)+"   ·   "+current;
-            if(s.Recording)current=(s.Loopback?"●  Recording app   ":"●  Recording mic   ")+Time(app.CaptureSeconds)+"   ·   "+current;
+            if(s.Recording&&!app.AppReplayActive)current=(s.Loopback?"●  Recording app   ":"●  Recording mic   ")+Time(app.CaptureSeconds)+"   ·   "+current;
             if(!RouteFault&&!s.Muted&&!StripMuted&&!String.IsNullOrEmpty(s.Activity)&&(s.Busy||s.Playing>0))current=s.Activity+"   ·   "+current;
             int remaining=app.TalkRemaining;
             if(remaining>0&&s.Armed&&!s.Muted&&!StripMuted&&!s.Recording&&!app.CheckingMix)
@@ -374,10 +383,11 @@ namespace Relay
             if(app.Offline.Paused)current+="   ·   "+Loc.Text("Background work paused");
             bool stalled=s.Neural==2&&s.Voice>=21&&s.Voice<=24&&s.Armed&&!s.Muted&&!StripMuted;
             if(stalled)current=(S.VoiceLock?"Voice paused":"Radio fallback")+" · reselect to retry    "+current;
+            if(app.AppReplayActive)current="● "+Loc.Text("App replay")+" "+app.AppReplaySeconds+" s   ·   "+current;
             if(current!=previousStatus)
             {
                 previousStatus=current;status.Text=current;Loc.Tip(status,current);
-                status.Foreground=B(RouteFault||s.Muted||s.Recording||s.Loopback||app.CheckingMix?Red:stalled||StripMuted&&!s.PadsOnly?Gold:s.Armed?Mint:Ink);
+                status.Foreground=B(RouteFault||s.Muted||s.Recording||s.Loopback||app.AppReplayActive||app.CheckingMix?Red:stalled||StripMuted&&!s.PadsOnly?Gold:s.Armed?Mint:Ink);
             }
         }
         long lastMeter;
@@ -437,7 +447,7 @@ namespace Relay
             transport.Padding=compact?new Thickness(12,5,12,5):new Thickness(25,11,25,13);
             Ui.Show(nowPlaying,!compact||w>=540);Ui.Show(detail,!compact);Ui.Show(undo,w>1110);Ui.Show(speech,!rail&&w>1050);Ui.Show(selectPads,w>793);
             Ui.Show(star,!rail&&w>900);Ui.Show(shuffle,w>790);Ui.Show(hotkeys,!rail&&w>720);
-            Ui.Show(soundCount,w>1030);Ui.Show(record,!rail&&w>700||Live.Recording||Live.Loopback||app.HasCaptureReview);
+            Ui.Show(soundCount,w>1030);Ui.Show(record,!rail&&w>700||Live.Recording||Live.Loopback||app.AppReplayActive||app.HasCaptureReview);
             boardBtn.MaxWidth=w>1080?218:w>820?175:138;
             LayoutVoice();LayoutPanel();LayoutBoard();
         }

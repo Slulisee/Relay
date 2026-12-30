@@ -1,6 +1,6 @@
 # Build, tests and remaining work
 
-Relay 0.8.9 is a **Windows x64 preview**. Use these results as examples from specific runs. It has separate simulated-host and hardware tests. No test in the default build opens a real audio callback or arms a real microphone.
+Relay 0.9.0 is a **Windows x64 preview**. Use these results as examples from specific runs. It has separate simulated-host and hardware tests. No test in the default build opens a real audio callback or arms a real microphone.
 
 ## Build from a checkout
 
@@ -24,6 +24,21 @@ The last command opens a separate simulation library and synthetic host. Exit th
 The extensions suite runs 50 [OBS checks](../tests/ObsTests.cs) against a fake WebSocket server on loopback. It requires Node.js 22+ and free loopback port 47632. The VST3 build and packaging retrieve pinned interface headers on first use and check a fixed SHA-256 digest. The Stream Deck packaging command installs a pinned Elgato CLI under build. For the optional Windows ML comparison see [voice test requirements](Voices.md). FFmpeg with libopus and a Windows desktop speech recognizer enable the optional codec and dictation checks.
 
 Packaging creates `dist\RelaySetup.exe`, a portable ZIP and SHA256SUMS.txt. The Stream Deck plugin is separate and included in the hashes if built first. Build the installer from a clean checkout. The installer refuses a staging payload whose file list disagrees with its allowlist.
+
+## 0.9.0 app replay
+
+The default suite checks 5, 15 and 30 seconds of stereo history, ring wrap, gaps, startup and stop boundaries, dropped timestamps, source identity and exit, rejected transfers, the review and save steps, and the board and tray commands in four languages. The native and desktop tests use synthetic sources. The tray tests exercise the menu in memory.
+
+For a separate Windows check, use a spare, idle playback device disconnected from any call, stream or live mixer. Supply its exact name. The first command mutes only the generated sessions and expects no clip. The second **plays three quiet markers** and tests both channels, exclusion of a sibling process, expiry of old audio during silence and target exit.
+
+```powershell
+.\tests\ReplayIsolation.ps1 -Endpoint "Exact playback device name"
+.\tests\ReplayIsolation.ps1 -Endpoint "Exact playback device name" -QuietPlayback -LongWindow
+```
+
+On one Windows PC both runs passed on an independent loop-back output. Two child processes played 600 and 940 Hz while a separate source played 1380 Hz. On both channels the selected signals measured above 6 PCM units and the excluded signals below 0.02 in the first measurement. Windows returned up to one PCM16 unit of noise for muted sessions. The app rejects windows containing only values from −1 to +1 and preserves those samples inside a real clip.
+
+[Windows process loopback](https://learn.microsoft.com/en-us/samples/microsoft/windows-classic-samples/applicationloopbackaudio-sample/) needs build 20348 or later. A process tree can include several tabs or windows. Test the specific app before relying on it. These tests do not establish compatibility with every browser, game, protected source, physical tray, sleep transition or audio driver.
 
 ## 0.8.9 sharing and trim boundaries
 

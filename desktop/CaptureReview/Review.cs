@@ -39,10 +39,13 @@ namespace Relay
         // fixed-format stereo PCM16 header. Do not feed this to a media
         // importer, which would retain the complete original on disk.
         internal static CaptureTake Read(string path,string name,string board){
+            using(var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.None))
+                return Read(stream,name,board);
+        }
+        internal static CaptureTake Read(Stream stream,string name,string board){
             const string invalid="The recording is empty or incomplete.";
             float[] output=null;
             try{
-                using(var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.None))
                 using(var r=new BinaryReader(stream)){
                     long bytes=stream.Length-44;
                     if(bytes<4||bytes>30L*96000*4||bytes%4!=0||

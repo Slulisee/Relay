@@ -14,6 +14,7 @@
 #include <cstring>
 #include <algorithm>
 #include <mutex>
+#include "AppReplayHost.h"
 #pragma comment(lib,"mmdevapi.lib")
 #pragma comment(lib,"ole32.lib")
 using namespace Microsoft::WRL;
@@ -34,7 +35,7 @@ public:
     }
 };
 static void ok(HRESULT result){if(FAILED(result))throw result;}
-static int capture(DWORD pid,HANDLE proc,const wchar_t* path){
+static ComPtr<IAudioClient> activate(DWORD pid,const app_replay::Control* replay=nullptr){
     AUDIOCLIENT_ACTIVATION_PARAMS ap{};
     ap.ActivationType=AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK;
     ap.ProcessLoopbackParams.TargetProcessId=pid;
@@ -43,9 +44,16 @@ static int capture(DWORD pid,HANDLE proc,const wchar_t* path){
     auto ready=Make<Ready>();
     ComPtr<IActivateAudioInterfaceAsyncOperation> op;
     ok(ActivateAudioInterfaceAsync(VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK,__uuidof(IAudioClient),&blob,ready.Get(),&op));
-    if(WaitForSingleObject(ready->done,5000)!=WAIT_OBJECT_0)return 5;
+    const auto start=GetTickCount64();
+    while(WaitForSingleObject(ready->done,25)!=WAIT_OBJECT_0){
+        if(GetTickCount64()-start>=5000||(replay&&!replay->alive()))return {};
+    }
     ok(ready->result);
-    auto client=ready->client;
+    return ready->client;
+}
+static int capture(DWORD pid,HANDLE proc,const wchar_t* path){
+    auto client=activate(pid);
+    if(!client)return 5;
     WAVEFORMATEX fmt{WAVE_FORMAT_PCM,2,48000,192000,4,16,0};
     ok(client->Initialize(AUDCLNT_SHAREMODE_SHARED,AUDCLNT_STREAMFLAGS_LOOPBACK,1000000,0,&fmt,nullptr));
     ComPtr<IAudioCaptureClient> source;
@@ -79,7 +87,52 @@ static int capture(DWORD pid,HANDLE proc,const wchar_t* path){
         fwrite(audio.data(),1,len,file)==len;
     return fclose(file)==0&&valid?0:8;
 }
+static int rolling(app_replay::Control& control,DWORD pid,unsigned seconds){
+    using namespace app_replay;
+    auto client=activate(pid,&control);
+    if(!client)return 5;
+    WAVEFORMATEX fmt{WAVE_FORMAT_PCM,2,rate,4*rate,4,16,0};
+    ok(client->Initialize(AUDCLNT_SHAREMODE_SHARED,AUDCLNT_STREAMFLAGS_LOOPBACK,1000000,0,&fmt,nullptr));
+    ComPtr<IAudioCaptureClient> source;
+    ok(client->GetService(IID_PPV_ARGS(&source)));
+    Ring ring(seconds);
+    if(!control.alive())return 3;
+    ring.reset(now());
+    ok(client->Start());
+    if(!control.announce())return 8;
+    uint64_t cutoff=0;
+    while(control.alive()){
+        if(!cutoff&&control.snapshot())cutoff=control.snapshot();
+        UINT32 frames=0;ok(source->GetNextPacketSize(&frames));
+        if(!frames){
+            ring.advance(cutoff?cutoff:now());
+            if(cutoff)break;
+            Sleep(5);continue;
+        }
+        BYTE* data=nullptr;DWORD flags=0;UINT64 time=0;
+        ok(source->GetBuffer(&data,&frames,&flags,nullptr,&time));
+        if(!frames)continue;
+        const auto tick=now();
+        if(!cutoff)cutoff=control.snapshot();
+        const auto past=ring.ingest(cutoff?cutoff:tick,(flags&AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR)?0:time,
+                                    (flags&AUDCLNT_BUFFERFLAGS_SILENT)?nullptr:data,frames);
+        ok(source->ReleaseBuffer(frames));
+        if(cutoff&&past)break;
+    }
+    ok(client->Stop());
+    if(!cutoff||!control.alive())return 3;
+    ring.seal(cutoff);
+    return control.deliver(ring);
+}
+static int replay(app_replay::Control& control,DWORD pid,unsigned seconds){
+    if(FAILED(CoInitializeEx(nullptr,COINIT_MULTITHREADED)))return 4;
+    int result=4;
+    try{result=rolling(control,pid,seconds);}catch(HRESULT){result=4;}catch(...){result=9;}
+    CoUninitialize();
+    return result;
+}
 int wmain(int argc,wchar_t**argv){
+    if(argc>1&&!wcscmp(argv[1],L"--replay"))return app_replay::serve(argc,argv,replay);
     if(argc!=3)return 1;
     DWORD pid=wcstoul(argv[1],nullptr,10);if(!pid||pid==GetCurrentProcessId())return 2;
     HANDLE p=OpenProcess(SYNCHRONIZE,FALSE,pid);if(!p)return 3;
