@@ -26,6 +26,8 @@ namespace Relay
                 if(entries.TryGetValue(token,out var entry)){
                     if(entry.Pad==pair.Value&&entry.Preview==run.Private&&entry.Transport?.Fading!=true)
                         SendSceneRamp(run,token,cue);
+                }else if(submitted.Contains(token)){
+                    SendSceneRamp(run,token,cue);
                 }else if(run.Private||launching.ContainsKey(token)){
                     if(run.PendingRamps==null)run.PendingRamps=new Dictionary<int,SceneCue>();
                     run.PendingRamps[token]=cue;

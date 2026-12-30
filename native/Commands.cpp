@@ -625,7 +625,13 @@ std::string Controller::add(int key,std::unique_ptr<Clip> c){
 Command Controller::playCommand(const Args& a,uint64_t flags,bool timed){
     Command c;
     require(!phrase.active(),"Finish the current recording or preview first.");
-    require(a.size()==13||a.size()==18||a.size()==20,"Incorrect number of PLAY parameters");
+    const bool deadline=!timed&&(a.size()==19||a.size()==21);
+    require(deadline||a.size()==13||a.size()==18||a.size()==20,"Incorrect number of PLAY parameters");
+    if(deadline){
+        c.cueDeadline=num<uint64_t>(a.back(),1,INT64_MAX);
+        require(!flag(a[3]),"Previews cannot have a live expiry");
+        require(Mixer::cueClock()<=c.cueDeadline,"Clip loaded too late. Press again to play.");
+    }
     auto& p=c.play;
     p.id=id(a[1]);p.token=id(a[2]);p.preview=flag(a[3]);p.loop=flag(a[4]);
     require(p.preview?bool(flags&Headphones):((flags&Live)&&!(flags&Mute)),
@@ -652,10 +658,11 @@ Command Controller::playCommand(const Args& a,uint64_t flags,bool timed){
         int overlap=int(std::lround(double(num(a[17],0.f,200.f))*sr*.001));
         if(p.loop)p.crossfade=std::min(overlap,(p.end-p.start)/2);
     }
-    if(a.size()==20){p.priority=num(a[18],0,2);p.protect=flag(a[19]);}
+    if(a.size()>=20){p.priority=num(a[18],0,2);p.protect=flag(a[19]);}
     if(p.clip->stream){
         const auto headEnd=p.clip->headStart+int(p.clip->pcm.size()/2);
         p.residentEnd=p.start>=p.clip->headStart&&p.start<headEnd?std::min(headEnd,p.end):p.start;
+        require(!c.cueDeadline||p.residentEnd>p.start,"Reload at the trim start before timed playback");
         require(p.crossfade<=p.residentEnd-p.start,"Reload at the trim start to crossfade this loop");
         if(p.residentEnd<p.end){
             require(!timed,"Audio clock needs short sounds that fit in memory.");
@@ -892,6 +899,11 @@ std::string Controller::dispatch(const Args& a,std::unique_ptr<Clip>& incoming,u
         }
         return "OK\t"+std::to_string(bytes);
     }
+    if(op=="PLAYRESULT"){
+        arity(2);
+        const auto order=num<uint64_t>(a[1],1,INT64_MAX);
+        return "OK\t"+std::to_string(mixer.cueResult(order));
+    }
     if(op=="PINNED"){
         arity(2);
         auto it=cache.find(id(a[1]));
@@ -1015,10 +1027,11 @@ std::string Controller::dispatch(const Args& a,std::unique_ptr<Clip>& incoming,u
         arity(2);c.id=id(a[1]);
         c.op=op=="RELEASE"?Op::Release:op=="STOPID"?Op::StopId:op=="STOPGROUP"?Op::StopGroup:Op::Pause;
     }else return "ERR\tUnknown command";
-    if(!mixer.send(c,flags)){
+    uint64_t receipt=0;
+    if(!mixer.send(c,flags,&receipt)){
         if(c.play.stream)c.play.stream->release();
         return "ERR\tCommand queue busy or route changed";
     }
-    return "OK";
+    return receipt?"OK\t"+std::to_string(receipt):"OK";
 }
 }

@@ -102,7 +102,16 @@ namespace Relay
                 using(var output=File.Open(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None))
                     WriteSelection(p,output,true,work,default);
                 work?.Checkpoint();
-                if(File.Exists(path))File.Replace(temp,path,null);else File.Move(temp,path);
+                if(!File.Exists(path)){File.Move(temp,path);return;}
+                // ReplaceFile error 1175 leaves both names intact. Retry only
+                // that failure and keep using the completed temporary WAV.
+                for(int retry=0;;retry++){
+                    try{File.Replace(temp,path,null);break;}
+                    catch(IOException e)when(e.HResult==unchecked((int)0x80070497)&&retry<3){
+                        Thread.Sleep(10<<retry);
+                        work?.Checkpoint();
+                    }
+                }
             }finally{if(File.Exists(temp))File.Delete(temp);}
         }
     }

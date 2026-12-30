@@ -1,5 +1,13 @@
 #include "Mixer.h"
 #include <numbers>
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
+#include <chrono>
+#endif
 #if defined(_M_X64) || defined(__x86_64__)
 #include <immintrin.h>
 #endif
@@ -236,7 +244,10 @@ void Mixer::cleanup()noexcept {
     while(releases.pop(release)){}
     if(session)for(auto& t:session->timelines){t.discard(t.pending);t.owner=0;}
     Command c;
-    while(queue.pop(c))if(c.op==Op::Trigger||c.op==Op::Seek||c.op==Op::Solo)c.play.releaseClip();
+    while(queue.pop(c)){
+        answerCue(c,CueRejected);
+        if(c.op==Op::Trigger||c.op==Op::Seek||c.op==Op::Solo)c.play.releaseClip();
+    }
     publishedCursor.store(queue.tail.load(std::memory_order_relaxed),std::memory_order_release);
     history.release();mix.release();phrase.release();sr=0;voice=nullptr;
     if(deferred)session.reset();
@@ -318,7 +329,43 @@ static bool triggerAllowed(const Command& c,uint64_t state)noexcept {
     return c.directPad?padsOnly(state):has(state,Route|Live)&&!(state&Mute);
 }
 bool Mixer::send(Command c)noexcept {return send(c,status.load());}
-bool Mixer::send(Command c,uint64_t expectedState)noexcept {
+uint64_t Mixer::cueClock()noexcept {
+#ifdef _WIN32
+    LARGE_INTEGER tick{};
+    return QueryPerformanceCounter(&tick)?uint64_t(tick.QuadPart):UINT64_MAX;
+#else
+    return uint64_t(std::chrono::steady_clock::now().time_since_epoch().count());
+#endif
+}
+Mixer::CueState Mixer::cueState(uint64_t order)const noexcept {
+    const auto value=cueReplies[order%cueReplies.size()].load(std::memory_order_acquire);
+    return order && (value>>2)==order ? CueState(value&3u) : CueRejected;
+}
+unsigned Mixer::cueResult(uint64_t order)const noexcept {
+    const auto decision=cueState(order);
+    if(decision!=CueStarted)return decision;
+    // Read one coherent publication. A racing update means retry, never
+    // "finished". Full order disambiguates two presses of the same pad.
+    constexpr auto relaxed=std::memory_order_relaxed;
+    const auto version=publication.load(std::memory_order_acquire);
+    if(version&1)return CuePending;
+    bool active=false;
+    const int count=itemCount.load(relaxed);
+    for(int i=0;i<count;i++)if(published[i].order.load(relaxed)==order){active=true;break;}
+    std::atomic_thread_fence(std::memory_order_acquire);
+    if(version!=publication.load(relaxed))return CuePending;
+    return active?unsigned(CueStarted):4u; // admitted but already finished
+}
+void Mixer::answerCue(const Command& c,unsigned state)noexcept {
+    if(c.cueDeadline)finishCue(c.play.order,state);
+}
+void Mixer::finishCue(uint64_t order,unsigned state)noexcept {
+    auto pending=order<<2;
+    cueReplies[order%cueReplies.size()].compare_exchange_strong(pending,(order<<2)|state,std::memory_order_release);
+}
+bool Mixer::send(Command c,uint64_t expectedState,uint64_t* receipt)noexcept {
+    if(receipt)*receipt=0;
+    if(c.cueDeadline&&(c.op!=Op::Trigger||c.play.preview))return false;
     const auto flags=status.load();
     if(c.op==Op::BeginSchedule||epoch(flags)!=epoch(expectedState)||!(flags&Online))return false;
     if(c.directPad&&c.op!=Op::Trigger)return false;
@@ -365,7 +412,12 @@ bool Mixer::send(Command c,uint64_t expectedState)noexcept {
     // Reserve identity at enqueue, including for a private solo. A same-tick
     // ramp can bind to this exact instance before its first published block.
     if(c.op==Op::Trigger||c.op==Op::Solo)c.play.order=++triggerOrder;
-    if(queue.push(c))return true;
+    if(c.cueDeadline)cueReplies[c.play.order%cueReplies.size()].store(c.play.order<<2,std::memory_order_release);
+    if(queue.push(c)){
+        if(receipt&&c.cueDeadline)*receipt=c.play.order;
+        return true;
+    }
+    answerCue(c,CueRejected);
     if(c.op==Op::Trigger)c.play.clip->refs.fetch_sub(1);
     ++metrics.overflows;
     return false;
@@ -587,6 +639,7 @@ void Mixer::discardStale(uint64_t state)noexcept {
         if(queue.data[index].generation>=epoch(state))break;
         Command c;
         if(!queue.pop(c))break;
+        answerCue(c,CueRejected);
         if(c.op==Op::BeginSchedule)finishTimeline(session->timelines[c.id],false);
         if(c.op==Op::Trigger||c.op==Op::Seek||c.op==Op::Solo)c.play.releaseClip();
     }
@@ -638,14 +691,23 @@ void Mixer::consume(uint64_t state)noexcept {
             continue;
         }
         if(canceled||c.generation!=lastEpoch){
+            answerCue(c,CueRejected);
             if(c.op==Op::Trigger||c.op==Op::Seek||c.op==Op::Solo)c.play.releaseClip();
             continue;
         }
         switch(c.op){
         case Op::Trigger:
             if(c.stop!=lastStop||!triggerAllowed(c,state)){
+                answerCue(c,CueRejected);
                 c.play.releaseClip();
-            } else trigger(c.play);
+            }else if(c.cueDeadline&&cueClock()>c.cueDeadline){
+                answerCue(c,CueExpired);
+                c.play.releaseClip();
+            }else{
+                const bool started=trigger(c.play);
+                if(!started)answerCue(c,CueRejected);
+                else if(c.cueDeadline)startedCues[startedCount++]=c.play.order;
+            }
             break;
         case Op::SetVoice:
             if(c.voiceSerial!=voiceSerial.load())break;
@@ -856,6 +918,10 @@ void Mixer::processImpl(Block& b,int minimum)noexcept {
     if(state&Headphones)for(int p=0;p<2;p++)
         std::memcpy(session->aliasScratch[p].data(),b.write[p],bytes);
     render(b,state);
+    // Each consume pass takes at most commandBudget ordinary commands.
+    // Wait until render has published its tokens before acknowledging them.
+    for(unsigned i=0;i<startedCount;i++)finishCue(startedCues[i],CueStarted);
+    startedCount=0;
     if(uint32_t(take)&&has(state,Online|Route|Live)&&!(state&Mute)&&state==status.load())
         mix.push(take,b.write[mic],b.write[mic+1],b.frames,b.rate);
     const auto current=status.load();

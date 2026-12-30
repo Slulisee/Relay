@@ -20,7 +20,7 @@ namespace RelaySetup
         const string Key=@"Software\Microsoft\Windows\CurrentVersion\Uninstall\Slulisee.Relay";
         static readonly string Menu=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs),"Relay.lnk");
         static readonly string Desktop=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),"Relay.lnk");
-        const string Version="0.9.4";
+        const string Version="0.9.5";
         static readonly string[] Names={"Relay.exe","RelayVst.exe","LICENSE-Steinberg.txt","RelayEngine.exe","RelayNeural.exe","RelayRouteCheck.exe","RelayStems.exe","RelayReceiver.exe","RelayCodec.exe","RelayCapture.exe","Relay.ico","README.md","LICENSE","NOTICE.md","Handbook.md","RelaySetup.exe"};
         static readonly string Me=Assembly.GetExecutingAssembly().Location;
         const string Marker=".relay-install";
@@ -194,6 +194,8 @@ namespace RelaySetup
                 Controls.AddRange(new Control[]{brand,version,languageLabel,picker,heading,details,folder,path,shortcut,launch,cancel,go});
                 int order=0;foreach(Control c in Controls)c.TabIndex=order++;
                 AcceptButton=removing?cancel:go;CancelButton=cancel;
+                // Install and Update run modelessly. DialogResult alone closes only the removal dialog.
+                if(!removing)cancel.Click+=(s,e)=>Close();
                 go.Click+=(s,e)=>{
                     if(removing){DialogResult=DialogResult.OK;Close();return;}
                     try{

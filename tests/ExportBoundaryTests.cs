@@ -60,6 +60,23 @@ namespace Relay
             Check(BitConverter.ToInt16(single,44)==8192,"Valid single source frame was lost");
             Console.WriteLine("PASS empty rounded trims rejected, existing WAV preserved, EOF and one-frame controls");
         }
+        static void Locked(){
+            var p=Store(Enumerable.Repeat(.125f,1920).ToArray());
+            var before=File.ReadAllBytes(output);
+            using(var held=File.Open(output,FileMode.Open,FileAccess.Read,FileShare.Read)){
+                try{media.Export(p,output);throw new Exception("Replaced a locked WAV");}
+                catch(IOException e)when(e.HResult==unchecked((int)0x80070020)){}
+            }
+            Check(before.SequenceEqual(File.ReadAllBytes(output)),"Locked destination changed");
+            var work=new OfflineWork();
+            work.Close();
+            try{media.Export(p,output,work);throw new Exception("Published cancelled WAV");}
+            catch(OperationCanceledException){}
+            Check(before.SequenceEqual(File.ReadAllBytes(output)),"Cancelled export changed WAV");
+            Check(Directory.GetFiles(Path.GetDirectoryName(output),".relay-*.tmp").Length==0,"Left staged WAV");
+            Check(!before.SequenceEqual(Export(p,960)),"Released WAV did not update");
+            Console.WriteLine("PASS locked and cancelled WAV preserve destination, clear staging and allow a fresh export");
+        }
         static void Damaged(){
             var p=Store(new float[8192]);
             var before=Export(p,4096);
@@ -150,6 +167,7 @@ namespace Relay
                 Reference(32*Hz,31*Hz+117,8193);
                 WarmEdits();
                 Tiny();
+                Locked();
                 Damaged();
                 return 0;
             }catch(Exception e){Console.Error.WriteLine(e);return 1;}

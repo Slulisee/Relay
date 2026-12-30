@@ -207,8 +207,8 @@ namespace Relay
                 if(run.Clock.Sounds.Values.Any(p=>p.Missing||!Pads.Contains(p)))CancelScene(run.Plan.Id);
             }
         }
-        void CancelLoadingScenes(Func<Pad,bool> matches){
-            foreach(var run in activeScenes.Where(s=>s.Clock!=null&&!s.Clock.Submitted&&s.Clock.Sounds.Values.Any(matches)).ToArray())
+        void CancelLoadingScenes(Func<Pad,bool> matches,SceneRun[] prior=null){
+            foreach(var run in activeScenes.Where(s=>(prior==null||prior.Contains(s))&&s.Clock!=null&&!s.Clock.Submitted&&s.Clock.Sounds.Values.Any(matches)).ToArray())
                 CancelScene(run.Plan.Id);
         }
     }

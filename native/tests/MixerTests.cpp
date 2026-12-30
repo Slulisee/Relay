@@ -308,8 +308,10 @@ void benchmark(int seconds,int n,bool endurance=false,bool optimized=true,bool d
 #include "RampTests.inl"
 #include "TimelineTests.inl"
 #include "PadsOnlyTests.inl"
+#include "CueDeadlineTests.inl"
 int main(int argc,char** argv){
     try{
+        cueDeadlineTests::run();
         padsOnlyTests::run();
         rampTests::run();
         timelineTests::run();

@@ -1,6 +1,6 @@
 # Build, tests and remaining work
 
-Relay 0.9.4 is a **Windows x64 preview**. The results below describe individual runs. The default build tests use generated audio. Hardware checks are separate.
+Relay 0.9.5 is a **Windows x64 preview**. The results below describe individual runs. The default build tests use generated audio. Hardware checks are separate.
 
 ## Build from a checkout
 
@@ -24,6 +24,24 @@ The last command opens a separate simulation library and synthetic host. Exit th
 The extensions suite runs 50 [OBS checks](../tests/ObsTests.cs) against a fake WebSocket server on loopback. It requires Node.js 22+ and free loopback ports 47632 and 47633. The VST3 build and packaging retrieve pinned interface headers on first use and check a fixed SHA-256 digest. The Stream Deck packaging command installs a pinned Elgato CLI under build. For the optional Windows ML comparison see [voice test requirements](Voices.md). FFmpeg with libopus and a Windows desktop speech recognizer enable the optional codec and dictation checks.
 
 Packaging creates `dist\RelaySetup.exe`, a portable ZIP and SHA256SUMS.txt. The Stream Deck plugin is separate and included in the hashes if built first. Build the installer from a clean checkout. The installer refuses a staging payload whose file list disagrees with its allowlist.
+
+## Library snapshots and interrupted upgrades
+
+Run `.\tests\StorageFaultTests.ps1` from the project root. [CheckTransitions](../tests/StorageFaultTests.cs) builds a disposable library marked 0.3.0 and keeps a connection open so the latest saved settings remain in SQLite’s write-ahead log (WAL). The [upgrade code](../desktop/Storage.cs) uses `VACUUM INTO` to capture committed data and runs `PRAGMA quick_check` on the copy without installing the new schema.
+
+* Block the backup folder. Opening the old library must fail before changing its schema or settings.
+* Fail window construction, reject the release marker write and force SQLite to roll back a cache write in separate runs. Each failure must preserve the prior schema, release, pad counter, pad record and settings. The snapshot must include the settings saved in the WAL.
+* Retry successfully and check the original media hash and next pad ID. Changing only the release marker to 0.9.3 and reopening twice must leave the snapshot count unchanged.
+
+For a separate [restore check](Handbook.md#restore-a-library-snapshot), use a disposable library created by the older release. Open it with the newer build, then copy the automatic snapshot and matching media to a fresh test directory. Reopen that copy with the older release and compare the boards, settings and media hashes with the originals. The database integrity check alone cannot verify the audio files.
+
+## 0.9.5 Live pad timing and setup
+
+Run [LateCueTests](../tests/LateCueTests.ps1) and [CueOwnershipTests](../tests/CueOwnershipTests.ps1) after building the release engine. Both use a disposable library, the production desktop and simulated output. The first delays control traffic, reads generated PCM and checks both the one-millisecond tap and a late reply to an on-time start. The second holds a positive result while another press, a voice change or a Stop arrives. A separate [native suite](../native/tests/CueDeadlineTests.inl) stalls the render side, checks that existing audio and clock cues continue and exercises receipt reuse. These tests cover the decision to start. They do not measure headset or call latency.
+
+[ExportBoundaryTests](../tests/ExportBoundaryTests.cs) compares 160 WAV exports to cropped controls. It also checks a held destination, cancellation and staging cleanup. The offline writer retries only [Windows error 1175](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-replacefilew), where both filenames remain intact. The waits are 10, 20 and 40 ms. A sharing violation still fails immediately.
+
+[SetupWindowTests](../tests/SetupWindowTests.ps1) checks Cancel, Escape, window close and accessibility activation in four languages. The [snapshot tests](#library-snapshots-and-interrupted-upgrades) cover migration failures.
 
 ## 0.9.4 Voice recovery
 

@@ -66,7 +66,7 @@ Relay supports twelve non-overlapping local folders outside its own data directo
 
 ## Back up and restore
 
-**Library tools → Back up to ZIP** creates a personal archive of `Relay.db` and each referenced media file. It includes local paths, settings, watched folders, shortcuts and transcripts. Keep this archive private. A missing or damaged file can prevent the backup from finishing. Relink it and retry. A separate verified database snapshot in `Backups` precedes the first upgrade from 0.1. The snapshot alone contains no audio.
+**Library tools → Back up to ZIP** creates a personal archive of `Relay.db` and each referenced media file. It includes local paths, settings, watched folders, shortcuts and transcripts. Keep this archive private. A missing or damaged file can prevent the backup from finishing. Relink it and retry. Before upgrading an older library format, Relay saves a verified copy of the database in `Backups`. Keep the matching media and voice profiles separately. See [Restore a library snapshot](Handbook.md#restore-a-library-snapshot).
 
 For a complete migration including personal voice profiles, quit Relay via the tray and copy the entire `%LOCALAPPDATA%\Relay` folder. Save the original on the destination PC before making changes. To restore a library ZIP, close Relay, keep the previous data folder under a different name, and extract your own ZIP into a fresh `%LOCALAPPDATA%\Relay` folder. Confirm that `Relay.db` and `Media` sit directly in that folder. Avoid mixing sidecar files from different databases. Review watched folders and selected devices on the new machine before enabling live output.
 

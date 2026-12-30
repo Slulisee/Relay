@@ -298,6 +298,55 @@ namespace Relay
             try{Media.ValidateHash(new string('a',63)+"/");}catch(InvalidDataException){invalid=true;}
             Check(invalid,"an invalid digest fails even before a large library builds any path");
         }
+        static void CheckTransitions(string home){
+            var root=Path.Combine(home,"Transition");
+            var media=new Media(root);
+            var pad=media.Store(Enumerable.Repeat(.0625f,1920).ToArray(),"Original","Archive","");
+            pad.Id=7;
+            string path=Path.Combine(root,"Relay.db"),folder=Path.Combine(root,"Backups");
+            string[] Copies()=>Directory.GetFiles(folder,"Before*.db");
+            string Schema(Storage db)=>String.Join("\n",Sql(db,"SELECT sql FROM sqlite_master ORDER BY name"));
+            string settings="{\"Language\":\"de\",\"SelectedBoard\":\"Archive\",\"Pins\":[4,3,7,1,10]}";
+            bool Launch(Action shell=null){
+                var app=new Controller();
+                try{app.Initialize(root,true,shell);}
+                catch(IOException){return false;}
+                finally{app.Shutdown();}
+                return app.Pads.Single().Id==7&&!app.Pads[0].Missing&&app.Settings.Language=="de";
+            }
+            // Hold a connection so committed WAL pages cannot disappear on close.
+            using(var owner=new Storage(path)){
+                owner.Set("release","0.3.0");owner.Set("seed","1");owner.Set("boards","[\"Archive\"]");
+                owner.Tx(()=>owner.Put(pad));
+                Sql(owner,"PRAGMA wal_autocheckpoint=0");
+                Sql(owner,"PRAGMA wal_checkpoint(TRUNCATE)");
+                owner.Set("settings",settings);
+                bool Original(Storage db,string schema)=>db.Read("release")=="0.3.0"&&db.Read("settings")==settings&&
+                    db.Read("nextPadId")==null&&Schema(db)==schema&&Sql(db,"SELECT item FROM pads").Single()==Wire.Json(pad);
+                var original=Schema(owner);
+                File.WriteAllText(folder,"unavailable");
+                Check(!Launch()&&Original(owner,original),"blocked tagged upgrade leaves original schema and settings");
+                File.Delete(folder);
+                Check(new FileInfo(path+"-wal").Length>32&&!Launch(()=>{throw new IOException("shell");})&&Original(owner,original),
+                    "failed shell validation rolls back schema, release and pad counter");
+                using(var copy=new Storage(Copies().Single()))
+                    Check(Original(copy,original),"tagged snapshot contains prior schema and settings committed only to WAL");
+                Sql(owner,"CREATE TRIGGER fail_release BEFORE INSERT ON meta WHEN new.k='release' BEGIN SELECT RAISE(ABORT,'release'); END");
+                var blocked=Schema(owner);
+                Check(!Launch()&&Original(owner,blocked),"failed release write rolls back earlier schema and ID writes");
+                Sql(owner,"DROP TRIGGER fail_release");
+                Sql(owner,"CREATE TABLE pad_view_1(id INTEGER PRIMARY KEY, payload BLOB NOT NULL)");
+                Sql(owner,"CREATE TRIGGER fail_view BEFORE INSERT ON pad_view_1 BEGIN SELECT RAISE(ROLLBACK,'cache'); END");
+                var rolled=Schema(owner);
+                Check(!Launch()&&Original(owner,rolled),"automatic rollback in optional cache cannot commit later migration writes");
+                Sql(owner,"DROP TRIGGER fail_view");
+                Check(Launch()&&owner.Read("nextPadId")=="8"&&owner.Read("release")!="0.3.0"&&
+                    Media.Digest(pad.File)==pad.Hash,"tagged retry opens with original media and reserved identifiers");
+                int count=Copies().Length;
+                owner.Set("release","0.9.3");
+                Check(Launch()&&Launch()&&Copies().Length==count,"same-format update and ordinary reopen take no extra snapshot");
+            }
+        }
         static async Task Run(){
             string home=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"fixture-"+Guid.NewGuid().ToString("N"));
             string folder=Path.Combine(home,"Profile"),backup=Path.Combine(home,"known-good.zip");
@@ -319,6 +368,7 @@ namespace Relay
             CheckPadKeys(home);
             CheckOptionalIndex(home);
             CheckBadDigests(home);
+            CheckTransitions(home);
             await c.BackupLibrary(backup);
             string hash=Media.Digest(backup);
             var field=typeof(Controller).GetField("db",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic);

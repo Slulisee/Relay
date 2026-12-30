@@ -314,7 +314,7 @@ namespace Relay
                 if(heldPads.TryGetValue(id,out held)&&held==token)heldPads.Remove(id);
                 if(item.Value.SceneVoice>=0&&!run.Private&&voiceHolds.Any(x=>x.Key=="scene/"+token))HoldVoice("scene/"+token,0,false);
                 // A pending load checks token ownership again after the await.
-                if(entries.ContainsKey(token))ReleaseSceneToken(token);
+                if(entries.ContainsKey(token)||submitted.Remove(token))ReleaseSceneToken(token);
             }
         }
         async void ReleaseSceneToken(int token){await Send("RELEASE",token);}

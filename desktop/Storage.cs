@@ -32,11 +32,16 @@ namespace Relay
         [DllImport(Lib, CallingConvention=CallingConvention.Cdecl)] static extern IntPtr sqlite3_column_text16(IntPtr stmt,int index);
         [DllImport(Lib, CallingConvention=CallingConvention.Cdecl)] static extern int sqlite3_get_autocommit(IntPtr db);
         IntPtr db;
+        readonly int version;
+        bool upgrading;
         public bool Fts {get; private set;}
         bool indexComplete=true;
         void Check(int code){if(code!=0) throw new IOException("Relay library · "+Marshal.PtrToStringUni(sqlite3_errmsg16(db)));}
         List<string> Sql(string sql,params string[] values)
         {
+            // A failed optional cache write can roll back the entire upgrade
+            // (e.g. SQLITE_FULL). Never let later statements auto-commit.
+            if(upgrading&&sqlite3_get_autocommit(db)!=0)throw new IOException("Library upgrade interrupted.");
             IntPtr st;
             Check(sqlite3_prepare16_v2(db,sql,-1,out st,IntPtr.Zero));
             try {
@@ -48,21 +53,54 @@ namespace Relay
                 return rows;
             } finally {sqlite3_finalize(st);}
         }
-        public Storage(string path)
+        public Storage(string path):this(path,false){}
+        internal Storage(string path,bool deferSchema)
         {
-            try{Open(path);}catch{Dispose();throw;}
+            try{
+                Check(sqlite3_open16(path,out db));
+                Sql("PRAGMA busy_timeout=1000");
+                version=int.Parse(Sql("PRAGMA user_version")[0]);
+                if(version>1)throw new IOException("This library requires a newer release of Relay.");
+                if(!deferSchema){Configure();EnsureSchema();}
+            }catch{Dispose();throw;}
         }
-        void Open(string path){
-            Check(sqlite3_open16(path,out db));
-            Sql("PRAGMA busy_timeout=1000");
-            if(int.Parse(Sql("PRAGMA user_version")[0])>1)throw new IOException("This library requires a newer release of Relay.");
+        internal void OpenLibrary(string root,string current,Action load){
+            // Release names alone do not describe the on-disk format. Older
+            // tagged libraries also predate the pad view, ID sequence and index.
+            var schema=Sql("SELECT name FROM sqlite_master WHERE name IN ('meta','pads','relay_pad_ids')");
+            string release=schema.Contains("meta")?Read("release"):null;
+            bool legacy=String.IsNullOrEmpty(release);
+            bool migrate=schema.Count!=0&&(version==0||legacy||!schema.Contains("pads")||Read("nextPadId")==null||
+                release!=current&&(!schema.Contains("relay_pad_ids")||!Installed()));
+            if(migrate){
+                var folder=Directory.CreateDirectory(Path.Combine(root,"Backups"));
+                string prefix=legacy?"Before-0.2-":"Before-library-";
+                Backup(Path.Combine(folder.FullName,prefix+DateTime.UtcNow.ToString("yyyyMMdd-HHmmssfffffff",CultureInfo.InvariantCulture)+".db"));
+            }
+            Configure();
+            void Load(){
+                EnsureSchema();
+                load();
+                if(release!=current)Set("release",current);
+            }
+            if(!migrate){Load();return;}
+            // Keep the old format visible until validation and shell construction
+            // have succeeded. SQLite also rolls this back on process termination.
+            Transaction(()=>{
+                upgrading=true;
+                try{Load();}finally{upgrading=false;}
+            });
+        }
+        void Configure(){
             Sql("PRAGMA journal_mode=WAL");
             Sql("PRAGMA synchronous=NORMAL");
+        }
+        void EnsureSchema(){
             Sql("CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT NOT NULL)");
             Sql("CREATE TABLE IF NOT EXISTS pads(id INTEGER PRIMARY KEY, item TEXT NOT NULL)");
             try {Sql("CREATE VIRTUAL TABLE IF NOT EXISTS terms USING fts5(content,tokenize='trigram')");Fts=true;}
             catch(IOException){Fts=false;}
-            Sql("PRAGMA user_version=1");
+            if(version==0)Sql("PRAGMA user_version=1");
         }
         public string Read(string k){return Sql("SELECT v FROM meta WHERE k=?",k).FirstOrDefault();}
         public void Set(string k,string v){Sql("INSERT OR REPLACE INTO meta(k,v) VALUES(?,?)",k,v);}
@@ -74,12 +112,16 @@ namespace Relay
             return Sql("SELECT CASE WHEN typeof(v)='text' AND length(v) BETWEEN 1 AND 9 AND instr(v,char(0))=0 THEN v ELSE '' END FROM meta WHERE k='nextPadId'").FirstOrDefault();
         }
         void Transaction(Action a){
-            Sql("BEGIN IMMEDIATE");
-            try{a();Sql("COMMIT");}
+            bool nested=upgrading;
+            Sql(nested?"SAVEPOINT relay_part":"BEGIN IMMEDIATE");
+            try{a();Sql(nested?"RELEASE relay_part":"COMMIT");}
             catch{
                 // SQLITE_FULL and certain I/O failures can roll the transaction back
                 // automatically. A second ROLLBACK would mask the original diagnostic.
-                if(sqlite3_get_autocommit(db)==0)Sql("ROLLBACK");
+                if(sqlite3_get_autocommit(db)==0){
+                    if(nested){Sql("ROLLBACK TO relay_part");Sql("RELEASE relay_part");}
+                    else Sql("ROLLBACK");
+                }
                 throw;
             }
         }
@@ -118,7 +160,8 @@ namespace Relay
             string temp=BackupTemp(path);
             try{
                 Sql("VACUUM INTO ?",temp);
-                using(var copy=new Storage(temp)){
+                // Verification must not install current tables or stamp the old copy.
+                using(var copy=new Storage(temp,deferSchema:true)){
                     if(copy.Sql("PRAGMA quick_check").Single()!="ok")throw new IOException("Backup verification failed.");
                 }
                 if(File.Exists(path))File.Replace(temp,path,null);else File.Move(temp,path);

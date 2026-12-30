@@ -25,6 +25,40 @@ class Pipe:
         if after: time.sleep(after)
         return self.send('STATUS')
 
+def cue_deadlines(control):
+    import ctypes
+    counter=ctypes.c_longlong()
+    frequency=ctypes.c_longlong()
+    check(ctypes.windll.kernel32.QueryPerformanceFrequency(ctypes.byref(frequency)),'QPC frequency')
+    def limit(ms=250):
+        check(ctypes.windll.kernel32.QueryPerformanceCounter(ctypes.byref(counter)),'QPC timestamp')
+        return counter.value+frequency.value*ms//1000
+    send=control.send
+    def cue(token,preview=0):
+        return [1,token,preview,0,1,0,0,48,0,0,0,1,1,1,0,0,0]
+    # A one-millisecond pad will be gone before the next status query.
+    fresh=send('PLAY',*cue(9101),limit())[1]
+    time.sleep(.075)
+    check(send('PLAYRESULT',fresh)==['OK','4'],'short press lost its receipt')
+    check(control.status(0)[11]=='0','short press still playing')
+    loop=cue(9102)
+    loop[3]=1
+    priority=send('PLAY',*loop,2,1,limit())[1]
+    check(priority!=fresh,'new tap inherited a stale order')
+    time.sleep(.075)
+    check(send('PLAYRESULT',priority)==['OK','1'],'priority receipt')
+    send('RELEASE',9102)
+    time.sleep(.075)
+    check(send('PLAYRESULT',priority)==['OK','4'],'loop not retired')
+    for bad in (0,-1,'bad',2**64,limit(-80)):
+        send('PLAY',*cue(9103),bad,ok=False)
+    send('PLAY',*cue(9104,1),limit(),ok=False)
+    send('PLAYRESULT',0,ok=False)
+    send('PLAYRESULT',fresh,'trailing',ok=False)
+    check(send('PLAYRESULT',int(priority)+2048)==['OK','3'],'different order in the same slot')
+    check(send('PLAYRESULT',fresh)==['OK','4'],'invalid request changed valid answer')
+    print('PASS deadline wire, short audio, priority, invalid dates, preview exclusion and full receipt identity')
+
 def run(exe,sid,root):
     tag=uuid.uuid4().hex
     name=fr'\\.\pipe\RelayB1-{sid}-test-{tag}'
@@ -70,6 +104,7 @@ def run(exe,sid,root):
         send('VOICE',1,1,0,.5,.5,1,1,-4)
         check(control.status()[12]=='1','ordinary voice ignores studio controls')
         send('VOICE',0,1,0,.5,.5)
+        cue_deadlines(control)
         library.send('LOAD',8,source)
         def modern(clip,token,live,monitor,duck,others,xfade,group=0,preview=0,ok=True):
             send('PLAY',clip,token,preview,1,1,0,500,24000,3,6,group,2,live,monitor,duck,others,xfade,ok=ok)

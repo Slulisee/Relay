@@ -17,7 +17,7 @@ namespace Relay
         {
             public Pad Pad;
             public int Token;
-            public long Time,PauseAt;
+            public long Time,PauseAt,AfterPoll;
             public bool Preview,Loop,Started;
             public TransportRow Transport;
             public int SoloSource;
@@ -26,7 +26,9 @@ namespace Relay
         readonly Dictionary<int,Instance> entries=new Dictionary<int,Instance>();
         readonly Dictionary<int,int> heldPads=new Dictionary<int,int>(),pendingPads=new Dictionary<int,int>();
         readonly Dictionary<int,Pad> launching=new Dictionary<int,Pad>();
-        readonly Dictionary<int,TaskCompletionSource<bool>> admissions=new Dictionary<int,TaskCompletionSource<bool>>();
+        readonly HashSet<int> submitted=new HashSet<int>();
+        long pollSerial;
+
         readonly Dictionary<int,string> loaded=new Dictionary<int,string>();
         readonly Dictionary<int,long> lastPress=new Dictionary<int,long>();
         readonly Dictionary<string,int> groupIds=new Dictionary<string,int>(StringComparer.OrdinalIgnoreCase);
@@ -53,10 +55,11 @@ namespace Relay
         static bool InGroup(Pad p,string group){
             return String.Equals((p.Group??"").Trim(),group,StringComparison.OrdinalIgnoreCase);
         }
-        void CancelLaunching(Func<Pad,bool> matches){
-            if(activeScenes.Count!=0)CancelLoadingScenes(matches);
-            foreach(var pair in launching.Where(x=>matches(x.Value)).ToArray()){
+        void CancelLaunching(Func<Pad,bool> matches,HashSet<int> prior=null,SceneRun[] scenes=null){
+            if(activeScenes.Count!=0)CancelLoadingScenes(matches,scenes);
+            foreach(var pair in launching.Where(x=>(prior==null||prior.Contains(x.Key))&&matches(x.Value)).ToArray()){
                 CancelTalk(pair.Key);launching.Remove(pair.Key);
+                if(prior==null)submitted.Remove(pair.Key);
                 int held;
                 if(heldPads.TryGetValue(pair.Value.Id,out held)&&held==pair.Key)heldPads.Remove(pair.Value.Id);
             }
@@ -76,8 +79,6 @@ namespace Relay
             if(preloading!=null&&(pinRequests.Count!=0||Settings.ReadyPads.Count!=0))retryReady=true;
             preloading?.Cancel();
             ClearTalk();ResetGestures();
-            foreach(var pending in admissions.Values)pending.TrySetResult(false);
-            admissions.Clear();
             CancelLoopback();
             CancelSetlist(bulkStop:true);
             CancelScene(bulkStop:true);
@@ -87,15 +88,15 @@ namespace Relay
             PreparingReady=false;ReadyRevision++;
             if(readyBytes.Count==0)loaded.Clear();
             else foreach(int id in loaded.Keys.Where(x=>!readyBytes.ContainsKey(x)).ToArray())loaded.Remove(id);
-            entries.Clear();heldPads.Clear();pendingPads.Clear();launching.Clear();voiceHolds.Clear();
+            entries.Clear();heldPads.Clear();pendingPads.Clear();launching.Clear();submitted.Clear();voiceHolds.Clear();
         }
         void SyncTokens(string list){
-            if(entries.Count==0&&admissions.Count==0&&activeScenes.Count==0)return;
+            if(entries.Count==0&&activeScenes.Count==0)return;
             var ids=new HashSet<int>(list.Split(',').Select(I));
             if(activeScenes.Count!=0)AddClockTokens(ids);
-            foreach(var pending in admissions)if(ids.Contains(pending.Key))pending.Value.TrySetResult(true);
             foreach(var pair in entries.ToArray()){
                 var v=pair.Value;
+                if(polling&&v.AfterPoll>=pollSerial)continue;
                 if(ids.Contains(pair.Key)){v.Started=true;continue;}
                 if(!v.Started&&time.ElapsedMilliseconds-v.Time<180)continue;
                 entries.Remove(pair.Key);
@@ -221,7 +222,34 @@ namespace Relay
         internal void StopDraft(int token){
             if(token>0&&token==previewToken)StopPreview();
         }
+        enum CueDecision { Canceled, Active, Expired, Rejected, Finished }
+        async Task<CueDecision> ConfirmCue(Link connection,string receipt,long deadline,Func<bool> valid){
+            // Only the audio callback can decide whether it started on time.
+            // A pending reply sampled before expiry may arrive after playback.
+            bool retried=false;
+            while(connection==engine&&valid()){
+                var result=await connection.Send("PLAYRESULT",receipt);
+                if(connection!=engine||!valid())return CueDecision.Canceled;
+                if(result.Length!=2)throw new IOException("Incompatible Relay engine. Install matching files.");
+                switch(result[1]){
+                    case "1":return CueDecision.Active;
+                    case "2":Message(Link.ExpiredCue);return CueDecision.Expired;
+                    case "3":return CueDecision.Rejected;
+                    case "4":return CueDecision.Finished;
+                    case "0":
+                        long now=Stopwatch.GetTimestamp();
+                        if(retried&&now>deadline+Stopwatch.Frequency/5)throw new TimeoutException(Link.ExpiredCue);
+                        retried=now>deadline;
+                        if(!retried)await Task.Delay(1);
+                        else await Task.Delay(5);
+                        break;
+                    default:throw new IOException("Incompatible Relay engine. Install matching files.");
+                }
+            }
+            return CueDecision.Canceled;
+        }
         async void PlayCore(Pad p,bool preview,bool draft,SceneRun run=null,bool repeatPreview=false,Pad source=null,Action<int> claim=null){
+            long pressed=Stopwatch.GetTimestamp();
             bool ending=run!=null&&run.Ending;
             string ticket=preview?null:padsTicket;
             if(State.StripMuted&&(run!=null||(!preview&&(!State.PadsOnly||!Settings.PadsWhileMuted||
@@ -238,13 +266,17 @@ namespace Relay
                 Message("Both pad sends are silent. Check pad levels and monitoring.");return;
             }
             int delay=run==null&&!preview&&ticket==null?DirectDelay(p):0;
-            int generation=revision,voiceGeneration=cleanRevision,me=NewPlayToken();
+            int generation=revision,me=NewPlayToken();
+            long voiceIntent=++nextVoiceIntent;
+            bool stopsOthers=!preview&&!ending&&p.LiveSend>0&&p.OtherPads==2;
+            var olderPads=stopsOthers?new HashSet<int>(launching.Keys):null;
+            var olderScenes=stopsOthers?activeScenes.ToArray():null;
             long start=time.ElapsedMilliseconds;
             int id=draft?999999999:p.Id;
             if(preview){CancelShareRender();previewSeq++;previewToken=me;}
             else{
                 long old;
-                if(run==null&&IsPlaying(p)){
+                if(run==null&&(IsPlaying(p)||submitted.Any(t=>launching.TryGetValue(t,out var pad)&&pad.Id==p.Id))){
                     if(p.Mode=="One shot")return;
                     if(p.Mode=="Play / stop"||p.Mode=="Loop"){StopPad(p);return;}
                     if(p.Mode=="Pause / resume"){
@@ -273,8 +305,9 @@ namespace Relay
                 State.Armed&&!State.Muted&&ticket==padsTicket&&(ticket==null||Settings.PadsWhileMuted)&&launching.ContainsKey(me)&&pendingPads.ContainsKey(p.Id)&&(p.Mode=="Overlap"||pendingPads[p.Id]==me)
                 &&(!Hold(p)||(heldPads.ContainsKey(p.Id)&&heldPads[p.Id]==me)));
             WaitingPad wait=null;
-            bool heldVoice=false;
-            TaskCompletionSource<bool> admitted=null;
+            bool heldVoice=false,uncertain=false,finished=false;
+            long deadline=preview?0:pressed+Stopwatch.Frequency*(delay+250L)/1000;
+            var connection=engine;
             try{
                 if(delay>0){
                     wait=new WaitingPad{Id=p.Id,Due=start+delay};
@@ -292,17 +325,8 @@ namespace Relay
                         await WaitForTalk(wait);
                         if(!valid()||RouteKey()!=connectedRoute||!Pads.Contains(source??p)||(source??p).Missing)return;
                     }
-                    if(!preview&&time.ElapsedMilliseconds-start-delay>250){Message("Clip loaded too late. Press again to play.");return;}
+                    if(!preview&&Stopwatch.GetTimestamp()>deadline){Message(Link.ExpiredCue);return;}
                     try{
-                        // A queued PLAY at capacity may still be rejected by the
-                        // callback. Wait for its own token before changing the
-                        // linked voice or counting a play. Reuse normal polling.
-                        if(!preview&&prioritySupported&&admitted==null&&
-                           Math.Max(State.Playing,entries.Values.Count(x=>!x.Preview))+launching.Count>16){
-                            admitted=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-                            admissions[me]=admitted;
-                        }
-                        if(voiceOnPlay&&!heldVoice&&admitted==null&&voiceGeneration==cleanRevision){HoldVoice("scene/"+me,p.SceneVoice,true);heldVoice=true;}
                         object[] play={"PLAY",id,me,preview?1:0,loop?1:0,Wire.F(Media.Gain(p)),Wire.F(p.Pan),a,b,(int)p.FadeInMs,(int)p.FadeOutMs,group,ending||p.Mode=="Overlap"?p.MaxCopies:1,
                             Wire.F(p.LiveSend),Wire.F(p.MonitorSend),p.DuckUnderSpeech?1:0,ending?0:p.OtherPads,Wire.F(p.LoopCrossfadeMs)};
                         if(!preview&&(p.Priority!=1||p.ProtectPlayback)){
@@ -317,28 +341,44 @@ namespace Relay
                             Array.Copy(play,1,play,2,play.Length-2);
                             play[0]="PLAYPADS";play[1]=ticket;
                         }
-                        await engine.Send(play);
+                        if(preview)await connection.Send(play);
+                        else{
+                            Array.Resize(ref play,play.Length+1);
+                            play[play.Length-1]=deadline;
+                            var request=connection.SendBefore(deadline,play);
+                            submitted.Add(me);
+                            uncertain=true;
+                            // The writer is FIFO. Let a same-tick scene ramp target
+                            // the queued token even before its first rendered block.
+                            if(run?.PendingRamps!=null&&valid())FlushSceneRamp(run,me);
+                            string[] queuedCue;
+                            try{queuedCue=await request;}
+                            catch(Exception ex)when(ex is InvalidOperationException||ex is TimeoutException){
+                                uncertain=false;submitted.Remove(me);throw;
+                            }
+                            if(queuedCue.Length!=2)throw new IOException("Incompatible Relay engine. Install matching files.");
+                            var decision=await ConfirmCue(connection,queuedCue[1],deadline,valid);
+                            if(decision==CueDecision.Canceled)return;
+                            uncertain=false;
+                            if(decision==CueDecision.Expired||decision==CueDecision.Rejected)return;
+                            finished=decision==CueDecision.Finished;
+                        }
                         if(run?.PendingRamps!=null&&valid())FlushSceneRamp(run,me);
                         break;
-                    }catch(InvalidOperationException e)when(attempt==0&&(e.Message.ToLowerInvariant().Contains("load")||e.Message.ToLowerInvariant().Contains("cache"))){
+                    }catch(InvalidOperationException e)when(!uncertain&&e.Message!=Link.ExpiredCue&&attempt==0&&(e.Message.ToLowerInvariant().Contains("load")||e.Message.ToLowerInvariant().Contains("cache"))){
                         loaded.Remove(id);ForgetPin(id);
                         if(heldVoice){HoldVoice("scene/"+me,p.SceneVoice,false);heldVoice=false;}
                     }
                 }
                 long queued=time.ElapsedMilliseconds;
-                if(admitted!=null&&valid()){
-                    await Task.WhenAny(admitted.Task,Task.Delay(350));
-                    if(!admitted.Task.IsCompleted||!admitted.Task.Result){
-                        if(!closing&&revision==generation)await Send("RELEASE",me);
-                        return;
-                    }
-                }
                 if(!valid()){await Send("RELEASE",me);if(heldVoice)HoldVoice("scene/"+me,p.SceneVoice,false);return;}
-                if(voiceOnPlay&&!heldVoice&&voiceGeneration==cleanRevision){HoldVoice("scene/"+me,p.SceneVoice,true);heldVoice=true;}
-                entries[me]=new Instance{Pad=p,Token=me,Time=queued,Preview=preview,Loop=loop,Started=admitted!=null};
+                if(!finished){
+                    if(voiceOnPlay&&voiceIntent>=lastVoiceIntent){HoldVoice("scene/"+me,p.SceneVoice,true,voiceIntent);heldVoice=true;}
+                    entries[me]=new Instance{Pad=p,Token=me,Time=queued,Preview=preview,Loop=loop,Started=!preview,AfterPoll=pollSerial};
+                }
                 if(run?.PendingRamps!=null)FlushSceneRamp(run,me);
                 if(!preview){
-                    if(!ending&&p.LiveSend>0&&p.OtherPads==2)CancelLaunching(x=>x.Id!=p.Id);
+                    if(stopsOthers)CancelLaunching(x=>x.Id!=p.Id,olderPads,olderScenes);
                     var counted=source??p;
                     counted.Uses++;counted.LastUsed=DateTime.UtcNow.Ticks;recentChanges.Add(counted.Id);saveTimer.Stop();saveTimer.Start();
                 }
@@ -352,7 +392,10 @@ namespace Relay
                 if(wait!=null){talkWaits.Remove(me);wait.Cancel.Dispose();}
                 if(ending)pendingEndings.Remove(run);
                 run?.PendingRamps?.Remove(me);
-                admissions.Remove(me);launching.Remove(me);
+                bool unclaimed=submitted.Remove(me)&&uncertain;
+                launching.Remove(me);
+                if(unclaimed&&connection==engine&&!closing&&generation==revision)
+                    ReleaseSceneToken(me);
                 if(preview&&previewToken==me&&!entries.ContainsKey(me))previewToken=0;
                 int held;
                 if(!preview&&!entries.ContainsKey(me)&&heldPads.TryGetValue(p.Id,out held)&&held==me)heldPads.Remove(p.Id);
@@ -368,6 +411,7 @@ namespace Relay
             else if(!(entries.TryGetValue(token,out var live)&&live.Pad==p)&&
                     !(launching.TryGetValue(token,out var pending)&&pending==p))return;
             if(talkWaits.ContainsKey(token)){CancelTalk(token);return;}
+            submitted.Remove(token);
             if(VoiceOnPlay(p))HoldVoice("scene/"+token,p.SceneVoice,false);
             await Send("RELEASE",token);
         }

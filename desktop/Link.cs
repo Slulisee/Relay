@@ -19,6 +19,7 @@ namespace Relay
         sealed class Item
         {
             public string Command;
+            public long Deadline;
             public TaskCompletionSource<string[]> Result=new TaskCompletionSource<string[]>(TaskCreationOptions.RunContinuationsAsynchronously);
         }
         readonly BlockingCollection<Item> pending=new BlockingCollection<Item>(512);
@@ -34,10 +35,12 @@ namespace Relay
             worker=new Thread(Run){IsBackground=true,Name="Relay IPC"};
             worker.Start();
         }
-        public Task<string[]> Send(params object[] command){
+        public Task<string[]> Send(params object[] command)=>SendBefore(0,command);
+        internal const string ExpiredCue="Clip loaded too late. Press again to play.";
+        internal Task<string[]> SendBefore(long deadline,params object[] command){
             string[] parts=Array.ConvertAll(command,x=>Convert.ToString(x,CultureInfo.InvariantCulture));
             foreach(string k in parts)if(k==null||k.IndexOfAny(new[]{'\0','\t','\n','\r'})>=0)throw new InvalidDataException("Invalid control data");
-            var item=new Item{Command=String.Join("\t",parts)};
+            var item=new Item{Deadline=deadline,Command=String.Join("\t",parts)};
             if(closed||!pending.TryAdd(item))throw new IOException("Audio controls are unavailable.");
             return item.Result.Task;
         }
@@ -63,6 +66,12 @@ namespace Relay
                             var utf=new UTF8Encoding(false);
                             reader=new StreamReader(pipe,utf,false,8192,true);
                             writer=new StreamWriter(pipe,utf,8192,true){NewLine="\n",AutoFlush=true};
+                        }
+                        // A previous reply (or connection setup) can stall this writer.
+                        // Expiration is local to this item. Keep the pipe and later work.
+                        if(req.Deadline!=0&&Stopwatch.GetTimestamp()>req.Deadline){
+                            req.Result.TrySetException(new TimeoutException(ExpiredCue));
+                            continue;
                         }
                         writer.WriteLine(req.Command);
                         var line=reader.ReadLine();

@@ -32,6 +32,14 @@ The [native control thread](../native/Commands.cpp) handles `CUT ticket 0` for S
 
 The worker never sends an unmute. The desktop accepts it only on a fresh press after a confirmed muted status, while the binding and engine still match and the request is at most 250 ms old. A disabled window, editing a text field in Relay, assigning a shortcut or working in Clip Studio suppresses the worker. Other controls use their normal input paths.
 
+## Live pad deadlines
+
+The 0.9.5 desktop and engine use the same local [performance counter](https://learn.microsoft.com/en-us/windows/win32/sysinfo/acquiring-high-resolution-time-stamps). The deadline is the press time plus the configured talk lead-in and a 250 ms allowance. This is a cutoff for starting a cue, not a promise about device latency. Private previews and [audio clock](#audio-clock) plans keep their own timing.
+
+The desktop appends the absolute counter tick to a full live PLAY or PLAYPADS request after the loop crossfade or optional priority and protection fields. The writer checks it before sending. The engine requires a resident first frame and checks again before accepting and triggering. Earlier forms without a deadline keep their original response. Keep desktop and engine from the same package.
+
+A deadline request returns a receipt identifying the submission. PLAYRESULT with that receipt returns 0 while pending, 1 for an active sound, 2 for expired, 3 for rejected or unknown, and 4 for a sound admitted but already finished. The mixer publishes successful decisions after its transport state. A pending reply received late is checked again. Only an active sound may take a linked voice. The callback never waits for a reply. Its fixed table retains 2,048 slots and verifies the entire submission number before returning an answer.
+
 ## Audio clock
 
 [Scene editor](Scenes.md#keep-short-cues-in-time) · [Desktop submission](../desktop/UI/SceneClock.cs) · [Control thread](../native/Commands.cpp) · [Callback](../native/Timeline.inl) · [Protocol tests](../native/tests/ClockProtocol.py)

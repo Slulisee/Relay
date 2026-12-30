@@ -2,13 +2,13 @@
 
 Start with headphones and a low monitor level. Pick **one** route below. If other people are listening, wait until you can test privately before enabling a send. Even with Relay disarmed, your existing mixer may still carry your microphone.
 
-[Download the Windows build](https://github.com/Slulisee/Relay/releases/tag/v0.9.4) · [Installation](#installation) · [Headphones only](#headphones-only) · [Voicemeeter Potato](#voicemeeter-potato) · [Windows with a virtual cable](#windows-with-a-virtual-cable) · [Soundcheck](#soundcheck) · [Keyboard and controllers](#keyboard-and-controllers) · [My timbres](#my-timbres) · [Phone remote](#phone-remote) · [App replay](#app-replay) · [Crash recovery](#recover-after-a-desktop-crash) · [Troubleshooting](#troubleshooting)
+[Download the Windows build](https://github.com/Slulisee/Relay/releases/tag/v0.9.5) · [Installation](#installation) · [Headphones only](#headphones-only) · [Voicemeeter Potato](#voicemeeter-potato) · [Windows with a virtual cable](#windows-with-a-virtual-cable) · [Soundcheck](#soundcheck) · [Keyboard and controllers](#keyboard-and-controllers) · [My timbres](#my-timbres) · [Phone remote](#phone-remote) · [App replay](#app-replay) · [Crash recovery](#recover-after-a-desktop-crash) · [Troubleshooting](#troubleshooting)
 
 ## Installation
 
 1. Use a Windows 11 x64 PC with desktop audio and .NET Framework 4.8 or later. Windows 10, Windows on ARM, macOS and Linux have no validated release. Windows N users may need the [Media Feature Pack](https://support.microsoft.com/en-us/windows/media-feature-pack-for-windows-n-8622b390-4ce6-43c9-9b42-549e5328e407).
-2. On the [release page](https://github.com/Slulisee/Relay/releases/tag/v0.9.4), expand **Assets** and get **RelaySetup.exe**. The GitHub source archives are for developers. The preview installer is unsigned. If Windows reports an unknown publisher, check the source and verify the download against **SHA256SUMS.txt**. Keep security controls in place.
-3. Double-click **RelaySetup.exe**. Choose whether to add a desktop shortcut, then **Install Relay**. It installs in `%LOCALAPPDATA%\Programs\Relay` for the current account and adds a Start menu entry. No mixer or driver is installed or reconfigured.
+2. On the [release page](https://github.com/Slulisee/Relay/releases/tag/v0.9.5), expand **Assets** and get **RelaySetup.exe**. The GitHub source archives are for developers. The preview installer is unsigned. If Windows reports an unknown publisher, check the source and verify the download against **SHA256SUMS.txt**. Keep security controls in place.
+3. Double-click **RelaySetup.exe**. Choose whether to add a desktop shortcut, then **Install Relay**. It installs in `%LOCALAPPDATA%\Programs\Relay` for the current account and adds a Start menu entry. No mixer or driver is installed or reconfigured. To leave setup before starting, choose **Cancel** or press **Escape**.
 4. For a portable copy, extract **Relay-Windows-x64.zip** to a writable folder and run **Relay.exe**. Keep the helper programs next to it. Both editions normally use the same local library.
 5. The first launch builds eight starter sounds locally. Press **F1** for the guide. The program opens disarmed. The upper **Connect** button opens **Audio setup**. The panel has a second **Connect** button to apply your route.
 
@@ -21,6 +21,8 @@ Get-FileHash .\RelaySetup.exe -Algorithm SHA256
 ### Updating a large library
 
 Exit Relay from the tray before replacing it. Keep a backup of your library and media. Install the new version or extract the portable ZIP to a fresh folder. Open Relay with the same Windows account. Your boards and pins should already be there.
+
+Before upgrading an older library format, Relay saves a [database snapshot](#restore-a-library-snapshot). An update that uses the same format needs no extra snapshot. If Relay cannot save the copy, it stops before changing the library. Check free disk space and write access to the data folder, then try again.
 
 Version 0.8.7 adds a small index on the first successful open. Later starts can use it automatically. If a cached sound cannot be read, Relay tries the original library record. A damaged original record can still require a backup. Keep the existing library if an error appears. Reimporting files can create duplicates.
 
@@ -154,7 +156,7 @@ For rolling microphone history choose **Mic → Instant replay → 5 s**, **15 s
 
 ### App replay
 
-Use Relay 0.9.4 on Windows 11 x64 with the matching `RelayCapture.exe` next to `Relay.exe`. [Windows process capture](Testing.md#090-app-replay) requires build 20348 or later and access to the selected app. Relay never falls back to recording the whole desktop. App capture is unavailable in **Simulation**.
+Use Relay 0.9.5 on Windows 11 x64 with the matching `RelayCapture.exe` next to `Relay.exe`. [Windows process capture](Testing.md#090-app-replay) requires build 20348 or later and access to the selected app. Relay never falls back to recording the whole desktop. App capture is unavailable in **Simulation**.
 
 1. Connect **Windows audio** or **Voicemeeter Potato** in **Audio setup**. A [headphones-only connection](#headphones-only) works. Leave live output off for a private test. Potato may still pass your ordinary mic to B1. Relay mute and a muted Potato mic strip block app replay. Finish any recording or mix check and save or discard a pending review.
 2. Open **Capture → Mic → Instant replay** and select **Off** if needed. Wait for the change to finish. Choose **App replay → Choose an app…**. Check the process name and number (PID). The app and its children are included together. A browser can include more than the tab you want.
@@ -185,7 +187,7 @@ If the first syllable disappears when you trigger a sound and press your game’
 3. Choose **Save delay**. Enable your output separately. Hold your own talk key as you trigger a pad and keep holding through the end. Adjust with someone listening at the other end. Relay never presses the key or tests the other application's gate.
 4. For a held pad, releasing early cancels its pending launch. One-shot pads still start after the delay even if you release your game’s talk key. Use **Stop sounds** to cancel. Changing the saved delay, muting, disarming and disconnecting also clear pending starts.
 
-The live status shows the approximate time remaining before the next direct send. Very short waits may finish between updates. The setting applies to direct live triggers including shortcuts, gestures and controllers. Previews, local-only playback, monitor-only pads, [scenes](Scenes.md) and [setlists](Setlists.md) keep their own timing. Up to 16 direct launches can wait together. A late load can add time. Relay skips the launch when the original 250 ms late-start allowance beyond the intended time is exceeded.
+The live status shows the approximate time remaining before the next direct send. Very short waits may finish between updates. The setting applies to direct live triggers including shortcuts, gestures and controllers. Previews, local-only playback, monitor-only pads, [scenes](Scenes.md) and [setlists](Setlists.md) keep their own timing. Up to 16 direct launches can wait together. A late load can add time. Relay skips a live pad if the mixer cannot start it within 250 ms of the intended time. This includes time spent waiting on the library and audio controls. If you see **Clip loaded too late**, press again when you want the sound. A delayed reply alone does not repeat the clip. If a brief sound has already finished, Relay counts it once and leaves your voice alone.
 
 ## When a voice stops
 
@@ -364,11 +366,20 @@ Share copy renders a single stereo pass at 48 kHz with the trim, reverse, speed,
 3. To update, quit Relay from the tray, save a backup and run the newer installer. Keep all portable files from the same version. To go back, use an earlier package with its matching data backup.
 4. To remove an installed copy, close Relay and use **Settings → Apps → Installed apps → Relay → Uninstall**. For portable use, remove the extracted program folder. Both leave the local library in place. Restore the original input inside your chat app. Manage external drivers separately.
 
+### Restore a library snapshot
+
+If an upgrade was interrupted, try opening Relay again first. SQLite rolls back unfinished database changes. Restoring an older snapshot takes your boards, pad edits and saved settings back to the time of that copy. Keep snapshots private. Audio files and personal voice profiles need separate backups.
+
+1. Quit Relay from the tray. Keep the whole data folder by renaming it to an unused name. The default location is `%LOCALAPPDATA%\Relay`.
+2. In the saved folder, open `Backups`. Choose the copy from just before the upgrade. Look for `Before-library-*.db` or, for a library without a recorded release, `Before-0.2-*.db`. Relay uses UTC for new filenames. Retrying an upgrade can leave more than one copy.
+3. Create a fresh folder at the original location. Copy the chosen file into it as `Relay.db` and copy the matching `Media` folder alongside it. Leave `Relay.db-wal` and `Relay.db-shm` in the saved folder.
+4. Open Relay and check the boards, shortcuts and selected devices. Preview a few sounds in headphones before enabling live output. If you are returning to an older release, open the restored library with that release first. A newer release may upgrade it again.
+
 ## Recover after a desktop crash
 
 **Mute the microphone at the hardware first.** Leave calls and stop streaming before testing. If Relay’s audio engine also stops, Potato restarts or the audio connection fails, your original microphone may reach B1 again. A missing window or a silent meter alone cannot confirm privacy.
 
-| What was running when the desktop exited? | What to expect in Relay 0.9.4 |
+| What was running when the desktop exited? | What to expect in Relay 0.9.5 |
 |---|---|
 | Potato with **B1 active**, **Pads only** enabled or **App mute** on | The surviving engine stops playback, disarms the board and keeps B1 muted while it receives valid audio from Potato. Use the recovery steps below. |
 | Potato with output disarmed and App mute off | The engine disconnects. Potato can continue carrying your original mic. Reopen Relay and connect normally. |

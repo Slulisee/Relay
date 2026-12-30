@@ -63,17 +63,13 @@ namespace Relay
             Root=Path.GetFullPath(path);Directory.CreateDirectory(Root);
             media=new Media(Root);
             ClearInterruptedChecks();
-            db=new Storage(Path.Combine(Root,"Relay.db"));
+            db=new Storage(Path.Combine(Root,"Relay.db"),deferSchema:true);
             // Program always calls Shutdown, even when opening failed. Never save defaults
             // over a library whose settings could not be decoded or backed up.
-            try{OpenLibraryData(fake,buildShell);}catch{db.Dispose();db=null;throw;}
+            try{db.OpenLibrary(Root,"0.9.5",()=>OpenLibraryData(fake,buildShell));}catch{db.Dispose();db=null;throw;}
         }
         void OpenLibraryData(bool fake,Action buildShell){
             string opts=db.Read("settings");
-            if(opts!=null&&String.IsNullOrEmpty(db.Read("release"))){
-                var folder=Directory.CreateDirectory(Path.Combine(Root,"Backups"));
-                db.Backup(Path.Combine(folder.FullName,"Before-0.2-"+DateTime.Now.ToString("yyyyMMdd-HHmmssfff")+".db"));
-            }
             if(opts!=null)Settings=Wire.Read<Settings>(opts)??throw new InvalidDataException("Invalid Relay settings. Restore a known-good library backup.");
             else Settings.Standalone=!fake&&!File.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),"VB","Voicemeeter","VoicemeeterRemote64.dll"));
             legacyInput=String.IsNullOrEmpty(Settings.InputBinding)&&(Settings.Channel!=0||Settings.Center||Settings.SpeechLevel!=null);
@@ -124,7 +120,6 @@ namespace Relay
                     WriteOrder();db.Set("seed","1");
                 });
             }
-            if(db.Read("release")!="0.9.4")db.Set("release","0.9.4");
             PrimeSearch();
             buildShell?.Invoke();
         }
@@ -278,7 +273,7 @@ namespace Relay
         }
         async void Poll(){
             if(polling||closing||connecting)return;
-            polling=true;
+            polling=true;++pollSerial;
             var source=engine;
             try{
                 clock.Interval=TimeSpan.FromMilliseconds(Hidden?230:State.Attached?35:210);
@@ -503,21 +498,22 @@ namespace Relay
             CancelSetlist(bulkStop:true);
             CancelScene(bulkStop:true);
             CancelShareRender();revision++;entries.Clear();previewToken=0;heldPads.Clear();pendingPads.Clear();
+            submitted.Clear();launching.Clear();
             if(voiceHolds.Count>0){
                 int previous=CurrentVoice();voiceHolds.Clear();
                 if(previous!=CurrentVoice())UpdateVoice();
             }
         }
-        int cleanRevision;
+        long nextVoiceIntent,lastVoiceIntent;
         public void Voice(int id){
             if(id<0||id>=Voices.Length)return;
             if(id!=0&&!CanUseMic){Message(MutedStripNotice);return;}
             if(id!=0&&(!State.Armed||State.Muted||Settings.Channel==0)){Message("Confirm the mic channel and enable live output before changing voices.");return;}
+            lastVoiceIntent=++nextVoiceIntent;
             voiceHolds.Clear();Settings.Voice=id;
             if(id==0){
                 // Invalidate only voice intentions. Keep every sound's original
                 // owner so a later key-up, scheduled stop or scene end still works.
-                ++cleanRevision;
                 foreach(var run in activeScenes)run.SuppressVoice=true;
                 if(performance!=null)performance.SuppressVoice=true;
                 CancelVoiceGestures?.Invoke();
@@ -525,10 +521,15 @@ namespace Relay
             UpdateVoice();Refresh();
         }
         readonly List<KeyValuePair<string,int>> voiceHolds=new List<KeyValuePair<string,int>>();
-        internal void HoldVoice(string source,int id,bool down){
+        internal void HoldVoice(string source,int id,bool down,long intent=0){
+            if(down){
+                if(intent==0)intent=++nextVoiceIntent;
+                if(intent<lastVoiceIntent||!CanUseMic||!State.Armed||Settings.Channel==0||State.Muted)return;
+                lastVoiceIntent=intent;
+            }
             int previous=CurrentVoice();
             voiceHolds.RemoveAll(x=>x.Key==source);
-            if(down){if(!CanUseMic||!State.Armed||Settings.Channel==0||State.Muted)return;voiceHolds.Add(new KeyValuePair<string,int>(source,id));}
+            if(down)voiceHolds.Add(new KeyValuePair<string,int>(source,id));
             // An unmatched or out-of-order release isn't a request to retry a paused worker.
             if(!down&&previous==CurrentVoice())return;
             UpdateVoice();

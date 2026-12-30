@@ -116,6 +116,7 @@ struct Command {
     uint64_t voiceSerial=0;
     bool adjustVoice=false;
     bool directPad=false; // Only an explicit pads-only press can enter this route.
+    uint64_t cueDeadline=0; // QPC ticks, direct live triggers only
     uint64_t itemOrder=0;
     int itemValue=0;
     float itemLevel=1;
@@ -360,6 +361,10 @@ class Mixer {
     Options settings;
     VoiceSettings effect;
     Queue<Command,1024> queue;
+    // Keep an answer even when a short pad has ended by the next UI poll.
+    // The full order prevents a delayed query from observing a reused slot.
+    std::array<std::atomic<uint64_t>,2048> cueReplies{};
+    void answerCue(const Command& c,unsigned state) noexcept;
     struct ReleaseKey {
         uint64_t generation;
         Op op;
@@ -373,6 +378,9 @@ class Mixer {
     static constexpr unsigned releaseBudget=64;
     Queue<ReleaseKey,releaseBudget> releases;
     static constexpr unsigned commandBudget=64;
+    std::array<uint64_t,commandBudget> startedCues{};
+    unsigned startedCount=0;
+    void finishCue(uint64_t order,unsigned state) noexcept;
     std::atomic<uint64_t> stopRequest{0};
     std::atomic<uint64_t> cleanRequest{0};
     uint64_t appliedVoiceSerial=0; // audio thread only
@@ -410,7 +418,11 @@ public:
     bool armPads(const Options& current) noexcept;
     void fail(Fault reason) noexcept;
     bool send(Command c) noexcept;
-    bool send(Command c, uint64_t expectedState) noexcept;
+    bool send(Command c, uint64_t expectedState,uint64_t* receipt=nullptr) noexcept;
+    enum CueState : unsigned { CuePending,CueStarted,CueExpired,CueRejected };
+    static uint64_t cueClock() noexcept;
+    CueState cueState(uint64_t order) const noexcept;
+    unsigned cueResult(uint64_t order) const noexcept;
     void stopSounds() noexcept {stopRequest.store(++producerStop);}
     // Single control producer. Input is copied before return. Each trigger
     // owns a unique token and a resident trim. Cancellation needs no queue cell.

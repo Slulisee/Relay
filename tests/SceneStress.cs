@@ -36,7 +36,7 @@ namespace Relay
             if(activeScenes.Count!=n||heldPads.Count!=n||entries.Count!=n||voiceHolds.Count!=(voice==0?0:n))
                 return $"owners scenes={activeScenes.Count} holds={heldPads.Count} entries={entries.Count} voices={voiceHolds.Count}";
             if(CurrentVoice()!=voice||Settings.Voice!=(voice==0?0:1))return "wrong selected or held voice";
-            if(launching.Count+admissions.Count+pendingEndings.Count+talkWaits.Count+previewToken!=0)
+            if(launching.Count+submitted.Count+pendingEndings.Count+talkWaits.Count+previewToken!=0)
                 return "outstanding launch, admission, ending, talk delay or preview";
             for(int i=0;i<2;++i){
                 if((mask&(1<<i))==0)continue;
