@@ -25,7 +25,7 @@ constexpr size_t MaxCache=128ULL*1024*1024;
 // is no last callback to publish silence. A verified but muted route still
 // meters the input and A1, and its actual B1 samples are zeroed by the mixer.
 bool currentTelemetry(const Mixer& mixer,uint64_t flags)noexcept{
-    return has(flags,Online|Route)&&mixer.fault.load()==NoFault;
+    return (flags&Online)&&(flags&(Headphones|Route))&&mixer.fault.load()==NoFault;
 }
 void require(bool b,const char* why){if(!b)throw std::runtime_error(why);}
 std::string inputBinding(std::string key,bool windows){
@@ -317,7 +317,7 @@ std::string Controller::execute(std::string line){
                 Args selection=std::move(stagedVoice);
                 if(!ok&&(selection.size()==6||flag(selection[6])))mixer.silenceUntilReady=ticket;
                 require(ok,voice==24?"Train or restore a valid local voice profile first":"Neural worker unavailable");
-                return dispatch(selection,incoming,ticket);
+                return dispatch(selection,incoming,ticket,snapshot);
             }));
         }
         if(op=="VOICE"||op=="VADJUST"||op=="VSTAGE"){
@@ -381,7 +381,8 @@ std::string Controller::execute(std::string line){
         }
         std::packaged_task<std::string()> task([&]{
             require(!serial||serial==mixer.voiceSerial.load(),"Voice request superseded");
-            if(op=="CLOCK")require(epoch(snapshot)==epoch(mixer.status.load()),"Audio route changed");
+            if(op=="CLOCK"||op=="PLAY"||op=="PLAYPADS"||(op=="ARM"&&args.size()==2&&args[1]!="0"))
+                require(epoch(snapshot)==epoch(mixer.status.load()),"Audio route changed");
             if(op=="VSTAGE"||(op=="VADJUST"&&serial&&serial==stagedSerial)){
                 if(op=="VADJUST"&&args[1]!=stagedVoice[1])return string("OK");
                 require(epoch(snapshot)==epoch(mixer.status.load()),"Route changed while preparing voice");
@@ -391,7 +392,7 @@ std::string Controller::execute(std::string line){
                     mixer.silenceUntilReady=serial;
                 return op=="VSTAGE"?"OK\t"+std::to_string(serial):string("OK");
             }
-            return dispatch(args,incoming,serial);
+            return dispatch(args,incoming,serial,snapshot);
         });
         return onControl(std::move(task));
     }catch(const std::exception& e){return "ERR\t"+field(e.what());}
@@ -433,6 +434,11 @@ std::string Controller::status()const{
     }
     result<<'\t'<<m.rejected.load()<<'\t'<<interruptions<<'\t'<<locked;
     if(ownerGone)result<<"\t1";
+    else if(!windowsMode&&phase=="attached"&&has(flags,Online|Headphones)&&!(flags&Route)){
+        // Keep legacy STATUS and the ownerGone position intact. Only a
+        // verified strip mute has this extension. Token 0 is preview-only.
+        result<<"\t0\t1\t"<<(padsOnly(flags)?epoch(flags):0);
+    }
     return result.str();
 }
 std::string Controller::health(int version)const{
@@ -470,8 +476,8 @@ std::string Controller::inspect(){
     if(result!="OK"){phase="offline";note=result.substr(4);return result;}
     route=vm.poll(true);
     note=route.note;
-    phase=route.verified?"ready":"fault";
-    return route.verified?"OK":"ERR\t"+note;
+    phase=route.phones?"ready":"fault";
+    return route.phones?"OK":"ERR\t"+note;
 }
 std::string Controller::open(){
     if(attached)return phase=="attached"?"OK":"ERR\tDisconnect and retry";
@@ -500,7 +506,7 @@ std::string Controller::open(){
     lastCallback=mixer.metrics.callbacks.load();lastTick=GetTickCount64();
     poll(true);
     if(phase!="attached"){auto msg=note;close();note=msg;phase="fault";return "ERR\t"+note;}
-    mixer.changeFlags(Online|Route|Headphones,Live|Mute,true);
+    mixer.changeFlags(Online|Headphones|((windowsMode||route.verified)?uint64_t(Route):0ULL),Live|Mute|Route,true);
     mixer.enabled=true;
     Command options;options.op=Op::SetOptions;options.options=settings;mixer.send(options);
     return "OK";
@@ -546,8 +552,15 @@ void Controller::poll(bool force){
     }
 #endif
     auto check=vm.poll(force);
-    if(!check.verified){invalidate(check.note);return;}
+    if(!check.phones){invalidate(check.note);return;}
     if(!route.identities.empty()&&route.identities!=check.identities){invalidate("Audio device identity changed");return;}
+    if(check.verified!=route.verified&&(mixer.status.load()&Online)){
+        // A strip transition invalidates every take, voice and playback.
+        // Leave Online/Headphones untouched in case the callback just failed.
+        ++interruptions;
+        settings.listen=false;
+        mixer.changeFlags(check.verified?uint64_t(Route):0ULL,Live|Route,true);
+    }
     note=check.note;
     route=check;
 }
@@ -672,7 +685,7 @@ std::string Controller::scheduleScene(const Args& a,uint64_t flags){
             "Audio clock busy or route changed. Nothing was queued.");
     return "OK";
 }
-std::string Controller::dispatch(const Args& a,std::unique_ptr<Clip>& incoming,uint64_t serial){
+std::string Controller::dispatch(const Args& a,std::unique_ptr<Clip>& incoming,uint64_t serial,uint64_t snapshot){
     auto& op=a[0];
     const auto arity=[&](size_t n){require(a.size()==n,"Incorrect number of parameters");};
     if(op=="STATUS"){arity(1);return status();}
@@ -690,7 +703,10 @@ std::string Controller::dispatch(const Args& a,std::unique_ptr<Clip>& incoming,u
         require(attached,"No active route");
         require(!locked||on,"Unlock Windows before unmuting");
         require(!cutTicket||on,interrupted);
-        mixer.changeFlags(on?uint64_t(Mute):0ULL,Live|Mute,true);
+        if(on){mixer.changeFlags(Mute,Live,true);return;}
+        require(!padsOnly(snapshot),"Stop pads-only output before unmuting");
+        poll(true);
+        require(phase=="attached"&&mixer.unmute(snapshot),"Route changed. Check the route before unmuting.");
     };
     if(op=="CUT"){
         arity(3);
@@ -707,7 +723,7 @@ std::string Controller::dispatch(const Args& a,std::unique_ptr<Clip>& incoming,u
         if(id(a[1])==cutTicket)cutTicket=0;
         return "OK";
     }
-    if(cutTicket&&(op=="PLAY"||op=="CLOCK"||op=="SOLO"||
+    if(cutTicket&&(op=="PLAY"||op=="PLAYPADS"||op=="CLOCK"||op=="SOLO"||
                    (op=="PHRASE"&&a.size()>1&&a[1]=="PLAY")))
         return string("ERR\t")+interrupted;
     if(op=="PHRASE")return tryPhrase(a);
@@ -717,10 +733,17 @@ std::string Controller::dispatch(const Args& a,std::unique_ptr<Clip>& incoming,u
         if(locked||op=="SUSPEND"){++interruptions;mixer.changeFlags(0,Live,true);mixer.stopSounds();}
         return "OK";
     }
+    if(op=="SIMSTRIP"){
+        arity(2);
+        require(simulated&&attached&&!windowsMode&&!locked,"Simulation only");
+        vm.simulateStrip(flag(a[1]));
+        poll(true);
+        return "OK";
+    }
     if(op=="INSPECT"){arity(1);return inspect();}
     if(op=="INPUTID"){
         arity(1);poll(true);
-        require(attached&&phase=="attached"&&!locked&&!mixer.fault&&has(mixer.status,Online|Route),
+        require(attached&&phase=="attached"&&!locked&&!mixer.fault&&has(mixer.status,Online|Headphones),
                 "Connect a verified input before checking its identity");
         auto source=
 #ifdef RELAY_STANDALONE
@@ -786,12 +809,24 @@ std::string Controller::dispatch(const Args& a,std::unique_ptr<Clip>& incoming,u
     }
     if(op=="ARM"){
         arity(2);
-        if(!flag(a[1])){mixer.changeFlags(0,Live,true);return "OK";}
+        const bool pads=a[1]=="PADS";
+        if(!pads&&!flag(a[1])){mixer.changeFlags(0,Live,true);return "OK";}
         require(!cutTicket,interrupted);
         require(!phrase.busy(),"Finish the current recording or preview first.");
+        const auto before=mixer.status.load();
         poll(true);
         require(attached&&phase=="attached"&&!locked&&!mixer.fault,"Check the route first");
-        require(!(mixer.status.load()&Mute),"Unmute B1 first");
+        const auto now=mixer.status.load();
+        require(epoch(before)==epoch(now),"Route changed. Check the route and enable output again.");
+        require(!(now&Mute),"Unmute B1 first");
+        if(pads){
+            require(!windowsMode&&!route.verified&&route.phones&&has(now,Online|Headphones)&&
+                    !(now&(Live|Route)),"Mute strip 1 and verify A1 before enabling pads");
+            settings.listen=false;
+            require(mixer.armPads(settings),"Route changed or controls busy. Check the route and enable output again.");
+            return "OK";
+        }
+        require(now&Route,"Mic strip muted. Only sound pads are available.");
         // An old sidetone must never resume on the first newly armed block,
         // even if the desktop is hidden or its OPTIONS refresh is delayed.
         if(!(mixer.status.load()&Live))settings.listen=false;
@@ -844,6 +879,7 @@ std::string Controller::dispatch(const Args& a,std::unique_ptr<Clip>& incoming,u
         options.live=num(a[4],0.f,4.f);options.local=num(a[5],0.f,4.f);
         options.duckDb=num(a[6],0.f,40.f);options.center=flag(a[7]);
         if(attached&&phase=="attached"){
+            require(!options.listen||(mixer.status.load()&Route),"Mic strip muted. Only sound pads are available.");
             c.op=Op::SetOptions;c.options=options;
             require(mixer.send(c),"Options queue busy");
         }
@@ -883,8 +919,17 @@ std::string Controller::dispatch(const Args& a,std::unique_ptr<Clip>& incoming,u
             c.voice.studio=flag(a[7]);c.voice.formant=num(a[8],-6.f,6.f);
         }
         require(!c.voice.id||settings.channel,"Confirm a microphone channel first");
-        require(!c.voice.id||((flags&Live)&&!(flags&Mute)),"Arm B1 before selecting a voice");
+        require(!c.voice.id||(has(flags,Live|Route)&&!(flags&Mute)),"Arm B1 before selecting a voice");
+    }else if(op=="PLAYPADS"){
+        // A late normal PLAY cannot become a pads-only trigger, and an old
+        // pads-only request cannot cross a mute, re-arm or route transition.
+        require(!windowsMode&&padsOnly(flags)&&a.size()>4&&
+                a[1]==std::to_string(epoch(flags))&&!flag(a[4]),"Pads-only session changed");
+        Args pad(a.begin()+1,a.end());
+        c=playCommand(pad,flags,false);
+        c.directPad=true;
     }else if(op=="PLAY"){
+        require(!padsOnly(flags)||(a.size()>3&&flag(a[3])),"Use a fresh pads-only trigger");
         c=playCommand(a,flags,false);
     }else if(op=="SEEK"||op=="LEVEL"||op=="RAMP"||op=="FADE"||op=="PAUSETOKEN"||op=="SOLO"){
         arity(op=="RAMP"?4:3);c.id=id(a[1]);

@@ -85,7 +85,7 @@ namespace Relay
         public string Theme="Paper", PadDesign="Print", Accent="Signal";
         public bool Sidebar=true, ShowTiming=true, ShowMeters=true, QuietMotion, GpuDrawing, QuickVoices=true, RememberBoard=true;
         public int PadDensity=1;
-        public bool Standalone;
+        public bool Standalone, PadsWhileMuted;
         public string MicDevice="",MonitorDevice="",OutputDevice="";
         public bool Monitor=true, Listen, Center, GlobalKeys, Topmost, MinimizeToTray=true, VoiceLock=true;
         public double LiveDb=0, LocalDb=-12, DuckDb=6, Amount=1, Tone=.5, Room=.5, Pitch;
@@ -110,6 +110,7 @@ namespace Relay
         public double Left, Right, B1, A1, CallbackUs;
         public double InputCorrelation=double.NaN;
         public bool Armed, Muted, Preview, Recording, Loopback, Busy, Attached, Simulated;
+        public bool StripMuted, PadsOnly;
     }
     public partial class Controller
     {

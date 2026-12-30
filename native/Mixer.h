@@ -115,6 +115,7 @@ struct Command {
     int id=0;
     uint64_t voiceSerial=0;
     bool adjustVoice=false;
+    bool directPad=false; // Only an explicit pads-only press can enter this route.
     uint64_t itemOrder=0;
     int itemValue=0;
     float itemLevel=1;
@@ -145,6 +146,9 @@ enum Flags : uint64_t {Online=1, Route=2, Headphones=4, Live=8, Mute=16, FlagMas
 enum Fault : int {NoFault, FormatChanged, InvalidLayout, Ended, SignalLost};
 constexpr bool has(uint64_t f,uint64_t m) noexcept {return (f&m)==m;}
 constexpr uint64_t epoch(uint64_t f) noexcept {return f&~FlagMask;}
+constexpr bool padsOnly(uint64_t state) noexcept {
+    return (state&FlagMask)==(Online|Headphones|Live);
+}
 
 // One-second blocks grow only on the control thread, before publishing a
 // capture ticket. No block is replaced or freed while a callback can run.
@@ -341,6 +345,7 @@ class Mixer {
     void publishTimelines(int frames) noexcept;
     int nextBoundary(int frames) const noexcept;
     uint64_t lastEpoch=0, lastStop=0;
+    bool awaitingPadOptions=false; // audio thread only
     int sr=0, releaseFrames=0, limit=16;
     float env=0,duck=1,attack=0,decay=0,duckTarget=1;
     int hold=0;
@@ -373,6 +378,7 @@ class Mixer {
     uint64_t appliedVoiceSerial=0; // audio thread only
     uint64_t producerStop=0;
     void resetVoices() noexcept;
+    void invalidateSources() noexcept;
     bool trigger(const Play& p,int schedule=0) noexcept;
     void fade(Slot& s) noexcept;
     void discardStale(uint64_t state) noexcept;
@@ -399,7 +405,9 @@ public:
     void prepare();
     bool prepared()const noexcept{return bool(session);}
     void changeFlags(uint64_t set,uint64_t clear,bool invalidate) noexcept;
+    bool unmute(uint64_t expected) noexcept;
     bool arm(const Options& current) noexcept;
+    bool armPads(const Options& current) noexcept;
     void fail(Fault reason) noexcept;
     bool send(Command c) noexcept;
     bool send(Command c, uint64_t expectedState) noexcept;

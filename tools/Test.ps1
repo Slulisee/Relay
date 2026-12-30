@@ -33,6 +33,8 @@ if($LASTEXITCODE){throw 'Audio clock protocol failed'}
 & "$root\tests\QuickCompareTests.ps1"
 & "$root\tests\GestureTests.ps1"
 & "$root\tests\PotatoTests.ps1"
+& "$root\native\tests\MutedStrip.ps1"
+& "$root\tests\StripRouteTests.ps1"
 & "$root\tests\SignalTests.ps1"
 & python "$root\native\tests\MixTake.py" $hostId --exe "$root\native\out\Release\RelayEngine.exe"
 if($LASTEXITCODE){throw 'Mix snapshot tests failed'}

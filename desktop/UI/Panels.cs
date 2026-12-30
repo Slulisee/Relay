@@ -216,7 +216,7 @@ namespace Relay
             };
             return b;
         }
-        Button Switch(string label,bool initial,Action<bool> apply)
+        Button Switch(string label,bool initial,Action<bool> apply,Func<bool,bool> allow=null)
         {
             var b=Btn("",null,null,Tile,Ink,label);b.Padding=new Thickness(12,0,12,0);
             b.HorizontalContentAlignment=HorizontalAlignment.Stretch;
@@ -226,7 +226,10 @@ namespace Relay
                 b.Background=B(on?MintDim:Tile);
                 Ui.Name(b,label+" · "+(on?"On":"Off"));
             };
-            draw();b.Click+=(s,e)=>{on=!on;draw();apply(on);};return b;
+            draw();b.Click+=(s,e)=>{
+                if(allow!=null&&!allow(!on))return;
+                on=!on;draw();apply(on);
+            };return b;
         }
         StackPanel Tune(string name,double min,double max,double value,double step,Func<double,string> format,Action<double> set,string color=Mint)
         {

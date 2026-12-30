@@ -107,6 +107,7 @@ namespace Relay
         internal bool PhraseReady {get{return rehearsal!=null&&!rehearsal.Stop.IsCancellationRequested&&
             rehearsal.Mix==null&&!rehearsal.Preparing&&rehearsal.Audio!=null&&rehearsal.Audio.Voice==rehearsal.Desired;}}
         internal string PhraseRequirement(){
+            if(!CanUseMic)return MutedStripNotice;
             if(closing||connecting||engine==null||!State.Attached||State.Muted||connectedRoute!=RouteKey())
                 return "Connect an unmuted route first.";
             if(State.Armed||armRequests!=0)return "Disarm output before listening.";

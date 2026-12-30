@@ -193,7 +193,7 @@ namespace Relay
             try{await Load(p,p.Id);}catch(Exception){/* Actual playback reports any load error. */}
         }
         bool EndingAllowed(SceneRun run){
-            return !closing&&!connecting&&State.Attached&&State.Armed&&!State.Muted&&RouteKey()==connectedRoute&&
+            return !closing&&!connecting&&CanUseMic&&State.Attached&&State.Armed&&!State.Muted&&RouteKey()==connectedRoute&&
                    run.Focus!=IntPtr.Zero&&run.Focus==SceneFocus();
         }
         // A genuine up can have started a cold load just before unplug, blur
@@ -217,6 +217,7 @@ namespace Relay
         }
         internal void StartScene(Scene plan,bool preview)
         {
+            if(!CanUseMic){Message(MutedStripNotice);return;}
             if(closing||connecting||!State.Attached||RouteKey()!=connectedRoute){Message("Connect an audio route first.");return;}
             if(!preview&&(!State.Armed||State.Muted)){Message("Enable live output to start a scene. Nothing was queued.");return;}
             if(preview&&sequence!=null&&!PrivateScene){Message("Stop the live scene before you rehearse.");return;}
@@ -249,7 +250,7 @@ namespace Relay
         {
             if(sequence==null)return;
             sceneTimer.Stop();
-            if(closing||!State.Attached||connecting||RouteKey()!=connectedRoute||!PrivateScene&&(!State.Armed||State.Muted))
+            if(closing||!CanUseMic||!State.Attached||connecting||RouteKey()!=connectedRoute||!PrivateScene&&(!State.Armed||State.Muted))
             {CancelScene();return;}
             foreach(var run in activeScenes.ToArray())if(activeScenes.Contains(run))AdvanceScene(run);
             PublishScenePrompt();

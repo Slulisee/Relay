@@ -46,6 +46,17 @@ async function run(){
   nodes.get('join').onclick();
   await wait(()=>nodes.get('pads').children.length===8);
   assert.equal(nodes.get('voice').options.length,26);
+  const initial=await state();
+  assert.equal(initial.stripMuted,false);
+  assert.equal(initial.padsOnly,false);
+  sandbox.display({...initial,stripMuted:true,armed:false});
+  assert.equal(nodes.get('status').textContent,'Mic strip muted');
+  assert(nodes.get('voice').disabled&&nodes.get('pads').children[0].disabled);
+  sandbox.display({...initial,stripMuted:true,padsOnly:true,armed:true});
+  assert.equal(nodes.get('status').textContent,'B1 · Pads only');
+  assert(nodes.get('voice').disabled&&!nodes.get('pads').children[0].disabled);
+  sandbox.display(initial);
+  assert.equal(nodes.get('voice').disabled,false);
   assert.equal(nodes.get('token').value,'');
   const pad=nodes.get('pads').children.at(-1);
   assert.equal(pad.textContent,'<b>über 音</b>');

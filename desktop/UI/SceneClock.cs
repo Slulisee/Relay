@@ -102,7 +102,7 @@ namespace Relay
                     if(!activeScenes.Contains(run))return;
                     if(time.ElapsedMilliseconds-run.Start>250)throw new InvalidOperationException(AudioLate);
                 }
-                if(closing||connecting||source!=engine||!State.Armed||State.Muted||!State.Attached||State.Rate!=audioPlan.Rate||
+                if(closing||connecting||source!=engine||!CanUseMic||!State.Armed||State.Muted||!State.Attached||State.Rate!=audioPlan.Rate||
                    revision!=stamp||RouteKey()!=connectedRoute||audioPlan.Sounds.Values.Any(p=>p.Missing||!Pads.Contains(p))){
                     CancelScene(run.Plan.Id);return;
                 }

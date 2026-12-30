@@ -122,7 +122,7 @@ namespace Relay
                 Release(key);return Ok;
             case "/v1/voice":
                 if(query.Count!=1||!Number(id,out number)||number>=Controller.Voices.Length)return Bad;
-                if(!app.RemoteReady||number!=0&&app.Settings.Channel==0)return Conflict;
+                if(!app.RemoteReady||!app.CanUseMic||number!=0&&app.Settings.Channel==0)return Conflict;
                 app.Voice(number);return Ok;
             case "/v1/stop":
             case "/v1/mute":
@@ -240,7 +240,7 @@ namespace Relay
         internal bool RemoteReady {get{return !closing&&!connecting&&State.Attached&&State.Armed&&!State.Muted&&RouteKey()==connectedRoute;}}
         internal object RemoteState(){
             var playing=new HashSet<int>(entries.Values.Where(v=>!v.Preview).Select(v=>v.Pad.Id));
-            return new{armed=RemoteReady,muted=State.Muted,voice=State.Voice,
+            return new{armed=RemoteReady,muted=State.Muted,stripMuted=State.StripMuted,padsOnly=State.PadsOnly,voice=State.Voice,
                 pads=Pads.Select(p=>new{id=p.Id.ToString(CultureInfo.InvariantCulture),name=p.Name,playing=playing.Contains(p.Id)}).ToArray(),
                 voices=Voices.Select((name,id)=>new{id,name}).ToArray()};
         }

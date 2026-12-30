@@ -53,7 +53,10 @@ namespace Relay
                         tray=new Forms.NotifyIcon{Icon=Drawing.Icon.ExtractAssociatedIcon(Forms.Application.ExecutablePath),Text=Loc.Text(fake?"Relay · Simulation":"Relay · Disarmed"),ContextMenuStrip=menu,Visible=true};
                         tray.DoubleClick+=(a,b)=>restore();
                         Action refreshTray=()=>{
-                            if(tray!=null)tray.Text=Loc.Text("Relay"+(fake?" · Simulation":"")+(app.State.Muted?" · Muted":app.State.Armed?" · Sending":app.State.Attached?" · Connected":" · Disconnected"));
+                            if(tray==null)return;
+                            if(app.State.StripMuted&&!app.State.Muted)
+                                tray.Text="Relay · "+Loc.Text(app.State.PadsOnly?"Pads only":"Mic strip muted");
+                            else tray.Text=Loc.Text("Relay"+(fake?" · Simulation":"")+(app.State.Muted?" · Muted":app.State.Armed?" · Sending":app.State.Attached?" · Connected":" · Disconnected"));
                         };
                         Action translateTray=()=>{
                             for(int i=0;i<captions.Length;i++)menu.Items[i].Text=Loc.Text(captions[i]);

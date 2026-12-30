@@ -100,12 +100,12 @@ function display(s){
   const status=by('status');
   live=s.armed&&!s.muted;
   if(!live)releaseAll();
-  status.textContent=s.muted?'Muted':live?'Live output':'Disarmed';
+  status.textContent=s.muted?'Muted':s.padsOnly&&live?'B1 · Pads only':s.stripMuted?'Mic strip muted':live?'Live output':'Disarmed';
   status.dataset.live=String(live);
   const voice=by('voice');
   if(!voice.options.length)for(const v of s.voices)voice.add(new Option(v.name,v.id));
   if(document.activeElement!==voice)voice.value=String(s.voice);
-  voice.disabled=!live;by('mute').disabled=s.muted;
+  voice.disabled=!live||!!s.stripMuted;by('mute').disabled=s.muted;
   const ids=new Set();
   for(const p of s.pads){
     ids.add(p.id);const b=buttons.get(p.id)||createPad(p);

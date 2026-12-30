@@ -146,6 +146,7 @@ namespace Relay
             Add(panel,Split(selector,Space(Btn("",refresh,"undo",Tile,Muted,"Refresh app list"),8)));
             var launch=Btn("Record app",()=>{
                 if(Live.Loopback){app.StopLoopback(true);return;}
+                if(!app.CanUseMic){Message(Controller.MutedStripNotice);return;}
                 if(id==0){Message("Select a running app first.");return;}
                 app.StartLoopback(id);
             },"record",RedDim,Red);
@@ -154,7 +155,7 @@ namespace Relay
             Add(panel,Pair(launch,cancel));
             bool active=!Live.Loopback;
             panelTick+=()=>{
-                launch.IsEnabled=!Live.Muted&&!app.PreparingCapture&&!app.CheckingMix&&(!Live.Recording||Live.Loopback);
+                launch.IsEnabled=app.CanUseMic&&!Live.Muted&&!app.PreparingCapture&&!app.CheckingMix&&(!Live.Recording||Live.Loopback);
                 if(active!=Live.Loopback)
                 {
                     active=Live.Loopback;

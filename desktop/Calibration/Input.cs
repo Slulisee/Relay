@@ -103,7 +103,7 @@ namespace Relay
         // flight. Only an observation requested after that ARM can settle it.
         int armGeneration,observedArmGeneration;
         internal bool CheckingChannel {get;private set;}
-        internal bool CanCheckChannel=>!connecting&&!closing&&State.Attached&&!State.Muted&&
+        internal bool CanCheckChannel=>CanUseMic&&!connecting&&!closing&&State.Attached&&!State.Muted&&
             !State.Armed&&armRequests==0&&observedArmGeneration==armGeneration;
         internal bool BeginChannelCheck(){
             if(!CanCheckChannel||CheckingChannel)return false;

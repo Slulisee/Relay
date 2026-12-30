@@ -242,6 +242,20 @@ void tests(){
             until([&]{return status()[12]=="3";});
         }
         state=condition;
+        if(condition==StripMute){
+            int ms=until([&]{return status().size()==34;},2200);
+            row=status();
+            REQUIRE(row[1]=="attached"&&row[5]=="0"&&row[6]=="0"&&row[23]=="0");
+            REQUIRE(row[31]=="0"&&row[32]=="1"&&row[33]=="0");
+            send("ARM\t1",false);send("REPLAY\t5",false);
+            REQUIRE(fields(send("INPUTID"))[1]==key[1]);
+            state=Normal;
+            until([&]{return status().size()==31;});
+            REQUIRE(status()[5]=="0"&&status()[23]=="0");
+            send("DETACH");REQUIRE(!running);
+            cout<<"PASS sole muted strip disarms, retains A1 and input identity, rejects ordinary arm and clears replay in "<<ms<<" ms"<<endl;
+            continue;
+        }
         int ms=until([&]{return status()[1]=="fault";},2200);
         row=status();
         REQUIRE(row[5]=="0"&&row[23]=="0");
@@ -261,7 +275,8 @@ void tests(){
     state=Extra;until([&]{return status()[1]=="fault";});Sleep(30);
     inactiveMeters();
     REQUIRE(silenced.load()&&status()[6]=="1");send("ARM\t1",false);
-    state=Normal;send("MUTE\t0");until([]{return dry.load();});REQUIRE(status()[5]=="0");send("DETACH");
+    state=Normal;send("MUTE\t0",false);REQUIRE(status()[6]=="1");send("DETACH");
+    send("ATTACH");until([]{return dry.load();});REQUIRE(status()[5]=="0");send("DETACH");
     cout<<"PASS stale meters cleared on invalidation and clock loss, restored on reconnect, valid input and A1 retained on explicit mute"<<endl;
     cout<<"PASS eight-plane mute held through topology drift, dry recovery disarmed"<<endl;
     send("ATTACH");state=StopFailed;

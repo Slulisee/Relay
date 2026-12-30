@@ -4,13 +4,13 @@
 
 A free Windows soundboard and live voice changer. Preview a clip in your headphones, perform it through your chat mic, and get back to a clean voice with one key. No account, subscription or cloud processing.
 
-**[Download the Windows x64 preview](https://github.com/Slulisee/Relay/releases/tag/v0.8.7)** · [Installation and handbook](docs/Handbook.md) · [What's been tested](docs/Testing.md) · [MIT license](LICENSE)
+**[Download the Windows x64 preview](https://github.com/Slulisee/Relay/releases/tag/v0.8.8)** · [Installation and handbook](docs/Handbook.md) · [What's been tested](docs/Testing.md) · [MIT license](LICENSE)
 
 ![Relay's eight starter pads in the Paper theme, rendered in the offline test harness](docs/images/board.png)
 
 ## First sound in headphones
 
-1. Get **RelaySetup.exe** from [Releases](https://github.com/Slulisee/Relay/releases/tag/v0.8.7) and choose **Install Relay**. The installer follows Windows and has a four-language selector. The preview is unsigned. Checksums and a portable ZIP are included with the release.
+1. Get **RelaySetup.exe** from [Releases](https://github.com/Slulisee/Relay/releases/tag/v0.8.8) and choose **Install Relay**. The installer follows Windows and has a four-language selector. The preview is unsigned. Checksums and a portable ZIP are included with the release.
 2. Open **Audio setup → Windows audio**. Choose headphones for the monitor and leave the broadcast output empty. Click **Connect** in the panel.
 3. Click the **headphones** on Glass ping. You should hear a short cue locally. Use **Enable Local** to play the board without a broadcast device.
 
@@ -26,7 +26,20 @@ A free Windows soundboard and live voice changer. Preview a clip in your headpho
 
 Run **Check microphone**, select the correct voice channel and apply the route. Enable the output only when ready. An ordinary pad press now sends audio. The headphones button remains local. **Stop sounds** stops clips, **Clean** removes voice processing. Use a hardware or mixer master mute for privacy because the original Potato mic can return on disconnect.
 
-## New in 0.8.7
+## New in 0.8.8
+
+**Play a sound while your mic is muted.** In Voicemeeter Potato, mute just the microphone strip. Relay keeps your headphone previews available on A1. To send a pad to B1, turn on **Allow pads with strip 1 muted** in Audio setup, then choose **Enable pads** on the board. The switch starts off. Disarming turns on App mute.
+
+[Try it in simulation first](docs/Handbook.md#play-pads-while-your-mic-strip-is-muted) or read the [test results and limits](docs/Testing.md#088-muted-microphone-strip). The new behavior has been tested with simulated audio. Use a hardware mute for private conversations.
+
+<details>
+<summary>See the new controls in Audio setup</summary>
+
+![Relay simulation showing the Pads only status, Disarm pads control and permission in Audio setup](docs/images/pads-only.png)
+
+</details>
+
+## Library improvements in 0.8.7
 
 **Open large libraries faster.** In six paired trials with 50,000 sounds, the board took a median 0.63 seconds to draw, down from 1.31 seconds. The first open after updating takes longer while Relay adds a small index. No reimport is needed.
 

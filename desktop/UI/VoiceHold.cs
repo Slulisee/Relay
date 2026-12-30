@@ -20,7 +20,7 @@ namespace Relay
             SaveSettings();
         }
         internal bool CanHoldVoiceButton=>!closing&&!connecting&&State.Attached&&
-            State.Armed&&!State.Muted&&Settings.Channel!=0&&connectedRoute==RouteKey();
+            CanUseMic&&State.Armed&&!State.Muted&&Settings.Channel!=0&&connectedRoute==RouteKey();
         internal bool OwnsVoiceButton(string source){
             return voiceHolds.Any(x=>x.Key==source);
         }

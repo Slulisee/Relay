@@ -69,7 +69,7 @@ namespace Relay
         void PublishScenePrompt(){
             var now=time.ElapsedMilliseconds;
             string text=null;
-            if(!closing&&State.Attached&&!State.Muted){
+            if(!closing&&CanUseMic&&State.Attached&&!State.Muted){
                 for(int i=activeScenes.Count-1;i>=0;i--){
                     var run=activeScenes[i];
                     if(run.Prompt!=null&&run.PromptUntil>now&&(run.Private||State.Armed)){

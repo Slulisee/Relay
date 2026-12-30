@@ -16,7 +16,7 @@ struct RouteCheck {
 };
 class Vm {
     Mixer& mixer;
-    bool simulated=false,logged=false,owned=false,started=false;
+    bool simulated=false,simulatedStrip=false,logged=false,owned=false,started=false;
     std::atomic<bool> fakeRun{false}, stopping{false};
     std::atomic<unsigned> inFlight{0};
     std::thread fakeThread;
@@ -45,6 +45,8 @@ public:
     ~Vm();
     // Unregister can return before the last callback leaves the host.
     bool isOpen()const {return owned||started||inFlight.load()!=0;}
+    // Control owner only. Never write parameters to the actual mixer.
+    void simulateStrip(bool muted){if(simulated)simulatedStrip=muted;}
     std::string inputId() const {return simulated?"synthetic-mic-v1":captureId;}
     std::string inspect();
     RouteCheck poll(bool force=false);

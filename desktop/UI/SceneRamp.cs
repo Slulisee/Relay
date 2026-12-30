@@ -42,7 +42,7 @@ namespace Relay
         }
         async void SendSceneRamp(SceneRun run,int token,SceneCue cue){
             if(closing||connecting||!State.Attached||RouteKey()!=connectedRoute||
-                (run.Private?previewToken!=token:!State.Armed||State.Muted))return;
+                !CanUseMic||(run.Private?previewToken!=token:!State.Armed||State.Muted))return;
             try{
                 await engine.Send("RAMP",token,Wire.F(cue.LevelPermille/1000d),cue.RampMs);
             }catch(InvalidOperationException ex)when(ex.Message=="Playback has ended"||ex.Message=="Playback is fading out"){

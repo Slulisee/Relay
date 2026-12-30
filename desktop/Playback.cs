@@ -204,6 +204,9 @@ namespace Relay
         }
         async void PlayCore(Pad p,bool preview,bool draft,SceneRun run=null,bool repeatPreview=false,Pad source=null,Action<int> claim=null){
             bool ending=run!=null&&run.Ending;
+            string ticket=preview?null:padsTicket;
+            if(State.StripMuted&&(run!=null||(!preview&&(!State.PadsOnly||!Settings.PadsWhileMuted||
+                ticket==null||!Pads.Contains(source??p))))){Message(MutedStripNotice);return;}
             if(preview&&run==null&&PrivateSetlist)CancelSetlist();
             if(preview&&run==null&&PrivateScene)CancelScene();
             if(!State.Attached){Message("Connect an audio route first.");return;}
@@ -215,7 +218,7 @@ namespace Relay
             if(!preview&&p.LiveSend<=0&&(p.MonitorSend<=0||!Settings.Monitor)){
                 Message("Both pad sends are silent. Check pad levels and monitoring.");return;
             }
-            int delay=run==null&&!preview?DirectDelay(p):0;
+            int delay=run==null&&!preview&&ticket==null?DirectDelay(p):0;
             int generation=revision,voiceGeneration=cleanRevision,me=NewPlayToken();
             long start=time.ElapsedMilliseconds;
             int id=draft?999999999:p.Id;
@@ -248,7 +251,7 @@ namespace Relay
             int seq=previewSeq;
             Func<bool> valid=()=>!closing&&State.Attached&&revision==generation&&(run==null||run.Tokens.ContainsKey(me))&&(preview?seq==previewSeq:
                 ending?launching.ContainsKey(me)&&EndingAllowed(run)&&!p.Missing&&Pads.Contains(p):
-                State.Armed&&!State.Muted&&launching.ContainsKey(me)&&pendingPads.ContainsKey(p.Id)&&(p.Mode=="Overlap"||pendingPads[p.Id]==me)
+                State.Armed&&!State.Muted&&ticket==padsTicket&&(ticket==null||Settings.PadsWhileMuted)&&launching.ContainsKey(me)&&pendingPads.ContainsKey(p.Id)&&(p.Mode=="Overlap"||pendingPads[p.Id]==me)
                 &&(!Hold(p)||(heldPads.ContainsKey(p.Id)&&heldPads[p.Id]==me)));
             WaitingPad wait=null;
             bool heldVoice=false;
@@ -260,7 +263,7 @@ namespace Relay
                 }
                 int group=preview||ending?0:GroupNumber(p);
                 bool loop=preview?repeatPreview:!ending&&(p.Mode=="Loop"||p.Mode=="Hold loop");
-                bool voiceOnPlay=!preview&&VoiceOnPlay(p)&&(run==null||!run.SuppressVoice);
+                bool voiceOnPlay=!preview&&ticket==null&&VoiceOnPlay(p)&&(run==null||!run.SuppressVoice);
                 int a=Media.Baked(p)?0:(int)Math.Round(p.Start*Media.Hz),b=Media.Baked(p)?0:(int)Math.Round(p.End*Media.Hz);
                 for(int attempt=0;attempt<2;attempt++){
                     await Load(p,id,attempt!=0,wait?.Cancel.Token??CancellationToken.None);
@@ -287,6 +290,13 @@ namespace Relay
                             play[18]=p.Priority;play[19]=p.ProtectPlayback?1:0;
                         }
                         if(wait!=null)talkWaits.Remove(me);
+                        if(ticket!=null){
+                            // Only direct library pads can reach this branch. A normal
+                            // PLAY or a ticket from a previous arm cannot cross over.
+                            Array.Resize(ref play,play.Length+1);
+                            Array.Copy(play,1,play,2,play.Length-2);
+                            play[0]="PLAYPADS";play[1]=ticket;
+                        }
                         await engine.Send(play);
                         if(run?.PendingRamps!=null&&valid())FlushSceneRamp(run,me);
                         break;

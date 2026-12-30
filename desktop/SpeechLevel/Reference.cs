@@ -115,7 +115,7 @@ namespace Relay
     {
         internal int SpeechSession {get{return session;}}
         internal bool CanMeasureSpeech {
-            get{return !closing&&!connecting&&!Hidden&&State.Attached&&State.Rate>0&&
+            get{return CanUseMic&&!closing&&!connecting&&!Hidden&&State.Attached&&State.Rate>0&&
                 !State.Armed&&!State.Muted&&!State.Recording&&!State.Loopback&&!State.Preview&&State.Playing==0&&
                 Settings.Channel>=1&&Settings.Channel<=3&&(!Settings.Standalone||Settings.MicDevice!="none")&&
                 RouteKey()==connectedRoute;}

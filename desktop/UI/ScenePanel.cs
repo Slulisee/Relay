@@ -26,6 +26,7 @@ namespace Relay
         void OpenScenes()
         {
             var panel=PanelView("Scenes");
+            var stripWarning=Note(Controller.MutedStripNotice,Gold);Add(panel,stripWarning,0);
             Add(panel,Note("Layer up to four held scenes. Ordinary scenes replace the current performance. Stop restores the underlying voice."),0);
             Add(panel,Pair(Btn("New scene",()=>OpenSequence(new Scene{Name="New scene"}),"plus",Mint,MintInk),
                 Btn("Controllers",()=>OpenControls(),"tune")));
@@ -64,6 +65,8 @@ namespace Relay
                 int last=-1;
                 markers.Add(()=>{
                     int mode=app.HasScene(scene.Id)?(app.PrivateScene?1:2):0;
+                    run.IsEnabled=app.CanUseMic||mode==2;
+                    hear.IsEnabled=app.CanUseMic||mode==1;
                     if(last==mode)return;last=mode;
                     Look(run,mode==2?"Stop":"Live",null,mode==2?RedDim:MintDim,mode==2?Red:Mint);
                     Look(hear,"",mode==1?"stop":"phones",LilacDim,Lilac);
@@ -71,6 +74,7 @@ namespace Relay
             }
             Add(panel,Note("Rehearse plays one sound at a time on "+Monitor+". Voice changes and loops only run live. Live scenes need an enabled output. Global keys follow your shortcut settings.",Muted,12),14);
             panelTick=()=>{
+                Ui.Show(stripWarning,!app.CanUseMic);
                 foreach(var mark in markers)mark();
                 var scene=app.RunningScene;
                 string title=scene==null?"":(app.PrivateScene?"Rehearsing":"Live")+" · "+scene.Name+"   "+(app.ScenePosition/1000d).ToString("0.0",Inv)+" / "+(scene.Duration/1000d).ToString("0.0",Inv)+" s";
@@ -84,6 +88,7 @@ namespace Relay
         {
             var previous=S.Scenes.FirstOrDefault(x=>x.Id==draft.Id);
             var panel=PanelView("Scene editor");
+            var stripWarning=Note(Controller.MutedStripNotice,Gold);Add(panel,stripWarning,0);
             var name=Entry(draft.Name,"Scene name");name.MaxLength=64;
             var duration=Entry(draft.Duration.ToString(),"Length in milliseconds");duration.MaxLength=6;
             Add(panel,Pair(Labeled("Scene name",Field(name)),Labeled("Length · ms",Field(duration))),0);
@@ -379,6 +384,8 @@ namespace Relay
                     Loc.Tip(hearEnding,audible?"Stop preview":"Preview release sound");
                 }
                 bool playing=app.PrivateScene&&app.RunningScene?.Id==draft.Id;
+                rehearse.IsEnabled=app.CanUseMic||playing;
+                Ui.Show(stripWarning,!app.CanUseMic);
                 if(active!=playing)
                 {
                     active=playing;

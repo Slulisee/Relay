@@ -210,14 +210,14 @@ namespace Relay
             if(!down.Add(key))return;
             if(command=="stop"){app.Stop();return;}
             if(command=="mute"){if(app.State.Attached&&!app.State.Muted)app.Mute(true);return;}
-            if(command=="clean"){app.Voice(0);return;}
+            if(command=="clean"){if(app.CanUseMic)app.Voice(0);return;}
             if(command=="random"){if(app.State.Armed&&!app.State.Muted)app.RandomPad();return;}
             int i=command.IndexOf('/'),id;
             if(i<1||!int.TryParse(command.Substring(i+1),out id))return;
             switch(command.Substring(0,i))
             {
                 case "scene":
-                    if(!app.State.Armed||app.State.Muted)return;
+                    if(!app.CanUseMic||!app.State.Armed||app.State.Muted)return;
                     var owner=app.PressScene(id,key);
                     if(owner!=null)releases[key]=deliberate=>{
                         string current;
@@ -225,7 +225,7 @@ namespace Relay
                     };
                     return;
                 case "voice":
-                    if(id<=0||id>=Controller.Voices.Length||!app.State.Armed||app.State.Muted)return;
+                    if(id<=0||id>=Controller.Voices.Length||!app.CanUseMic||!app.State.Armed||app.State.Muted)return;
                     app.HoldVoice(key,id,true);releases[key]=deliberate=>app.HoldVoice(key,id,false);return;
                 case "pad":case "preview":
                     bool local=command.StartsWith("preview/");
@@ -256,9 +256,9 @@ namespace Relay
         {
             int id;
             if(value=="mute")return app.State.Muted;
-            if(value=="clean")return app.State.Voice==0&&app.State.Armed;
+            if(value=="clean")return app.CanUseMic&&app.State.Voice==0&&app.State.Armed;
             if(value==null||!int.TryParse(value.Substring(value.IndexOf('/')+1),out id))return false;
-            if(value.StartsWith("voice/"))return app.State.Armed&&app.State.Voice==id;
+            if(value.StartsWith("voice/"))return app.CanUseMic&&app.State.Armed&&app.State.Voice==id;
             if(value.StartsWith("scene/"))return !app.PrivateScene&&app.HasScene(id);
             if(value.StartsWith("pad/")||value.StartsWith("preview/"))
             {

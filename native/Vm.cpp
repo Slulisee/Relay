@@ -138,7 +138,9 @@ std::string Vm::inspectEndpoints(const std::wstring& source,const std::wstring& 
 }
 #endif
 RouteCheck Vm::poll(bool force){
-    if(simulated)return {true,true,"SIMULATION - synthetic stereo mic, B1 and A1",L"fake"};
+    if(simulated)return {!simulatedStrip,true,simulatedStrip?
+        "Microphone strip muted. Headphone preview available":
+        "SIMULATION - synthetic stereo mic, B1 and A1",L"fake"};
     RouteCheck check;
     if(!logged){check.note="Voicemeeter disconnected";return check;}
     auto changed=dirty();
@@ -180,13 +182,15 @@ RouteCheck Vm::poll(bool force){
     }
     if(get("Strip[0].A1")>.5f)problem("Direct strip 1 monitoring on A1 can double speech");
     if(get("Strip[0].Mono")>.5f)problem("Strip 1 Mono changed. Check calibration");
-    if(get("Strip[0].Mute")>.5f)problem("Microphone strip is muted");
+    const bool stripMuted=get("Strip[0].Mute")==1.f;
     if(get("Bus[5].Mute")>.5f)problem("Potato B1 master is muted");
     if(get("Bus[0].Mute")>.5f)problem("Potato A1 master is muted");
     if(get("Bus[5].mode.normal")<.5f||get("Bus[5].Mono")>.5f)problem("B1 must be normal stereo");
     if(get("Bus[0].mode.normal")<.5f)problem("A1 must use normal mode");
+    // Returns use 0..10, unlike the signed gain fader below. Only zero
+    // excludes another source from a pad-only bus. Unknown values fail too.
     for(auto item:{"ReturnReverb","ReturnDelay","ReturnFX1","ReturnFX2"})
-        if(get(std::string("Bus[5].")+item)>.001f)problem("Unexpected B1 effect return");
+        if(get(std::string("Bus[5].")+item)!=0.f)problem("Unexpected B1 effect return");
     // A bus fader and EQ follow our insert. These readings are advisory:
     // an unavailable level must not be presented as a measured zero dB gain.
     float gain=0,eq=0;
@@ -201,8 +205,11 @@ RouteCheck Vm::poll(bool force){
     }
     if(!endpointIssue.empty())problem(endpointIssue);
     check.identities=deviceKeys+L"|"+input+L"|"+dest;
-    check.verified=issue.empty();
-    check.phones=check.verified;
+    // Sole strip mute leaves A1 available. Any other defect wins, even
+    // when it is detected after reading the mute switch.
+    check.phones=issue.empty();
+    check.verified=check.phones&&!stripMuted;
+    if(check.phones&&stripMuted)issue="Microphone strip muted. Headphone preview available";
     if(check.verified)check.note=field(utf8(input))+" > B1 | A1 "+field(utf8(dest));
     else {
         check.note=issue+" | B1 strip assignments ";

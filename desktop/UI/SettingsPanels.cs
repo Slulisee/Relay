@@ -14,7 +14,15 @@ namespace Relay
     public sealed partial class MainWindow
     {
         public bool IsCapturingKey {get{return keyGrab;}}
-        void OpenRoutes()
+        const string StripPermission="Allow pads with strip 1 muted";
+        const string StripConsent="Allow pads with strip 1 muted?\n\n"+
+            "This does not go live. Choose Enable pads to send only sound pads to B1. The mic stays muted. Use the headphones button for A1 preview.\n\n"+
+            "Disarm pads turns on App mute. Choose Unmute in Relay before using B1 again.\n\n"+
+            "Route changes can take a polling interval to detect. If the audio host stops, your original mic may reach B1. For privacy, mute the hardware mic or Potato’s master output.";
+        string StripHint=>Live.PadsOnly?"Disarm pads turns on App mute. Choose Unmute in Relay before using B1 again.":
+            S.PadsWhileMuted?"Use Enable pads to send sounds to B1.":"Allow pads with strip 1 muted in Audio setup first.";
+        void OpenRoutes(){RoutePanel(Confirm);}
+        void RoutePanel(Func<string,bool> allowPads)
         {
             var panel=PanelView("Audio setup");
             bool windows=S.Standalone, center=S.Center;
@@ -25,8 +33,12 @@ namespace Relay
             var statusText=Note("",Mint);
             var metrics=Note("",Muted,12);
             Add(panel,Box(Col(statusText,Space(metrics,0,5)),Bg,12,10),0);
-            Add(panel,Pair(Btn("Signal check",OpenSignal,"wave",MintDim,Mint),Btn("Mix check",OpenMixReview,"phones")),6);
+            var mixCheck=Btn("Mix check",OpenMixReview,"phones");
+            Add(panel,Pair(Btn("Signal check",OpenSignal,"wave",MintDim,Mint),mixCheck),6);
             var routes=Col();
+            var simulator=app.Fake?Btn("Mute test strip",()=>{
+                if(app.Fake&&Live.Attached)app.SimulateStripMute(!Live.StripMuted);
+            },"mute"):null;
             var choose=Col();
             var defaults=new[]{"Voicemeeter Potato","Windows audio"};
             Action drawDevices=null,drawChannel=null;
@@ -58,7 +70,13 @@ namespace Relay
                 }
                 else
                 {
-                    Add(routes,Note("Route the mic on strip 1 to B1 alone. Set A1 to your headphones. Choose Voicemeeter Out B1 in your game or chat app."),0);
+                    Add(routes,Switch(StripPermission,S.PadsWhileMuted,enable=>{
+                        app.SavePadsWhileMuted(enable);
+                        if(S.PadsWhileMuted!=enable)drawDevices();
+                    },enable=>!enable||allowPads(StripConsent)),0);
+                    Add(routes,Note("With strip 1 muted, use the headphones button to preview on A1. Sending pads to B1 requires a separate click.",Muted,12),5);
+                    if(simulator!=null)Add(routes,simulator);
+                    Add(routes,Note("Route the mic on strip 1 to B1 alone. Set A1 to your headphones. Choose Voicemeeter Out B1 in your game or chat app."));
                     Add(routes,Note("Relay uses the pre-master output insert. It keeps existing mixer assignments. Route changes can take a polling interval to detect."));
                 }
             };
@@ -89,6 +107,7 @@ namespace Relay
             }
             cal.Click+=(o,e)=>{
                 if(!Live.Attached){Message("Connect to your audio system first.");return;}
+                if(!app.CanUseMic){Message(Controller.MutedStripNotice);return;}
                 if(windows!=S.Standalone||windows&&(mic!=S.MicDevice||cue!=S.MonitorDevice||output!=S.OutputDevice))
                 {Message("Connect the new devices before checking the channel.");return;}
                 if(Live.Muted){Message(InputCalibration.Unmute);return;}
@@ -97,15 +116,18 @@ namespace Relay
                 clock.Restart();cal.IsEnabled=false;calText.Text="Stay quiet for 2 seconds…";
                 prompted=false;Ui.Announce(calText);
             };
-            Add(panel,calText);Add(panel,Pair(cal,Btn("Check B1",OpenRouteCheck,"link")));
-            Add(panel,Btn("Speech reference",()=>{
+            var checkB1=Btn("Check B1",OpenRouteCheck,"link");
+            Add(panel,calText);Add(panel,Pair(cal,checkB1));
+            var reference=Btn("Speech reference",()=>{
+                if(!app.CanUseMic){Message(Controller.MutedStripNotice);return;}
                 if(channel==3&&app.MonoUnsafe){Message(InputCalibration.PhaseWarning);return;}
                 if(windows!=S.Standalone||channel!=S.Channel||center!=S.Center||
                    windows&&(mic!=S.MicDevice||cue!=S.MonitorDevice||output!=S.OutputDevice)){
                     Message("Connect the new devices before checking the channel.");return;
                 }
                 OpenSpeechLevel();
-            },"wave"));
+            },"wave");
+            Add(panel,reference);
             Section(panel,"What the mute covers");
             Add(panel,Note("App mute works only while the host is attached. For privacy, use your hardware mic mute or Potato's master mute. Recording the monitor or desktop can capture local previews.",Gold));
             var apply=Btn("Connect",()=>{
@@ -129,6 +151,7 @@ namespace Relay
             });
             Footer(Pair(detach,apply));
             bool attachedBefore=!Live.Attached;
+            bool? stripBefore=null;
             string statusBefore="";
             panelTick=()=>{
                 if(lastList!=signature())drawDevices();
@@ -138,8 +161,21 @@ namespace Relay
                     channel=S.Channel;center=S.Center;channelSelected=false;drawChannel();
                     calText.Text=InputCalibration.Changed;calText.Foreground=B(Gold);Ui.Announce(calText);
                 }
-                string msg=(st.Simulated?"SIMULATION  ·  ":"")+(st.Note??st.Phase);
-                if(msg!=statusBefore){statusBefore=msg;statusText.Text=msg;}
+                if(stripBefore!=StripMuted){
+                    stripBefore=StripMuted;
+                    if(StripMuted&&clock.IsRunning)EndCheck();
+                    cal.IsEnabled=checkB1.IsEnabled=reference.IsEnabled=mixCheck.IsEnabled=!StripMuted;
+                    calText.Text=StripMuted?Controller.MutedStripNotice:app.MonoUnsafe?InputCalibration.PhaseWarning:InputCalibration.Intro;
+                    calText.Foreground=B(StripMuted||app.MonoUnsafe?Gold:Muted);
+                    if(simulator!=null)Look(simulator,StripMuted?"Unmute test strip":"Mute test strip",StripMuted?"mic":"mute",Tile,Ink);
+                }
+                if(simulator!=null)Ui.Show(simulator,st.Attached&&!RouteFault);
+                string msg=(st.Simulated?"SIMULATION  ·  ":"")+(st.Muted?"App mute · ":"")+
+                    (StripMuted&&st.PadsOnly?"B1 · Pads only · ":"")+(st.Note??st.Phase);
+                if(msg!=statusBefore){
+                    statusBefore=msg;statusText.Text=msg;
+                    statusText.Foreground=B(RouteFault||st.Muted?Red:StripMuted&&!st.PadsOnly?Gold:Mint);
+                }
                 if(attachedBefore!=st.Attached)
                 {
                     attachedBefore=st.Attached;detach.IsEnabled=st.Attached||st.Phase=="fault";
@@ -147,7 +183,7 @@ namespace Relay
                 }
                 string info=st.Attached?st.Rate.ToString("N0",Inv)+" Hz   ·   "+st.Frames+" frames   ·   "+st.CallbackUs.ToString("0.#",Inv)+" µs   ·   "+st.Misses+" misses":"Audio engine  ·  "+st.Phase;
                 if(metrics.Text!=info)metrics.Text=info;
-                l.Sample(st.Left);r.Sample(st.Right);
+                l.Sample(StripMuted?0:st.Left);r.Sample(StripMuted?0:st.Right);
                 if(!clock.IsRunning)return;
                 if(!st.Attached){EndCheck();calText.Text="Disconnected. Reconnect and start again.";Ui.Announce(calText);return;}
                 long ms=clock.ElapsedMilliseconds;
@@ -255,7 +291,8 @@ namespace Relay
             var all=new List<Button>();
             var current=Note("",Mint);
             Add(panel,current,0);
-            Add(panel,Btn("Try my voice",OpenPhrase,"phones",MintDim,Mint));
+            var phrase=Btn("Try my voice",OpenPhrase,"phones",MintDim,Mint);
+            Add(panel,phrase);
             var bank=new UniformGrid{Columns=3};var neural=new UniformGrid{Columns=3};
             Add(panel,Switch("Hold voice buttons",S.HoldVoiceButtons,hold=>{
                 SetVoiceButtonMode(hold);
@@ -293,13 +330,16 @@ namespace Relay
             Add(macros,Pair(Tune("Tone",0,1,S.Tone,.01,Pct,x=>{S.Tone=x;change();}),Tune("Room",0,1,S.Room,.01,Pct,x=>{S.Room=x;change();})));
             Add(panel,macros,0);
             Add(panel,Pair(Btn("Reset controls",()=>{S.Amount=1;S.Pitch=0;S.Room=S.Tone=.5;S.VoiceStudio=false;S.VoiceFormant=0;app.ApplySettings();OpenStudio();}),Btn("Save preset",()=>Prompt("Save voice","Preset name","",n=>{app.SavePreset(n);OpenStudio();}),"plus")));
+            var presetButtons=new List<Button>();
             if(S.Presets.Count>0)
             {
                 Section(panel,"My presets");
                 foreach(var n in S.Presets.Keys.OrderBy(x=>x))
                 {
                     string preset=n;
-                    Add(panel,Split(Btn(preset,()=>{if(CanSend()){app.LoadPreset(preset);OpenStudio();}}),Space(Btn("",()=>{if(Confirm("Remove "+preset+"?")){app.DeletePreset(preset);OpenStudio();}},"close",Tile,Muted,"Delete "+preset),6)),6);
+                    var select=Btn(preset,()=>{if(app.CanUseMic&&CanSend()){app.LoadPreset(preset);OpenStudio();}});
+                    presetButtons.Add(select);
+                    Add(panel,Split(select,Space(Btn("",()=>{if(Confirm("Remove "+preset+"?")){app.DeletePreset(preset);OpenStudio();}},"close",Tile,Muted,"Delete "+preset),6)),6);
                 }
             }
             Add(panel,Pair(Btn("Voice rack",OpenRack,"tune",MintDim,Mint),Btn("Pin favorite voices",EditPins,"wave")));
@@ -312,11 +352,14 @@ namespace Relay
             Add(panel,Note("Voice lock silences missed neural audio. Turn it off for a radio effect during worker stalls. Disconnecting Relay can restore the original microphone."));
             int voice=-1,lastWorker=-1,previousFrames=-1,previousRate=-1;bool wasReady=false,wasPitched=false;
             panelTick=()=>{
-                if(voice!=Live.Voice||wasReady!=Live.Armed)
+                if(voice!=Live.Voice||wasReady!=Live.Armed||phrase.IsEnabled!=app.CanUseMic)
                 {
                     voice=Live.Voice;wasReady=Live.Armed;
                     Ui.Show(macros,voice!=25);
-                    current.Text=Live.Armed?"Live voice · "+VoiceName(voice):"Select a mic channel and enable "+Send+" to perform.";
+                    phrase.IsEnabled=bank.IsEnabled=neural.IsEnabled=macros.IsEnabled=app.CanUseMic;
+                    foreach(var b in presetButtons)b.IsEnabled=app.CanUseMic;
+                    current.Foreground=B(app.CanUseMic?Mint:Gold);
+                    current.Text=!app.CanUseMic?Controller.MutedStripNotice:Live.Armed?"Live voice · "+VoiceName(voice):"Select a mic channel and enable "+Send+" to perform.";
                     for(int i=0;i<all.Count;i++){all[i].Background=B(i==voice?MintDim:Tile);all[i].Foreground=B(i==voice?Mint:Ink);}
                 }
                 bool pitched=Math.Abs(S.Amount*S.Pitch)>.015;
@@ -333,6 +376,7 @@ namespace Relay
         {
             if(app.HasCaptureReview){OpenCaptureReview(app.CaptureReview);return;}
             var panel=PanelView("Capture & replay");
+            var stripWarning=Note(Controller.MutedStripNotice,Gold);Add(panel,stripWarning,0);
             var mode=Switch("Review before saving",S.ReviewCaptures,v=>{S.ReviewCaptures=v;app.ApplySettings();});
             Add(panel,mode,0);
             var hint=Note("",Muted,12);Add(panel,hint,5);
@@ -353,7 +397,7 @@ namespace Relay
                 int n=seconds;
                 var b=Btn(n==0?"Off":n+" s",()=>{
                     if(app.PreparingCapture||app.CheckingMix||Live.Recording||app.HasCaptureReview)return;
-                    if(n!=0&&(!Live.Attached||Live.Muted))return;
+                    if(n!=0&&(!Live.Attached||Live.Muted||!app.CanUseMic))return;
                     S.Replay=n;app.ApplySettings();repaint();
                 });
                 choices.Add(b);buttons.Children.Add(Space(b,2,0,2));
@@ -368,7 +412,9 @@ namespace Relay
             panelTick=()=>{
                 if(app.HasCaptureReview){OpenCaptureReview(app.CaptureReview);return;}
                 bool busy=app.PreparingCapture||app.CheckingMix;
-                mode.IsEnabled=mix.IsEnabled=!Live.Recording&&!busy;
+                Ui.Show(stripWarning,!app.CanUseMic);
+                mode.IsEnabled=!Live.Recording&&!busy;
+                mix.IsEnabled=mode.IsEnabled&&app.CanUseMic;
                 if(review!=S.ReviewCaptures){
                     review=S.ReviewCaptures;
                     hint.Text=review?"Trim mic, app and replay recordings before adding a pad. No automatic playback.":
@@ -382,13 +428,13 @@ namespace Relay
                         rec&&!Live.Loopback?"stop":"record",RedDim,Red);
                 }
                 cancel.IsEnabled=rec&&!Live.Loopback;
-                bool available=Live.Attached&&!Live.Muted&&!Live.Recording&&!busy;
+                bool available=app.CanUseMic&&Live.Attached&&!Live.Muted&&!Live.Recording&&!busy;
                 buttons.IsEnabled=!busy&&!rec;
                 if(choices[1].IsEnabled!=available)for(int i=1;i<choices.Count;i++)choices[i].IsEnabled=available;
                 if(replayBefore!=S.Replay){replayBefore=S.Replay;repaint();}
                 save.IsEnabled=S.Replay>0&&available;
-                elapsed.Text=rec?"●  "+Time(app.CaptureSeconds):app.PreparingCapture?"Preparing draft":Live.Attached?"Ready":"Offline";
-                capture.IsEnabled=!busy&&!Live.Muted&&(Live.Attached||rec)&&!Live.Loopback;
+                elapsed.Text=rec?"●  "+Time(app.CaptureSeconds):app.PreparingCapture?"Preparing draft":StripMuted?"Mic strip muted":Live.Attached?"Ready":"Offline";
+                capture.IsEnabled=app.CanUseMic&&!busy&&!Live.Muted&&(Live.Attached||rec)&&!Live.Loopback;
             };
             LoopbackControls(panel);panelTick();
         }

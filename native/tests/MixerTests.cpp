@@ -307,8 +307,10 @@ void benchmark(int seconds,int n,bool endurance=false,bool optimized=true,bool d
 #include "PlaneSafetyTests.inl"
 #include "RampTests.inl"
 #include "TimelineTests.inl"
+#include "PadsOnlyTests.inl"
 int main(int argc,char** argv){
     try{
+        padsOnlyTests::run();
         rampTests::run();
         timelineTests::run();
         planeSafetyTests();

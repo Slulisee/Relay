@@ -21,7 +21,7 @@ namespace Relay
     {
         internal const int MaxTalkDelay=1500;
         internal int TalkDelay=>Settings.PadDelayMs>=0&&Settings.PadDelayMs<=MaxTalkDelay?Settings.PadDelayMs:0;
-        internal int DirectDelay(Pad pad)=>pad.LiveSend>0&&(!Settings.Standalone||!String.IsNullOrEmpty(Settings.OutputDevice))?TalkDelay:0;
+        internal int DirectDelay(Pad pad)=>CanUseMic&&pad.LiveSend>0&&(!Settings.Standalone||!String.IsNullOrEmpty(Settings.OutputDevice))?TalkDelay:0;
 
         sealed class WaitingPad
         {

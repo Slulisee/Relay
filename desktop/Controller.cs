@@ -124,7 +124,7 @@ namespace Relay
                     WriteOrder();db.Set("seed","1");
                 });
             }
-            if(db.Read("release")!="0.8.7")db.Set("release","0.8.7");
+            if(db.Read("release")!="0.8.8")db.Set("release","0.8.8");
             PrimeSearch();
             buildShell?.Invoke();
         }
@@ -235,17 +235,23 @@ namespace Relay
         static double D(string v){double x;double.TryParse(v,NumberStyles.Float,CultureInfo.InvariantCulture,out x);return x;}
         void ApplyState(string[] r){
             if(r.Length<16)throw new IOException("Incompatible Relay engine. Install matching files.");
-            bool previous=State.Armed,was=State.Attached,wasMuted=State.Muted;
+            bool previous=State.Armed,was=State.Attached,wasMuted=State.Muted,wasStrip=State.StripMuted;
+            string previousPads=padsTicket;
             State.Phase=r[1];State.Note=r[2];State.Rate=I(r[3]);State.Frames=I(r[4]);
             State.Armed=r[5]=="1";State.Muted=r[6]=="1";
             State.Left=D(r[7]);State.Right=D(r[8]);State.B1=D(r[9]);State.A1=D(r[10]);
             ReadInputMeters(r);
             State.Playing=I(r[11]);State.Voice=I(r[12]);State.Preview=r[13]=="1";State.Misses=I(r[14]);State.CallbackUs=D(r[15]);
             State.Attached=State.Phase=="attached";
+            State.StripMuted=State.Attached&&r.Length>32&&r[32]=="1";
+            State.PadsOnly=State.StripMuted&&State.Armed&&!State.Muted;
+            padsTicket=State.PadsOnly&&r.Length>33?r[33]:null;
+            if(State.PadsOnly&&(!UInt64.TryParse(padsTicket,NumberStyles.None,CultureInfo.InvariantCulture,out var stamp)||stamp==0))
+                throw new IOException("Incompatible Relay engine. Install matching files.");
             if(r.Length>=18)State.Neural=I(r[17]);
             if(r.Length>24&&r[24]=="1"&&State.Armed)State.Note="Voice lock · waiting for the voice. Speech is muted.";
             if(State.Muted&&State.Loopback)CancelLoopback();
-            bool interrupted=ReadInterruptions(r);
+            bool interrupted=ReadInterruptions(r)||wasStrip!=State.StripMuted||previousPads!=padsTicket;
             if(interrupted||(was&&!State.Attached)||State.Muted&&!wasMuted)CancelCheck(true);
             if(interrupted||(previous&&!State.Armed)||(was&&!State.Attached)||State.Muted&&!wasMuted)
                 ClearCaptureSession(previous&&!State.Armed&&State.Attached&&!State.Muted&&!interrupted);
@@ -259,7 +265,7 @@ namespace Relay
             if(r.Length>16)SyncTokens(r[16]);
             ReadTransport(r);
             if(State.Recording&&CaptureSeconds>=29.9&&!capturePending)Capture();
-            if(previous!=State.Armed||was!=State.Attached)Refresh();
+            if(previous!=State.Armed||was!=State.Attached||State.Muted!=wasMuted||wasStrip!=State.StripMuted)Refresh();
             Meters?.Invoke();
         }
         async void Poll(){
@@ -280,6 +286,7 @@ namespace Relay
             if(State.Attached)CancelCheck(true);
             if(State.Attached||State.Armed||State.Recording||Settings.Replay!=0||HasCaptureReview||CaptureReviewBusy)ClearCaptureSession();
             ClearReady();
+            padsTicket=null;State.StripMuted=State.PadsOnly=false;
             attached=false;State.Attached=State.Armed=State.Muted=State.Recording=false;
             State.Phase="offline";State.Note=e.Message;State.Left=State.Right=State.B1=State.A1=0;
             Refresh();Meters?.Invoke();
@@ -357,7 +364,7 @@ namespace Relay
                 ApplyState(await engine.Send("STATUS"));
                 await SendOptions();
                 if(State.Attached){
-                    Message(chooseAgain?"Microphone changed. Choose the channel again in Audio setup.":
+                    Message(State.StripMuted?MutedStripNotice:chooseAgain?"Microphone changed. Choose the channel again in Audio setup.":
                         Settings.Standalone&&String.IsNullOrEmpty(Settings.OutputDevice)?"Headphone mode connected · no live output device selected.":"Connected · pads disarmed. The headphone button previews privately.");
                     SaveSettings();Preload();
                 }
@@ -376,11 +383,40 @@ namespace Relay
             finally{connecting=false;ResetShortcutConfirmation();}
         }
         public async void Arm(bool yes){await ArmAsync(yes);}
+        public const string MutedStripNotice="Mic strip muted. Only sound pads are available.";
+        public bool CanUseMic=>!State.StripMuted;
+        string padsTicket;
+        bool requestingPads;
+        public void SavePadsWhileMuted(bool enabled){
+            if(!enabled&&(State.PadsOnly||requestingPads))Arm(false);
+            Settings.PadsWhileMuted=enabled;
+            try{SaveSettings(true);}
+            catch(Exception e){
+                if(enabled)Settings.PadsWhileMuted=false;
+                Message(e.Message);
+            }
+            Refresh();
+        }
+        public async void SimulateStripMute(bool muted){
+            if(!simulated||!State.Attached||connecting||closing)return;
+            if(await Send("SIMSTRIP",muted?1:0))Poll();
+        }
+        public async void ArmPads(){await ArmPadsAsync();}
+        internal async Task<bool> ArmPadsAsync(){
+            if(!Settings.PadsWhileMuted){Message("Allow pads with strip 1 muted in Audio setup first.");return false;}
+            if(Settings.Standalone||!State.StripMuted||State.Armed||armRequests!=0||closing)return false;
+            requestingPads=true;
+            ResetShortcutConfirmation();
+            try{return await ArmAsync(true,true);}
+            finally{requestingPads=false;}
+        }
         int armRequests;
-        internal async Task<bool> ArmAsync(bool yes){
+        internal Task<bool> ArmAsync(bool yes){return ArmAsync(yes,false);}
+        async Task<bool> ArmAsync(bool yes,bool pads){
+            if(yes&&!pads&&State.StripMuted){Message("Use Enable pads to send sounds to B1.");return false;}
             if(yes&&CheckingChannel){Message(InputCalibration.Waiting);return false;}
             if(yes&&connecting){Message("Wait for the connection to finish.");return false;}
-            if(yes&&Settings.Channel==3&&MonoUnsafe){Message(InputCalibration.PhaseWarning);return false;}
+            if(yes&&!pads&&Settings.Channel==3&&MonoUnsafe){Message(InputCalibration.PhaseWarning);return false;}
             if(yes&&!State.Attached){Message("Connect your audio first.");return false;}
             if(yes&&State.Muted){Message("Unmute before enabling live pads.");return false;}
             if(yes&&RouteKey()!=connectedRoute){Message("Audio devices changed. Reconnect before arming.");return false;}
@@ -389,7 +425,13 @@ namespace Relay
             if(!yes)ClearCaptureSession(true);
             armRequests++;
             try{
-                bool result=await Send("ARM",yes?1:0);
+                bool result=pads?await Send("ARM","PADS"):await Send("ARM",yes?1:0);
+                if(pads&&result){
+                    // The mode stays off until STATUS confirms its token.
+                    // A revocation racing the reply still forces disarm.
+                    lock(keyGate){checkMute=true;++muteChanges;canUnmute=false;}
+                    if(!Settings.PadsWhileMuted){await Send("ARM",0);Poll();return false;}
+                }
                 if(result){
                     if(yes){armGeneration++;await SendOptions();}
                     Poll();
@@ -403,7 +445,7 @@ namespace Relay
             int id=I(r[29]);
             bool changed=interruptionCounter>=0&&interruptionCounter!=id;
             interruptionCounter=id;
-            if(changed)Message("Session interrupted. Playback and replay cleared.");
+            if(changed&&!State.StripMuted)Message("Session interrupted. Playback and replay cleared.");
             return changed;
         }
         internal void ClearCaptureSession(bool keepCompletedTake=false){
@@ -460,6 +502,7 @@ namespace Relay
         int cleanRevision;
         public void Voice(int id){
             if(id<0||id>=Voices.Length)return;
+            if(id!=0&&!CanUseMic){Message(MutedStripNotice);return;}
             if(id!=0&&(!State.Armed||State.Muted||Settings.Channel==0)){Message("Confirm the mic channel and enable live output before changing voices.");return;}
             voiceHolds.Clear();Settings.Voice=id;
             if(id==0){
@@ -476,7 +519,7 @@ namespace Relay
         internal void HoldVoice(string source,int id,bool down){
             int previous=CurrentVoice();
             voiceHolds.RemoveAll(x=>x.Key==source);
-            if(down){if(!State.Armed||Settings.Channel==0||State.Muted)return;voiceHolds.Add(new KeyValuePair<string,int>(source,id));}
+            if(down){if(!CanUseMic||!State.Armed||Settings.Channel==0||State.Muted)return;voiceHolds.Add(new KeyValuePair<string,int>(source,id));}
             // An unmatched or out-of-order release isn't a request to retry a paused worker.
             if(!down&&previous==CurrentVoice())return;
             UpdateVoice();
@@ -485,6 +528,7 @@ namespace Relay
         async void UpdateVoice(){if(State.Attached)await SendVoice();}
         int voiceRequest;
         async Task<bool> SendVoice(bool select=true){
+            if(!CanUseMic)return false;
             int id=CurrentVoice();
             // The audio thread owns the pause latch. The polled status can be stale.
             // An adjustment never warms a worker or loads a replacement profile.
@@ -510,11 +554,13 @@ namespace Relay
         }
         async Task SendOptions(){
             if(!State.Attached)return;
+            if(!CanUseMic){Settings.Listen=false;Settings.Voice=Settings.Replay=0;}
             await Send("OPTIONS",Settings.Channel,Settings.Monitor?1:0,Settings.Listen?1:0,
                 Wire.F(Math.Min(4,Media.Ratio(Settings.LiveDb))),Wire.F(Math.Min(4,Media.Ratio(Settings.LocalDb))),
                 Wire.F(Settings.DuckDb),Settings.Center?1:0);
             // A capture can start while OPTIONS awaits its reply. REPLAY 0
             // would clear the new mic buffer before BEGIN is acknowledged.
+            if(!CanUseMic)return;
             if(replayMode!=Settings.Replay&&!State.Recording&&!capturePending){
                 int s=Settings.Replay;
                 if(await Send("REPLAY",s))replayMode=s;

@@ -159,7 +159,7 @@ namespace Relay
             return c.Valid()?c:null;
         }
         internal bool ApplyLab(LabControls lab){
-            if(!lab.Valid()||closing||connecting||!State.Attached||State.Muted||!State.Armed||Settings.Channel==0||RouteKey()!=connectedRoute)return false;
+            if(!lab.Valid()||!CanUseMic||closing||connecting||!State.Attached||State.Muted||!State.Armed||Settings.Channel==0||RouteKey()!=connectedRoute)return false;
             Settings.Pitch=lab.Pitch;Settings.Tone=lab.Tone;Settings.Amount=lab.Amount;Settings.Room=lab.Room;
             Settings.VoiceLock=lab.Lock;Settings.VoiceFormant=lab.Formant;Settings.VoiceStudio=lab.Studio;
             Voice(lab.Id);

@@ -2,6 +2,8 @@
 
 Use a local browser, a Stream Deck action or an Android phone over a USB debugging connection to trigger Relay. Relay must already be running. The bridge starts **off** on each launch. Enabling it does not connect audio, unmute or arm live output.
 
+With Potato strip 1 muted, enable [Pads only](Handbook.md#play-pads-while-your-mic-strip-is-muted) on the desktop before triggering sounds remotely. The browser shows **B1 · Pads only** and disables the voice selector. Voice commands from other controllers also fail in this mode. A remote can still stop sounds or mute the send. Only the desktop can authorize a new session.
+
 ## Pair a controller
 
 1. Open **Preferences → Remote control → Start bridge**. Relay binds only to the IPv4 loopback address on this computer. If the port is occupied, the bridge stays off.

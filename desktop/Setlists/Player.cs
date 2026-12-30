@@ -94,10 +94,11 @@ namespace Relay
         }
         bool SetRoute(bool preview)
         {
-            return !closing&&!connecting&&State.Attached&&RouteKey()==connectedRoute&&!State.Muted&&(preview||State.Armed);
+            return CanUseMic&&!closing&&!connecting&&State.Attached&&RouteKey()==connectedRoute&&!State.Muted&&(preview||State.Armed);
         }
         internal bool StartSetlist(Setlist plan,bool preview,long tap=-1)
         {
+            if(!CanUseMic){Message(MutedStripNotice);return false;}
             if(!SetRoute(preview))
             {
                 Message(!State.Attached?"Connect an audio route first.":State.Muted?"Unmute before starting a setlist.":"Enable live output first. Nothing has been queued.");

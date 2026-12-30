@@ -2,7 +2,7 @@
 
 Relay permet de déclencher des sons et de transformer votre voix. Pour commencer, un casque suffit. Pour envoyer le résultat à une application de discussion, utilisez Voicemeeter Potato ou un câble audio virtuel.
 
-[Télécharger pour Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.8.7) · [Manuel en anglais](Handbook.md) · [Accueil](../README.md)
+[Télécharger pour Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.8.8) · [Manuel en anglais](Handbook.md) · [Accueil](../README.md)
 
 ## Installation
 
@@ -30,6 +30,15 @@ Quittez les appels et arrêtez les diffusions. Laissez la sortie désactivée et
 Si les deux canaux portent le même micro, choisissez le canal gauche. En cas d’opposition de phase, gardez un seul canal. Après avoir changé de micro, vérifiez le canal à nouveau. **Vérifier B1** affiche aussi le niveau d’entrée Windows.
 
 **Tout arrêter** interrompt les sons. Le micro peut rester audible. Pour un échange privé, coupez le micro sur le matériel ou sur le bus principal B1 de Potato. Une capture du son du bureau peut inclure les aperçus au casque.
+
+## Relay 0.8.8 · Utiliser les pads avec le micro coupé dans Potato
+
+1. **Écouter au casque.** Dans Potato, coupez uniquement la tranche 1 du micro. Conservez son affectation à B1 et laissez les sorties principales A1 et B1 actives. Quand Relay affiche **Tranche micro coupée**, cliquez sur le casque d’un pad. Le son passe sur A1 sans être envoyé à B1.
+2. **Autoriser l’envoi vers B1.** La première fois, cliquez sur **Écoute seule** pour ouvrir **Réglages audio**. Sous **Voicemeeter Potato**, cochez **Pads si la tranche 1 est coupée** et confirmez. Cette autorisation seule ne déclenche aucune diffusion.
+3. **Envoyer des sons.** Dans la fenêtre principale, cliquez sur **Activer les pads**. Dès que **B1 · Pads seuls** apparaît, appuyez sur le pad voulu. Les sons précédents ne reprennent pas. Les changements de voix et les scènes restent désactivés.
+4. **Revenir au micro.** Cliquez sur **Couper les pads** et attendez que Relay affiche **Appli muette**. Quand vous souhaitez reparler, réactivez la tranche 1 dans Potato, puis cliquez sur **Réactiver** dans Relay. Votre voix naturelle peut déjà passer sur B1. Pour utiliser les pads et les effets vocaux, cliquez à nouveau sur **Activer B1**.
+
+Relay détecte les changements à la vérification suivante. Si la liaison audio s’interrompt, votre micro peut redevenir audible sur B1. Pour parler en privé, coupez le micro sur l’appareil lui-même. Couper la sortie principale B1 de Potato coupe aussi les pads.
 
 ## Arrêter les sons et couper le micro
 

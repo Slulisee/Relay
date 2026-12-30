@@ -520,7 +520,11 @@ namespace Relay
         static bool HoldMode(Pad p){return p.Mode=="Hold"||p.Mode=="Hold loop";}
         bool CanSend()
         {
-            if(Live.Armed&&!Live.Muted)return true;
+            if(StripMuted&&!Live.Muted){
+                if(Live.Armed&&Live.PadsOnly)return true;
+                Message(StripHint);return false;
+            }
+            if(Live.Armed&&!Live.Muted&&!RouteFault)return true;
             Message(Live.Muted?"Output muted. Unmute and enable "+Send+" to perform.":Live.Attached?"Enable "+Send+" first. Nothing has been queued.":"Open Audio setup to connect first. Nothing has been queued.");
             return false;
         }

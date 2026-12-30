@@ -4,7 +4,7 @@
 
 When enabled, two keyboard shortcuts use [RegisterHotKey](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-registerhotkey) with a null window and repeat suppression. Windows delivers [WM_HOTKEY](https://learn.microsoft.com/en-us/windows/win32/inputdev/wm-hotkey) to the [registration thread](../desktop/EmergencyKeys.cs). The thread sleeps between messages and checks the registered ID and chord. It has no ordinary keyboard hook. [The controller](../desktop/EmergencyControl.cs) submits a cut on the emergency connection. WPF cancels ownership and delayed work, then sends the matching release behind old requests on the ordinary connection.
 
-The [native control thread](../native/Commands.cpp) handles `CUT ticket 0` for Stop and `CUT ticket 1` for Mute. A positive integer ticket holds off PLAY, CLOCK, SOLO, PHRASE PLAY, arm and unmute until `CUTEND ticket` on the normal queue. This closes the race where an older start arrives after Stop. A stale release has no effect. If a client lost the reply, a new cut followed by its own release supersedes the old ticket. Releasing a ticket never unmutes or arms. The existing STOP and MUTE commands remain available.
+The [native control thread](../native/Commands.cpp) handles `CUT ticket 0` for Stop and `CUT ticket 1` for Mute. A positive integer ticket holds off PLAY, PLAYPADS, CLOCK, SOLO, PHRASE PLAY, arm and unmute until `CUTEND ticket` on the normal queue. This closes the race where an older start arrives after Stop. A stale release has no effect. If a client lost the reply, a new cut followed by its own release supersedes the old ticket. Releasing a ticket never unmutes or arms. The existing STOP and MUTE commands remain available.
 
 The worker never sends an unmute. The desktop accepts it only on a fresh press after a confirmed muted status, while the binding and engine still match and the request is at most 250 ms old. A disabled window, editing a text field in Relay, assigning a shortcut or working in Clip Studio suppresses the worker. Other controls use their normal input paths.
 
@@ -63,6 +63,7 @@ For isolated performance and playback checks use the Test configuration.
 python .\native\tests\Smoke.py ([Security.Principal.WindowsIdentity]::GetCurrent().User.Value) --exe .\native\out\Test\RelayEngine.exe
 python .\native\tests\MixTake.py ([Security.Principal.WindowsIdentity]::GetCurrent().User.Value) --exe .\native\out\Test\RelayEngine.exe
 .\native\tests\MixExport.ps1
+.\native\tests\MutedStrip.ps1
 .\tests\PotatoTests.ps1
 .\tests\EngineLifetimeTests.ps1 -UseBuiltEngine -Config Test
 ```
@@ -109,21 +110,31 @@ Pass-through success alone does not establish that a remote caller received a pa
 
 The [Potato adapter](../native/Vm.cpp) resolves the installed x64 Voicemeeter Remote DLL by its registered install path. Its binding table contains read functions, login/logout and callback lifecycle functions. It does not expose a mixer setter. It accepts Potato type 3 and asks only for the output insert. When another client owns the callback the host returns an error, leaving that client in place.
 
-Before arming, the adapter expects a single microphone on physical strip 1 feeding B1. It checks strip sends and solos, mic and bus mute, B1 return effects, normal bus modes and a separate A1 destination. It compares active Windows endpoint IDs and rejects missing, ambiguous or likely virtual/loopback devices. Name checks are conservative and can reject ASIO-only devices and localized labels. External routing and third-party loopback cannot be inferred with certainty.
+Only physical strip 1 may feed B1. No strip may be soloed. Strip 1 must have direct A1 monitoring and Mono off. A1 and B1 must use normal mode with both masters unmuted and B1 Mono off. All four B1 effects returns must read exactly zero. Missing or invalid required readings block the route. Master gain and EQ are advisory. The adapter checks active Windows endpoint IDs and rejects missing, ambiguous or likely virtual devices. Name checks can reject ASIO-only devices and localized labels. Relay cannot detect every external loopback.
 
 The route arrow appears only after verification. A fault lists the one-based strip numbers actually assigned to B1, or reports none or unknown. The strip 1 device name by itself does not imply a send. Re-arming rechecks the route and puts the latest microphone channel and settings in the first live block, even if mute or disarm just invalidated queued updates. If they cannot fit, output remains disarmed. Wait for controls to settle and enable output again.
 
 On connection, the desktop compares the selected input with the previous verified capture endpoint. A different input, a change between Windows audio and Potato, or a saved channel from before endpoint verification clears mic centering, channel selection and the saved speech reference. Choose the channel again in **Audio setup**. A first explicit selection on a fresh setup is retained. The Windows default follows the device actually opened at connection time. Changing only the monitor leaves the microphone mapping intact.
 
-The ordinary Potato map is B1 pre-master L/R on planes 40/41 and A1 L/R on 0/1. All other planes pass through byte-for-byte, apart from an explicit app mute across 40–47. An A1 audition never becomes a B1 send when arming. A device, layout or route fault invalidates active work. Disconnect and reconnect after correcting the source. The controller checks dirty parameters at roughly 20 ms while attached and periodically rescans endpoint identity. Changes are detected after a finite interval.
+The controller normally polls every 20 ms while attached. Without a change hint, it can reuse the previous route for 250 ms. It rechecks endpoint IDs on a forced poll, when a device name changes or on a refresh more than one second after the last device check. `INSPECT`, `INPUTID` and arming force a check. `STATUS` reads the current state. More than one second without observed callback progress faults the route. Scheduling can delay detection, and a switch that changes twice between reads can go unnoticed. After a fault, correct the source and reconnect.
 
 The [mixer](../native/Mixer.cpp) snapshots inputs when copying across overlapping input and output buffers. Each stereo destination needs its own writable samples. The Windows adapter can share an unused destination only for identical dry transfers that are always muted together. If output spans conflict, Relay faults before adding a cue, voice or pad. It silences the shared samples and preserves unambiguous dry audio where possible. With the known 64-output map, a latched mute still silences each usable B1 plane when another plane or the sample rate is invalid. With a different output count Relay cannot identify B1 reliably. [Synthetic layout tests](../native/tests/PlaneSafetyTests.inl) exercise partial overlaps, missing buffers, changes in layout and recovery. The host must provide accessible storage for the declared length of each buffer.
 
-**App mute depends on the running callback.** A disconnected, killed or crashed engine can restore the original dry microphone. For privacy, use the hardware mic mute or Potato's master mute as appropriate. A1 can also be recorded by another program and is only private with respect to the B1 mix. Windows session lock disarms playback and clears the active recording generation. Unlock never rearms.
+### Muted microphone strip in 0.8.8
+
+When only strip 1 is muted, `INSPECT` and `ATTACH` succeed. Each detected strip change clears playback, queued starts, voice effects, listening, recordings and replay. Relay stays attached and disarmed. A fresh preview adds sound only to A1 on planes 0/1, even during app mute. **A disarmed insert with app mute off passes the original B1 signal through.** App mute silences all eight B1 planes. Input meters read zero while the strip is muted. Check the separate pre-master mix reading for B1 activity.
+
+While the strip is muted, Relay blocks ordinary live PLAY, voice effects, mic listening, recording, replay, phrase comparison, SOLO and audio clock plans. To send pads, explicitly arm a [pads-only session](#local-ipc-reference). Each valid callback clears B1 planes 40–47 before mixing approved pads into 40/41. Idle blocks stay silent on B1. Only a fresh `PLAYPADS` can start a live pad. A1 previews still use PLAY.
+
+Stop keeps the session armed. Disarming, muting, restoring the strip, locking Windows or suspending the computer ends an armed pads-only session and latches app mute, even between sounds. After strip recovery, explicitly unmute to return to disarmed pass-through. Use `ARM 1` separately to resume ordinary live output. Old cues never restart.
+
+`MUTE 0` forces a fresh check and succeeds only if the attachment is healthy and its state still matches the request. A route fault during pads-only operation latches mute and blocks unmute. Mute the physical mic before disconnecting, correct the fault and reconnect.
+
+**App mute and pads-only isolation depend on valid callbacks.** Disconnecting, stopping the host or losing the engine can restore the dry mic. Use a hardware mic mute if privacy must survive a failure. Other programs can record A1. The [simulated route test](../native/tests/MutedStrip.cpp) checks the insert samples, command gates and fault handling. A separate receiver is needed to verify the downstream result.
 
 ### If the desktop closes unexpectedly
 
-The desktop starts its engine with `--owner <PID>`. The helper waits on the desktop's Windows process handle. If the desktop exits abruptly, the helper disarms, clears sends and recording state, and normally exits. An already latched app mute keeps the callback running with all eight B1 planes zeroed on a valid Potato stream. The retained helper accepts only STATUS and QUIT. **Mute your physical input or Potato master before reconnecting, disconnecting or quitting.** These actions can release app mute and restore the usual mic path. Reconnecting starts a fresh, disarmed helper without old pads.
+The desktop starts its engine with `--owner <PID>`. The helper waits on the desktop's Windows process handle. If the desktop exits abruptly, the helper disarms, clears sends and recording state, and normally exits. An existing app mute or an armed pads-only session retains the callback with all eight B1 planes zeroed on a valid Potato stream. The retained helper accepts STATUS, HEALTH and QUIT. **Mute your physical input or Potato master before reconnecting, disconnecting or quitting.** These actions can release app mute and restore the usual mic path. Reconnecting starts a fresh, disarmed helper without old pads.
 
 The [desktop](../desktop/Controller.cs) records the child process ID and start time in an exclusive file in its data directory. Recovery checks the executable path and retained state. Each [pipe connection](../desktop/Link.cs) verifies the server PID before sending commands. A separately launched command-line engine keeps its independent lifetime. Close that client before starting the desktop.
 
@@ -167,10 +178,13 @@ The [signal tests](../native/tests/MixTakeTests.inl) compare captured samples di
 
 `--fake` starts the synthetic source in the normal pipe namespace. `--fake-test <hexTag>` adds `-test-<hexTag>` to the pipe name and single-instance key. Tags must have 1–32 hexadecimal digits. Synthetic mode refuses real Windows audio commands.
 
+For a synthetic pads-only check, use a unique `--fake-test` tag. Send `ATTACH`, `SIMSTRIP 1`, `ARM PADS`, then `STATUS`. Expect fields 5 and 32 to be 1 and field 33 to be nonzero. Send `SIMSTRIP 0` and read `STATUS` again. Field 5 should be 0 and field 6 should be 1. Send `QUIT` to end the test. Spaces in these examples represent tabs.
+
 | Command and ordered fields | Behavior |
 |---|---|
 | STATUS | Read the status record below. |
-| INPUTID | Read-only. On a verified attachment returns OK and a 64-character hexadecimal SHA-256 token for the backend and active capture endpoint. Simulation and pads-only routes use fixed inputs to this calculation. No endpoint identifier is added to STATUS. |
+| INPUTID | Returns OK and a 64-character hexadecimal SHA-256 token for the backend and verified capture endpoint. Muting strip 1 preserves its physical identity. Simulation and WASAPI with input `none` use fixed inputs to this calculation. |
+| SIMSTRIP 0/1 | Attached, unlocked simulation only. Set the synthetic strip to unmuted or muted and force a route check. This never changes Potato. |
 | HEALTH | Version 1 record. After OK and version come the recent attachment's observed callback count, histogram median, p99 and p99.9 upper bounds in microseconds, period misses, dropped plays, queue overflows, live guard gain, B1 master gain in dB, bus EQ flag, mic correlation, rate and frames. Standalone reports −1 for the unavailable EQ flag. |
 | HEALTH PERIOD | Version 2 has 18 fields. It adds a period sample count and two delay bounds in thousandths of the corresponding callback periods. |
 | HEALTH SIGNAL | Version 3 has 29 fields. It adds four simultaneous linear peaks, validity, a capture gap count, missing mic and send frames, discarded mic and send frames, then a Windows mode flag. See [Signal check](Signal.md) for units and receiver limits. |
@@ -178,7 +192,9 @@ The [signal tests](../native/tests/MixTakeTests.inl) compare captured samples di
 | WASAPI DEVICES | Returns triples of direction, endpoint ID, display name. |
 | WASAPI CONFIG mic monitor output | A dash selects a default mic or headphones and disables the live destination. The input ID `none` means pads only. |
 | INSPECT, ATTACH, DETACH, QUIT | Inspect configuration, connect disarmed, disconnect, or close and terminate. |
-| ARM 0/1, MUTE 0/1, STOP | Explicit disarm/arm, latch/unlatch application mute, or stop all clips without changing voice. Unmute returns to disarmed. |
+| ARM 0/1, MUTE 0/1, STOP | ARM 0 disarms. ARM 1 needs a normal route. MUTE 1 latches app mute. MUTE 0 returns to disarmed and is rejected while pads-only is armed. STOP ends clips without disarming. |
+| ARM PADS | Requires a disarmed, unlocked Potato attachment with only strip 1 muted and app mute off. Clears old cues and returns OK. Read STATUS for the new session token. WASAPI with input `none` uses ordinary ARM 1 and PLAY. |
+| PLAYPADS session id token 0 loop gain pan startFrame endFrame fadeInMs fadeOutMs group maxCopies … | Insert the current session token before the usual PLAY fields, including any optional groups. Preview must be 0. Use a distinct playback token for each copy. Stale sessions are rejected. |
 | OPTIONS channel monitor listen liveGain localGain duckDb center | Channel 0 keeps stereo dry and blocks voice effects. 1 uses left, 2 right, 3 the average. Switches are 0/1. Gains are 0–4 linear. Ducking is 0–40 dB. |
 | VOICE id amount pitch tone room [lock [studio formant [rack]]] | 0 Clean, 1–20 DSP, 21–24 neural color, 25 rack only. Amount, tone and room span 0–1, pitch −12 to +12 semitones. Lock defaults to 1. Locked warm-up or a missing profile can hold speech silent. Select Clean or another valid voice to clear. Lock 0 permits aligned fallback on neural misses. The optional studio flag and formant shift from −6 to +6 semitones apply to neural IDs only. |
 | VSTAGE id amount pitch tone room [lock [studio formant [rack]]] | Reserve a neural selection, IDs 21–24, on the connection that orders pad controls, Clean and direct effects. Validates the same fields as VOICE, starts the requested speech lock when needed and returns a one-use numeric ticket. |
@@ -208,16 +224,20 @@ STATUS reports these tab-delimited fields at zero-based positions.
 | Index | Content |
 |---|---|
 | 0–4 | OK, phase (offline/ready/attached/fault), route or diagnostic note, host rate, block frames |
-| 5–10 | Armed, muted, left input peak, right input peak, B1 L/R peak, A1 L/R peak. Peaks are linear, pre-master. |
+| 5–10 | Armed in either mode, app mute, left input peak, right input peak, B1 L/R peak, A1 L/R peak. Peaks are linear, pre-master. |
 | 11–16 | Active live count, voice ID, preview active, deadline misses, last callback microseconds, comma-delimited active tokens |
 | 17–20 | Neural state 0 offline / 1 warm / 2 paused, L/R correlation, dropped instances, command overflows |
 | 21–26 | Total callbacks, peak callback microseconds, history mode (256 is recording), held speech silence, active stream rings, intersample guard gain |
 | 27 | Comma-separated playheads. Each record is `token:position:frames:flags:level:fadeMs`. Position and duration use the trimmed 48 kHz timeline. Flags sum 1 paused, 2 looping, 4 preview, 8 solo, 16 fading. Level is the target multiplier in thousandths. Fade time remaining rounds up to whole milliseconds. Empty when idle. |
 | 28 | Cumulative plays refused at capacity, also included in the dropped instance count. |
 | 29–30 | Session interruption count and current lock state. |
-| 31 | Optional. A value of 1 identifies an engine retained after loss of its desktop owner. Absent in ordinary sessions. |
+| 31 | Optional. 1 means the desktop owner was lost. 0 precedes the muted-strip fields. |
+| 32 | Optional. 1 means attached with strip 1 muted and the remaining route verified. |
+| 33 | Optional. Unsigned decimal pads-only session token, or 0 when disarmed. Copy the exact string into PLAYPADS. |
 
-Playback commands use the token from PLAY or SOLO. The client must issue distinct tokens for all active and queued copies, including previews. [Commands.cpp](../native/Commands.cpp) resolves the token to its published instance sequence and original clip. A streamed seek or solo allocates a new reader on the control thread, preserving the original trim range on subsequent loops. [Mixer.cpp](../native/Mixer.cpp) checks the sequence again before applying the request. Stops and route changes invalidate queued jumps. A released or replaced item cannot receive a late edit. A successful response means queued, with the result visible on a later STATUS poll.
+Treat missing fields 31–33 as zero. Use a session token only while attached with fields 5 and 32 set, field 6 clear and field 33 nonzero. Discard it on disarm, interruption or disconnect. A session token can repeat across engine processes.
+
+Playback commands use the copy token from PLAY, PLAYPADS or SOLO. The client must issue distinct tokens for all active and queued copies, including previews. [Commands.cpp](../native/Commands.cpp) resolves the token to its published instance sequence and original clip. A streamed seek or solo allocates a new reader on the control thread, preserving the original trim range on subsequent loops. [Mixer.cpp](../native/Mixer.cpp) checks the sequence again before applying the request. Stops and route changes invalidate queued jumps. A released or replaced item cannot receive a late edit. A successful response means queued, with the result visible on a later STATUS poll.
 
 The telemetry fields are individually atomic. An update between fields can give one snapshot mixed timing. A meter reading is not a calibrated latency measurement. The desktop should treat a failed command as uncommitted and avoid automatically resending it.
 

@@ -2,7 +2,7 @@
 
 Mit Relay kannst du Sounds über dein Mikrofon abspielen und deine Stimme verändern. Zum Ausprobieren reichen Kopfhörer. Für den Sprachchat brauchst du Voicemeeter Potato oder ein virtuelles Audiokabel.
 
-[Download für Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.8.7) · [Handbuch auf Englisch](Handbook.md) · [Zurück zur Übersicht](../README.md)
+[Download für Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.8.8) · [Handbuch auf Englisch](Handbook.md) · [Zurück zur Übersicht](../README.md)
 
 ## Installation
 
@@ -30,6 +30,15 @@ Beende zuerst Anrufe und Streams. Lass die Live-Ausgabe aus und wähle **Mikrofo
 Zeigen beide Kanäle dasselbe Mikrofonsignal, wähle **Mikro links**. Bei einer Warnung vor Gegenphase verwende nur einen Eingang. Nach einem Mikrofonwechsel prüfst du den Kanal erneut. Unter **B1 prüfen** siehst du auch den Windows-Eingangspegel.
 
 **Alles stoppen** beendet die Sounds. Das Mikrofon kann weiterhin zu hören sein. Für eine sichere Stummschaltung nutze den Schalter am Mikrofon oder den B1-Master in Potato. Eine Aufnahme des Desktops kann auch die Vorschau erfassen.
+
+## Relay 0.8.8 · Pads bei stummem Mikrofon in Potato
+
+1. **Nur vorhören.** Schalte in Potato nur den Mikrofonkanal 1 stumm. Lass die Zuordnung zu B1 bestehen und die Master A1 und B1 eingeschaltet. Warte in Relay auf **Mikrofonkanal stumm**. Über das Kopfhörersymbol am Pad hörst du den Sound auf A1. Die Vorschau geht nicht an B1.
+2. **Pads für B1 freigeben.** Klicke beim ersten Mal auf **Nur Vorhören**. Damit öffnest du **Audio einrichten**. Aktiviere unter **Voicemeeter Potato** die Option **Pads bei stummem Kanal 1** und bestätige. Damit sendest du noch nichts.
+3. **Sounds senden.** Klicke im Hauptfenster auf **Pads aktivieren**. Sobald **B1 · Nur Pads** erscheint, drücke das gewünschte Pad. Frühere Sounds starten nicht erneut. Stimmwechsel und Szenen bleiben gesperrt.
+4. **Zum Mikrofon zurückkehren.** Klicke auf **Pads deaktivieren** und warte auf **App stumm**. Wenn du wieder sprechen möchtest, schalte Kanal 1 in Potato ein und wähle in Relay **Ton an**. Das unveränderte Mikrofon kann jetzt schon auf B1 zu hören sein. Für Pads und Stimmeffekte wählst du erneut **B1 aktivieren**.
+
+Relay erkennt Änderungen erst bei der nächsten Abfrage. Fällt die Audioverbindung aus, kann dein Mikrofon wieder auf B1 zu hören sein. Schalte für vertrauliche Gespräche das Mikrofon direkt am Gerät stumm. Der B1-Master in Potato schaltet auch die Pads stumm.
 
 ## Stoppen und stummschalten
 

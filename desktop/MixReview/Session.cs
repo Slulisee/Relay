@@ -35,6 +35,7 @@ namespace Relay
             if(forget)ForgetCheck?.Invoke();
         }
         internal string CheckRequirement(ReviewTap tap){
+            if(!CanUseMic)return MutedStripNotice;
             if(closing||connecting||!State.Attached||State.Muted||connectedRoute!=RouteKey())
                 return "Connect an unmuted route first.";
             if(tap!=ReviewTap.Mix&&Settings.Standalone)return "The B1 receiver needs Potato.";

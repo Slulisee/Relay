@@ -2,7 +2,7 @@
 
 Relay permite reproducir sonidos y cambiar tu voz. Para probarlo a solas basta con unos auriculares. Para enviar la mezcla al chat necesitas Voicemeeter Potato o un cable de audio virtual.
 
-[Descarga para Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.8.7) · [Manual en inglés](Handbook.md) · [Inicio](../README.md)
+[Descarga para Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.8.8) · [Manual en inglés](Handbook.md) · [Inicio](../README.md)
 
 ## Instalación
 
@@ -30,6 +30,15 @@ Cierra las llamadas y detén las emisiones. Deja la salida desactivada y pulsa *
 Si ambos canales llevan la misma señal de micrófono, elige el canal izquierdo. Si hay una advertencia de polaridad opuesta, usa un solo canal. Vuelve a comprobarlo tras cambiar el micrófono. **Comprobar B1** también muestra el nivel de entrada de Windows.
 
 **Parar sonidos** detiene los clips. El micrófono puede seguir abierto. Para tener privacidad, silencia el micrófono físico o la salida principal B1 de Potato. Si grabas el audio del escritorio, la grabación puede incluir las escuchas privadas.
+
+## Relay 0.8.8 · Usar los pads con el micrófono silenciado en Potato
+
+1. **Escuchar en privado.** En Potato, silencia solo el canal 1 del micrófono. Mantén su asignación a B1 y deja activas las salidas principales A1 y B1. Cuando Relay muestre **Canal de micro silenciado**, pulsa el icono de auriculares de un pad. El sonido se escucha por A1 sin enviarse a B1.
+2. **Permitir el envío a B1.** La primera vez, pulsa **Solo escucha** para abrir **Ajustes de audio**. En **Voicemeeter Potato**, marca **Pads con el canal 1 silenciado** y confirma. Este permiso por sí solo no envía audio.
+3. **Enviar sonidos.** En la ventana principal, pulsa **Activar pads**. Cuando aparezca **B1 · Solo pads**, pulsa el pad que quieras enviar. Los sonidos anteriores no se reanudan. Los cambios de voz y las escenas quedan desactivados.
+4. **Volver al micrófono.** Pulsa **Desactivar pads** y espera a que aparezca **Aplicación en silencio**. Cuando quieras volver a hablar, reactiva el canal 1 en Potato y pulsa **Activar** en Relay. Tu voz natural ya puede oírse en B1. Para usar los pads y los efectos de voz, vuelve a pulsar **Activar B1**.
+
+Relay detecta los cambios en la siguiente comprobación. Si se interrumpe la conexión de audio, tu micrófono podría volver a oírse en B1. Para hablar en privado, silencia el micrófono en el propio dispositivo. Al silenciar la salida principal B1 de Potato también silencias los pads.
 
 ## Detener sonidos y silenciar el micrófono
 

@@ -1,6 +1,6 @@
 # Build, tests and remaining work
 
-Relay 0.8.7 is a **Windows x64 preview**. Use these results as examples from specific runs. It has separate simulated-host and hardware tests. No test in the default build opens a real audio callback or arms a real microphone.
+Relay 0.8.8 is a **Windows x64 preview**. Use these results as examples from specific runs. It has separate simulated-host and hardware tests. No test in the default build opens a real audio callback or arms a real microphone.
 
 ## Build from a checkout
 
@@ -24,6 +24,21 @@ The last command opens a separate simulation library and synthetic host. Exit th
 The extensions suite runs 50 [OBS checks](../tests/ObsTests.cs) against a fake WebSocket server on loopback. It requires Node.js 22+ and free loopback port 47632. The VST3 build and packaging retrieve pinned interface headers on first use and check a fixed SHA-256 digest. The Stream Deck packaging command installs a pinned Elgato CLI under build. For the optional Windows ML comparison see [voice test requirements](Voices.md). FFmpeg with libopus and a Windows desktop speech recognizer enable the optional codec and dictation checks.
 
 Packaging creates `dist\RelaySetup.exe`, a portable ZIP and SHA256SUMS.txt. The Stream Deck plugin is separate and included in the hashes if built first. Build the installer from a clean checkout. The installer refuses a staging payload whose file list disagrees with its allowlist.
+
+## 0.8.8 muted microphone strip
+
+Build the current engine first. To repeat just the new [Potato workflow](Handbook.md#play-pads-while-your-mic-strip-is-muted), run the following from the root.
+
+```powershell
+.\native\tests\MutedStrip.ps1
+.\tests\StripRouteTests.ps1
+```
+
+- A simulated host exercises 131,526 combinations of routing, mute, solo, return levels and failed reads. A nonzero test signal on every B1 plane makes any dry leak during pad playback visible. The test compares over 11 million output samples, including the stop fade, private A1 preview and 17 fault cases.
+- The mixer suite compares more than 84 million samples across layouts and sample rates. It tests stale unmute requests, 64 concurrent exits and a full 1,024-trigger queue.
+- Controller and offscreen desktop tests cover consent, reconnect, cancellation of previously delayed pads, four languages, compact mode, microphone controls, App mute and explicit recovery. The remote browser fixture also checks the pads-only label and voice selector.
+
+The new checks need no live audio hardware. Receiving-app isolation with a muted physical strip, timing of real mixer updates and the result of losing the host still require supervised tests. An insert cannot maintain mute once the host stops calling it.
 
 ## 0.8.7 large libraries
 

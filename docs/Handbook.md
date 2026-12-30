@@ -2,12 +2,12 @@
 
 Start with headphones and a low monitor level. Pick **one** route below. If other people are listening, wait until you can test privately before enabling a send. Even with Relay disarmed, your existing mixer may still carry your microphone.
 
-[Download the Windows build](https://github.com/Slulisee/Relay/releases/tag/v0.8.7) · [Installation](#installation) · [Headphones only](#headphones-only) · [Voicemeeter Potato](#voicemeeter-potato) · [Windows with a virtual cable](#windows-with-a-virtual-cable) · [Troubleshooting](#troubleshooting)
+[Download the Windows build](https://github.com/Slulisee/Relay/releases/tag/v0.8.8) · [Installation](#installation) · [Headphones only](#headphones-only) · [Voicemeeter Potato](#voicemeeter-potato) · [Windows with a virtual cable](#windows-with-a-virtual-cable) · [Troubleshooting](#troubleshooting)
 
 ## Installation
 
 1. Use a Windows 11 x64 PC with desktop audio and .NET Framework 4.8 or later. Windows 10, Windows on ARM, macOS and Linux have no validated release. Windows N users may need the [Media Feature Pack](https://support.microsoft.com/en-us/windows/media-feature-pack-for-windows-n-8622b390-4ce6-43c9-9b42-549e5328e407).
-2. On the [release page](https://github.com/Slulisee/Relay/releases/tag/v0.8.7), expand **Assets** and get **RelaySetup.exe**. The GitHub source archives are for developers. The preview installer is unsigned. If Windows reports an unknown publisher, check the source and verify the download against **SHA256SUMS.txt**. Keep security controls in place.
+2. On the [release page](https://github.com/Slulisee/Relay/releases/tag/v0.8.8), expand **Assets** and get **RelaySetup.exe**. The GitHub source archives are for developers. The preview installer is unsigned. If Windows reports an unknown publisher, check the source and verify the download against **SHA256SUMS.txt**. Keep security controls in place.
 3. Double-click **RelaySetup.exe**. Choose whether to add a desktop shortcut, then **Install Relay**. It installs in `%LOCALAPPDATA%\Programs\Relay` for the current account and adds a Start menu entry. No mixer or driver is installed or reconfigured.
 4. For a portable copy, extract **Relay-Windows-x64.zip** to a writable folder and run **Relay.exe**. Keep the helper programs next to it. Both editions normally use the same local library.
 5. The first launch builds eight starter sounds locally. Press **F1** for the guide. The program opens disarmed. The upper **Connect** button opens **Audio setup**. The panel has a second **Connect** button to apply your route.
@@ -51,6 +51,20 @@ physical mic → Potato hardware input 1 → B1 → Relay voice + pads → B1 ma
 3. In Relay choose **Audio setup → Voicemeeter Potato → Connect**. Check the route and meter. No sound is sent by pressing a pad while disarmed. Try a pad's headphones icon first.
 4. Do the channel check below. When alone in a test session, choose **Enable B1**. Speak, trigger a short pad and stop it. Verify the app's input meter responds to each. Choose **Dispatch**, speak again, then **Clean**. A dry second voice usually means the mic was also routed directly to the chat or recording app.
 5. **B1 active** disarms Relay's live controls. **Disconnect** releases the insert and Potato continues running. **Stop sounds** stops pads and previews. It leaves the selected voice in place.
+
+### Play pads while your mic strip is muted
+
+Use this when you want to cue a sound in your headphones or play it into a call while your microphone stays muted. This feature is for **Potato**. You can try it without a mixer by running `Relay.exe --simulate`, connecting to the simulated Potato route and clicking **Mute test strip** in **Audio setup**. The simulation has its own library and no physical output.
+
+1. Mute **strip 1** in Potato. Leave its B1 assignment on and the A1 and B1 masters unmuted. Wait for **Mic strip muted** in Relay. Previous playback stops and the live voice resets.
+2. Click the **headphones** on Glass ping to preview on A1. You can stop here for private cueing. Keep monitor and desktop capture out of the call.
+3. For live pads, click **Preview only** to open **Audio setup**. Turn on **Allow pads with strip 1 muted** and confirm. Relay remembers this preference. The switch alone never sends a sound.
+4. Choose **Enable pads** and check for **B1 · Pads only**. Trigger a pad directly on the board or with a paired control. **Stop sounds** ends playback and leaves pads enabled. **Disarm pads** ends the session and turns on **App mute**.
+5. To speak again, verify **App mute**, unmute strip 1 in Potato, then choose **Unmute** in Relay when ready. Your clean mic can reach B1 immediately. Choose **Enable B1** separately to resume voice effects and live pads. In the simulator, use **Unmute test strip** in place of the Potato control.
+
+Voice effects, linked voices, speech delay, mic listening, recording, replay and live scenes or setlists are unavailable in this mode. If you only previewed, there is no automatic App mute when you unmute the strip. A master mute, device change or route fault may require a new connection. Check hardware mute before disconnecting.
+
+**Privacy limit.** Relay reads mixer changes at intervals. Its mute depends on the audio host continuing to run. Disconnecting or losing the host may restore your original mic. Use a hardware mic mute for private speech or the B1 master to silence the entire send, including pads. The muted-strip checks so far used simulated audio.
 
 ## Windows with a virtual cable
 

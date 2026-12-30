@@ -244,19 +244,46 @@ void Mixer::cleanup()noexcept {
     metrics.signal.publish(0,{});
     metrics.left=0;metrics.right=0;metrics.a1=0;metrics.b1=0;metrics.correlation=0;metrics.rate=0;metrics.frames=0;
 }
+void Mixer::invalidateSources()noexcept {
+    mix.cancel();phrase.cancel();history.cancel();silenceUntilReady=0;++voiceSerial;
+}
 void Mixer::changeFlags(uint64_t set,uint64_t clear,bool invalidate)noexcept {
     auto s=status.load();
+    const auto original=s;
+    const bool detach=!set&&clear==FlagMask;
+    bool reset;
     for(;;){
         auto next=(s&~clear)|set;
-        if(invalidate)next+=FlagMask+1;
+        reset=invalidate;
+        // A fault can win the CAS after an unmute request began. Never
+        // apply an old request to the new generation's mute latch.
+        if(!detach&&s!=original&&(s&Mute))next=(next&~Live)|Mute;
+        // Only armPads may enter this mode. Removing Route from a live
+        // microphone must never promote an existing clip to a direct pad.
+        if(!padsOnly(s)&&padsOnly(next)){
+            next&=~Live;reset=true;
+        }else if(padsOnly(s)&&(reset||!padsOnly(next))&&!detach){
+            // End the pad session and latch silence in the SAME transition.
+            // Only a subsequent unmute or a full detach can release the mic.
+            next=(next&~Live)|Mute;reset=true;
+        }
+        if(reset)next+=FlagMask+1;
         if(status.compare_exchange_weak(s,next))break;
     }
-    if(invalidate||(set&Mute)||(clear&(Live|Online|Route)))mix.cancel();
-    if(invalidate||(set&(Mute|Live))||(clear&(Headphones|Online|Route)))phrase.cancel();
-    if(invalidate){history.cancel();silenceUntilReady=0;++voiceSerial;}
+    if(reset){invalidateSources();return;}
+    if((set&Mute)||(clear&(Live|Online|Route)))mix.cancel();
+    if((set&(Mute|Live))||(clear&(Headphones|Online|Route)))phrase.cancel();
 }
 void Mixer::fail(Fault reason)noexcept {
     if(fault.exchange(reason)==NoFault)changeFlags(0,Online|Route|Live|Headphones,true);
+}
+bool Mixer::unmute(uint64_t expected)noexcept {
+    // A queued unmute must never release a newer emergency or route latch.
+    if(!(expected&Online)||padsOnly(expected)||fault.load())return false;
+    const auto disarmed=(expected&~(Mute|Live))+(FlagMask+1);
+    if(!status.compare_exchange_strong(expected,disarmed))return false;
+    invalidateSources();
+    return true;
 }
 bool Mixer::arm(const Options& current)noexcept {
     auto expected=status.load();
@@ -270,10 +297,32 @@ bool Mixer::arm(const Options& current)noexcept {
     if(!send(options,expected))return false;
     return status.compare_exchange_strong(expected,expected|Live);
 }
+bool Mixer::armPads(const Options& current)noexcept {
+    auto expected=status.load();
+    if((expected&FlagMask)!=(Online|Headphones)||fault.load()||!enabled.load()||
+       queue.pending()>=commandBudget)return false;
+    // The control owner is the only queue producer. The new epoch retires
+    // every old cue and effect before any fresh pad command can be issued.
+    auto armed=(expected|Live)+(FlagMask+1);
+    if(!status.compare_exchange_strong(expected,armed))return false;
+    invalidateSources();
+    Command options;options.op=Op::SetOptions;options.options=current;
+    if(send(options,armed)&&!fault.load()&&status.load()==armed)return true;
+    // Fail closed without overwriting a concurrent fault or a full detach.
+    const auto muted=((armed&~Live)|Mute)+(FlagMask+1);
+    if(status.compare_exchange_strong(armed,muted))invalidateSources();
+    return false;
+}
+static bool triggerAllowed(const Command& c,uint64_t state)noexcept {
+    if(c.play.preview)return !c.directPad&&(state&Headphones);
+    return c.directPad?padsOnly(state):has(state,Route|Live)&&!(state&Mute);
+}
 bool Mixer::send(Command c)noexcept {return send(c,status.load());}
 bool Mixer::send(Command c,uint64_t expectedState)noexcept {
     const auto flags=status.load();
     if(c.op==Op::BeginSchedule||epoch(flags)!=epoch(expectedState)||!(flags&Online))return false;
+    if(c.directPad&&c.op!=Op::Trigger)return false;
+    if(padsOnly(flags)&&(c.op==Op::Solo||c.op==Op::SceneRamp))return false;
     c.generation=epoch(flags);
     if(c.op==Op::Release||c.op==Op::StopId||c.op==Op::StopGroup){
         const ReleaseKey release{c.generation,c.op,c.id};
@@ -309,7 +358,7 @@ bool Mixer::send(Command c,uint64_t expectedState)noexcept {
     if(c.op==Op::SetVoice&&!c.voiceSerial)c.voiceSerial=voiceSerial.load();
     c.stop=stopRequest.load();
     if(c.op==Op::Trigger){
-        if(!c.play.clip || (c.play.preview ? !(flags&Headphones) : (!has(flags,Route|Live)||(flags&Mute))))return false;
+        if(!c.play.clip||!triggerAllowed(c,flags))return false;
         c.play.clip->refs.fetch_add(1,std::memory_order_relaxed);
     }
     if(c.op==Op::SetVoice&&c.voice.id&&(!has(flags,Route|Live)||(flags&Mute)))return false;
@@ -544,10 +593,20 @@ void Mixer::discardStale(uint64_t state)noexcept {
 }
 void Mixer::consume(uint64_t state)noexcept {
     auto& rack=session->rack;
-    if(epoch(state)!=lastEpoch){resetVoices();lastEpoch=epoch(state);}
+    if(epoch(state)!=lastEpoch){
+        resetVoices();lastEpoch=epoch(state);
+        awaitingPadOptions=padsOnly(state);
+        if(awaitingPadOptions){
+            settings={};settings.live=settings.local=0;
+            liveLevel=monitorLevel=0;
+        }
+    }
     // Freeze the ordinary batch before sampling emergency state. A fresh
     // press published during this pass cannot overtake the preceding release.
     const unsigned ordinary=std::min(commandBudget,queue.pending());
+    const unsigned pendingReleases=std::min(releaseBudget,releases.pending());
+    // A previous callback snapshot must never consume a fresh generation.
+    if(epoch(status.load())!=lastEpoch)return;
     const auto clean=cleanRequest.load();
     if(clean>appliedVoiceSerial){
         // A newer selection may have reached the previous consume pass after
@@ -563,7 +622,7 @@ void Mixer::consume(uint64_t state)noexcept {
         lastStop=stop;
     }
     ReleaseKey release;
-    for(unsigned i=0;i<releaseBudget&&releases.pop(release);++i){
+    for(unsigned i=0;i<pendingReleases&&releases.pop(release);++i){
         if(release.generation!=lastEpoch)continue;
         for(auto& s:slots)if(s.clip&&release.matches(s))fade(s);
     }
@@ -584,14 +643,14 @@ void Mixer::consume(uint64_t state)noexcept {
         }
         switch(c.op){
         case Op::Trigger:
-            if(c.stop!=lastStop || (c.play.preview?!(state&Headphones):(!(state&Live)||(state&Mute)))){
+            if(c.stop!=lastStop||!triggerAllowed(c,state)){
                 c.play.releaseClip();
             } else trigger(c.play);
             break;
         case Op::SetVoice:
             if(c.voiceSerial!=voiceSerial.load())break;
             if(c.adjustVoice&&(effect.id!=c.voice.id||silenceUntilReady.load()))break;
-            if(state&Live&&settings.channel){
+            if(has(state,Live|Route)&&!(state&Mute)&&settings.channel){
                 // A failed selection can freeze the previous rack and packets.
                 // A retry can reuse the same ID. The worker's global status may
                 // already say ready, so use the audio client's own pause latch.
@@ -617,6 +676,12 @@ void Mixer::consume(uint64_t state)noexcept {
                 effect={};voice->reset();rack.reset();
             }
             settings=c.options;
+            if(awaitingPadOptions){
+                // Do not ramp from pre-transition gains on the first press.
+                liveLevel=settings.live;
+                monitorLevel=settings.monitor?settings.local:0;
+                awaitingPadOptions=false;
+            }
             duckTarget=db(-settings.duckDb);
             break;
         case Op::Level:
@@ -769,19 +834,36 @@ void Mixer::processImpl(Block& b,int minimum)noexcept {
         attack=1-std::exp(-1.f/(sr*.010f));decay=1-std::exp(-1.f/(sr*.180f));
         duckTarget=db(-settings.duckDb);
     }
-    auto state=status.load();
+    const auto state=status.load();
+    const auto bytes=size_t(b.frames)*sizeof(float);
+    auto silenceB1=[&]()noexcept {
+        for(int p=mic;p<mic+8;p++)std::memset(b.write[p],0,bytes);
+    };
+    // The OUT insert can still contain speech even when the last control
+    // read reported a muted strip. Clear the complete bus before any DSP.
+    if(padsOnly(state))silenceB1();
     if(!enabled.load()||fault.load()!=NoFault||!(state&Online)){
-        if(epoch(state)!=lastEpoch){resetVoices();lastEpoch=epoch(state);}
+        if(epoch(state)!=lastEpoch){resetVoices();lastEpoch=epoch(state);awaitingPadOptions=padsOnly(state);}
         discardStale(state);
-        if(state&Mute)for(int p=mic;p<mic+8;p++)std::memset(b.write[p],0,b.frames*sizeof(float));
+        if(state&Mute)silenceB1();
         return;
     }
     consume(state);
     if(uint32_t(rehearsal)&&has(state,Online|Route|Headphones)&&!(state&(Mute|Live))&&state==status.load())
         phrase.push(rehearsal,b.write[mic],b.write[mic+1],b.frames,b.rate,phraseChannel.load());
+    // copy() has finished with the alias scratch. Preserve A1 program audio
+    // in case a mute or a pads-only transition arrives during this block.
+    if(state&Headphones)for(int p=0;p<2;p++)
+        std::memcpy(session->aliasScratch[p].data(),b.write[p],bytes);
     render(b,state);
     if(uint32_t(take)&&has(state,Online|Route|Live)&&!(state&Mute)&&state==status.load())
         mix.push(take,b.write[mic],b.write[mic+1],b.frames,b.rate);
+    const auto current=status.load();
+    if(current!=state&&((current&Mute)||padsOnly(current)||padsOnly(state))){
+        silenceB1();
+        if(state&Headphones)for(int p=0;p<2;p++)
+            std::memcpy(b.write[p],session->aliasScratch[p].data(),bytes);
+    }
 }
 float Mixer::interpolatedPeak(const float* plane,int frames,int channel,float peak)noexcept{
     const auto& previous=prior[channel];
@@ -915,14 +997,15 @@ bool Mixer::mixBatch(const Active& playing,int count,int frames,const SourceSpan
 void Mixer::render(Block& b,uint64_t state)noexcept {
     auto& rack=session->rack;
     float *l=b.write[mic],*r=b.write[mic+1],*a=b.write[0],*z=b.write[1];
-    const bool live=has(state,Live|Route)&&!(state&Mute);
+    const bool micLive=has(state,Live|Route)&&!(state&Mute);
+    const bool live=micLive||padsOnly(state);
     const bool phones=state&Headphones;
-    const bool locked=live&&silenceUntilReady.load()!=0;
-    const bool fx=live&&effect.id&&settings.channel&&!locked;
+    const bool locked=micLive&&silenceUntilReady.load()!=0;
+    const bool fx=micLive&&effect.id&&settings.channel&&!locked;
     const bool useRack=fx&&rack.running();
     const bool strict=effect.lock&&effect.id>=21&&effect.id<=24;
-    const bool center=live&&settings.center&&settings.channel;
-    const bool hear=live&&phones&&settings.listen&&settings.channel;
+    const bool center=micLive&&settings.center&&settings.channel;
+    const bool hear=micLive&&phones&&settings.listen&&settings.channel;
     const float step=1.f/releaseFrames;
     if((state&Route)&&!(state&Mute))history.push(l,r,b.frames,sr,settings.channel);
     float left=0,right=0,peak=0,local=0,ll=0,rr=0,lr=0,speech=0,pads=0;
@@ -1093,6 +1176,9 @@ void Mixer::render(Block& b,uint64_t state)noexcept {
     if(runningCount)publishTimelines(b.frames);
     if(state&Mute)for(int p=mic;p<mic+8;p++)std::memset(b.write[p],0,b.frames*sizeof(float));
     protect(l,r,b.frames,peak,touched);
+    // A verified monitor can remain attached to an unavailable mic strip.
+    // Report the actual pre-master mix independently of the input meters.
+    if(!(state&Route))left=right=speech=ll=rr=lr=0;
     metrics.left=left;metrics.right=right;
     metrics.b1=(state&Mute)?0:peak;metrics.a1=local;
     const float correlation=ll>0&&rr>0?clean(lr/std::sqrt(ll*rr)):0;

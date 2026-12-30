@@ -13,6 +13,7 @@ namespace Relay
         public double CaptureSeconds {get{return State.Recording?(time.ElapsedMilliseconds-recordAt)/1000d:0;}}
         internal bool PreparingCapture {get{return capturePending||CaptureReviewBusy;}}
         bool CaptureBlocked(){
+            if(!CanUseMic){Message(MutedStripNotice);return true;}
             if(closing||connecting||PreparingCapture||CheckingMix)return true;
             if(!HasCaptureReview)return false;
             Message("Review or discard your pending recording first.");
