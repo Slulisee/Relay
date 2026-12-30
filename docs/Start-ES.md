@@ -2,7 +2,7 @@
 
 Relay permite reproducir sonidos y cambiar tu voz. Para probarlo a solas basta con unos auriculares. Para enviar la mezcla al chat necesitas Voicemeeter Potato o un cable de audio virtual.
 
-[Descarga para Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.9.0) · [Manual en inglés](Handbook.md) · [Inicio](../README.md)
+[Descarga para Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.9.1) · [Manual en inglés](Handbook.md) · [Inicio](../README.md)
 
 ## Instalación
 
@@ -30,6 +30,18 @@ Cierra las llamadas y detén las emisiones. Deja la salida desactivada y pulsa *
 Si ambos canales llevan la misma señal de micrófono, elige el canal izquierdo. Si hay una advertencia de polaridad opuesta, usa un solo canal. Vuelve a comprobarlo tras cambiar el micrófono. **Comprobar B1** también muestra el nivel de entrada de Windows.
 
 **Parar sonidos** detiene los clips. El micrófono puede seguir abierto. Para tener privacidad, silencia el micrófono físico o la salida principal B1 de Potato. Si grabas el audio del escritorio, la grabación puede incluir las escuchas privadas.
+
+## Relay 0.9.1 · Recuperar la sesión tras un cierre inesperado
+
+**Silencia primero el micrófono en el propio dispositivo.** Sal de las llamadas y detén las emisiones. Si también falla el motor de audio o se reinicia Potato, la señal original del micrófono puede volver a B1.
+
+Si en Potato tenías activado el envío a B1, el modo de solo pads o la opción **Aplicación en silencio**, el motor de Relay mantiene B1 en silencio mientras siga funcionando y reciba audio válido de Potato.
+
+1. Vuelve a abrir la misma copia de Relay. Elige **Ajustes de audio → Recuperar en silencio**. Si falla, comprueba el micrófono original del canal 1, la asignación a B1 y los auriculares de A1. Mantén silenciado el micrófono físico y vuelve a intentarlo.
+2. Si prefieres cerrar la conexión, elige **Ajustes de audio → Desconectar** y confirma. Puedes hacerlo aunque falle la comprobación de la ruta. El micrófono original podría oírse de inmediato.
+3. Tras la recuperación, comprueba que siga activa la opción **Aplicación en silencio**. Al quitar el silencio, la voz puede volver a B1. Comprueba el canal en privado. Pulsa **Activar B1** por separado para volver a usar los pads y los efectos en directo.
+
+Si el envío a B1 estaba desactivado y la aplicación no estaba silenciada, Relay se desconecta. En **Audio Windows**, Relay cierra los flujos de audio. Revisa los dispositivos y pulsa **Conectar**. [Guía completa en inglés](Handbook.md#recover-after-a-desktop-crash)
 
 ## Relay 0.9.0 · Guardar los últimos segundos de una aplicación
 

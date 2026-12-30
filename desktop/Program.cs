@@ -73,6 +73,7 @@ namespace Relay
                 if(fake)root=Path.Combine(root,"Simulation");
                 var wpf=new Application{ShutdownMode=ShutdownMode.OnMainWindowClose};
                 var app=new Controller();
+                bool releaseConfirmed=false;
                 Forms.NotifyIcon tray=null;HotkeyService keys=null;
                 Drawing.Icon normal=null,recording=null;
                 RegisteredWaitHandle handler=null;
@@ -116,9 +117,12 @@ namespace Relay
                     main.StateChanged+=(s,e)=>{if(main.WindowState==WindowState.Minimized){app.CancelCheck(true);if(app.Settings.MinimizeToTray)main.Hide();}};
                     main.IsVisibleChanged+=(s,e)=>{app.Hidden=!main.IsVisible;if(app.Hidden)app.CancelCheck(true);};
                     main.Closing+=(s,e)=>{
-                        if((app.CheckMuteOnExit||app.State.Recording||app.CheckingMix)&&MessageBox.Show(main,
+                        releaseConfirmed=false;
+                        if(!(app.CheckMuteOnExit||app.State.Recording||app.CheckingMix))return;
+                        if(MessageBox.Show(main,
                             Loc.Text("Exit Relay? Recording will stop and any app mute will end. Voicemeeter may resume your original microphone."),
                             Loc.Text("Exit Relay"),MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)e.Cancel=true;
+                        else releaseConfirmed=true;
                     };
                     main.Loaded+=(s,e)=>app.Start();
                     main.Closed+=(s,e)=>{keys?.Dispose();keys=null;};
@@ -138,7 +142,7 @@ namespace Relay
                     handler?.Unregister(null);
                     if(tray!=null){tray.Visible=false;tray.Dispose();}
                     recording?.Dispose();normal?.Dispose();
-                    app.Shutdown();
+                    app.Shutdown(releaseConfirmed);
                 }
             }
         }

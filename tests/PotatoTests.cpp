@@ -284,9 +284,13 @@ void tests(){
     REQUIRE(failure.starts_with("ERR")&&running);
     send("DETACH");REQUIRE(!running&&identityOK&&actions>40);
     cout<<"PASS retained callback resources through failed unregister, successful retry, unrelated planes exact"<<endl;
+    c=make_unique<Controller>(false);
+    send("ATTACH");until([]{return dry.load();});REQUIRE(c->ownerExited()&&!running);
+    cout<<"PASS unarmed dry session tears down after client loss"<<endl;
     for(bool latch:{false,true}){
         c=make_unique<Controller>(false);
         send("ATTACH");send("ARM\t1");send("REPLAY\t5");
+        REQUIRE(c->recoverMuted("RECOVER\tVM").starts_with("ERR"));
         if(latch){send("MUTE\t1");until([]{return silenced.load();});}
         const auto before=nonzeroBlocks.load();
         atomic<int> active{0};
@@ -301,21 +305,41 @@ void tests(){
         }
         until([&]{return active==3;});
         auto ended=async(launch::async,[&]{return c->ownerExited();});
-        REQUIRE(ended.wait_for(chrono::seconds(3))==future_status::ready&&ended.get()!=latch);
+        REQUIRE(ended.wait_for(chrono::seconds(3))==future_status::ready&&!ended.get());
         for(auto& task:clients)task.get();
-        if(latch){
-            auto n=actions.load();
-            until([&]{return actions>=n+12;});
-            auto held=status();
-            REQUIRE(held[1]=="fault"&&held[5]=="0"&&held[6]=="1"&&held[23]=="0"&&held.at(31)=="1");
-            REQUIRE(silenced&&running&&identityOK&&nonzeroBlocks==before);
-            send("ARM\t1",false);send("MUTE\t0",false);send("DETACH",false);
-            REQUIRE(silenced);
-            send("QUIT");
+        auto n=actions.load();
+        until([&]{return actions>=n+12;});
+        const auto quiet=nonzeroBlocks.load();
+        const int opened=starts,closed=stops,freed=releases;
+        auto held=status();
+        REQUIRE(held[1]=="fault"&&held[5]=="0"&&held[6]=="1"&&held[23]=="0"&&held.at(31)=="1");
+        REQUIRE(silenced&&running&&identityOK&&(!latch||quiet==before));
+        send("ARM\t1",false);send("MUTE\t0",false);send("DETACH",false);send("RECOVER\tVM",false);
+        REQUIRE(c->recoverMuted("RECOVER\tWASAPI\tm\ta\tb").starts_with("ERR"));
+        auto claim=[&](bool ok){const auto r=c->recoverMuted("RECOVER\tVM");REQUIRE(ok?r=="OK":r.starts_with("ERR"));};
+        send("LOCK");claim(false);send("UNLOCK");
+        pauseClock();claim(false);
+        for(auto condition:{Extra,Moved,SwappedA1,Identity}){
+            state=condition;until([]{return !betweenBlocks;});claim(false);
+            REQUIRE(status().at(31)=="1");
         }
+        state=latch?StripMute:Normal;
+        claim(true);claim(false);
+        auto fresh=status();
+        REQUIRE(fresh[1]=="attached"&&fresh[5]=="0"&&fresh[6]=="1"&&fresh[23]=="0"&&
+                (latch?(fresh.size()==34&&fresh[31]=="0"&&fresh[32]=="1"):fresh.size()==31));
+        REQUIRE(!c->ownerExited());state=Normal;claim(true);
+        n=actions.load();until([&]{return actions>=n+18;});
+        REQUIRE(silenced&&running&&identityOK&&nonzeroBlocks==quiet);
+        REQUIRE(opened==starts&&closed==stops&&freed==releases);
+        send("MUTE\t0");until([]{return dry.load();});
+        REQUIRE(status().at(5)=="0");
+        send("ARM\t1");REQUIRE(status().at(5)=="1");
+        send("QUIT");
         REQUIRE(!running);
     }
-    cout<<"PASS owner loss under 3 concurrent control clients, ordinary teardown and retained eight-plane mute"<<endl;
+    cout<<"PASS three racing clients, armed and muted loss, two recoveries each, all eight B1 planes silent without unregistering"<<endl;
+    cout<<"PASS rejects invalid owner state, backend, lock, stopped clock, changed B1/A1 or identity and duplicate claims"<<endl;
 }
 }
 int main(){

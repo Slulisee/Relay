@@ -1,6 +1,6 @@
 # Build, tests and remaining work
 
-Relay 0.9.0 is a **Windows x64 preview**. Use these results as examples from specific runs. It has separate simulated-host and hardware tests. No test in the default build opens a real audio callback or arms a real microphone.
+Relay 0.9.1 is a **Windows x64 preview**. Use these results as examples from specific runs. It has separate simulated-host and hardware tests. No test in the default build opens a real audio callback or arms a real microphone.
 
 ## Build from a checkout
 
@@ -24,6 +24,31 @@ The last command opens a separate simulation library and synthetic host. Exit th
 The extensions suite runs 50 [OBS checks](../tests/ObsTests.cs) against a fake WebSocket server on loopback. It requires Node.js 22+ and free loopback port 47632. The VST3 build and packaging retrieve pinned interface headers on first use and check a fixed SHA-256 digest. The Stream Deck packaging command installs a pinned Elgato CLI under build. For the optional Windows ML comparison see [voice test requirements](Voices.md). FFmpeg with libopus and a Windows desktop speech recognizer enable the optional codec and dictation checks.
 
 Packaging creates `dist\RelaySetup.exe`, a portable ZIP and SHA256SUMS.txt. The Stream Deck plugin is separate and included in the hashes if built first. Build the installer from a clean checkout. The installer refuses a staging payload whose file list disagrees with its allowlist.
+
+## 0.9.1 recovery while muted
+
+After building the Release engine, run these checks from the project root. They use generated signals, private test processes and an in-memory Potato fixture. They do not connect to the installed mixer.
+
+```powershell
+.\tests\PotatoTests.ps1
+.\tests\EngineLifetimeTests.ps1 -UseBuiltEngine -Config Release
+python .\native\tests\OwnerWatch.py .\native\out\Release\RelayEngine.exe ([Security.Principal.WindowsIdentity]::GetCurrent().User.Value)
+.\tests\RecoveryUiTests.ps1 -NativeConfig Release
+```
+
+- The [Potato fixture](../tests/PotatoTests.cpp) checks disarmed shutdown and two recoveries after armed or muted desktop loss. Three clients issue concurrent requests. It checks all eight B1 planes for silence, verifies that the callback stays registered and rejects a stopped clock, changed routes, a locked session and duplicate claims.
+- The [lifetime test](../tests/EngineLifetimeTests.cs) starts actual desktop and engine test processes with simulated audio. It exercises normal shutdown, duplicate refusal and abrupt desktop exit. It checks the original engine process survives a second desktop loss while muted and requires a separate unmute and arm.
+- The [pipe test](../native/tests/OwnerWatch.py) races two new desktops, leaves 1,024 status replies queued on another connection and checks that stale commands cannot unmute or quit the replacement session. It repeats recovery after the winning process exits and tests a different executable path.
+- The [recovery UI test](../tests/RecoveryUiTests.ps1) checks the recovery panel in English, German, French and Spanish at 1,150 × 810 and 612 × 482. It checks accessible button names, the disconnect warning, cancelling release, recovery in the original process and confirmed disconnection. Add `-Frames` to save the offscreen views.
+- The [app replay UI test](../tests/AppReplayUiTests.cs) checks full and compact status text, tooltip and accessible help for route changes during recording. It exercises mute, faults and active voice states in four languages.
+
+For manual checks, follow [Recover after a desktop crash](Handbook.md#recover-after-a-desktop-crash). A surviving audio engine and valid callbacks are essential. These fixtures cannot demonstrate downstream privacy if the engine or mixer itself stops.
+
+### Measuring accessible search
+
+On one private, non-input Windows desktop the unmodified 0.9.0 package took about two seconds to accept **SetValue** or **Invoke** through both managed and native Windows UI Automation. A second observer still received at least 129 window replies and 129 search-value reads during each of ten automated actions. Disabling automatic focus or changing the client connection timeout to 250 ms left the delay in place.
+
+In two matched trials with 50,000 distinct files, the median time to find the expected enabled pad was 2,197 ms over 20 automated actions and 123 ms over 20 text or Escape messages sent directly to the focused private window. Both paths checked the result through UI Automation. Report the two paths separately. Neither tests a physical keyboard, a screen reader on the interactive desktop or the time when pixels reach the screen.
 
 ## 0.9.0 app replay
 

@@ -25,7 +25,7 @@ namespace Relay
         string Monitor {get{return S.Standalone?"monitor":"A1";}}
         readonly DockPanel chrome=new DockPanel();
         readonly Grid body=Columns(-1,0);
-        readonly TextBlock notice=T("",13,Muted), status=T("",13,Muted), detail=T("",12,Soft);
+        readonly TextBlock notice=T("",13,Muted), status=Loc.Raw("",13,Muted), detail=T("",12,Soft);
         readonly LevelMeter left=new LevelMeter("Left mic"), right=new LevelMeter("Right mic"), sendMeter=new LevelMeter("Broadcast"), cueMeter=new LevelMeter("Headphones",Lilac);
         readonly List<Button> favorites=new List<Button>();
         readonly List<string> messages=new List<string>();
@@ -126,7 +126,10 @@ namespace Relay
             setup=Btn("Audio setup",OpenRoutes,"link",Sheet,Muted,"Audio route and devices");
             Put(g,Space(setup,0),1).HorizontalAlignment=HorizontalAlignment.Left;
             arm=Btn("Connect",ToggleArm,"mic",Mint,MintInk);
-            mute=Btn("Mute B1",()=>app.Mute(!Live.Muted),"mute",Tile,Ink,"Mute the app's output while the engine is connected");
+            mute=Btn("Mute B1",()=>{
+                if(app.HasRetainedMute)OpenRoutes();
+                else app.Mute(!Live.Muted);
+            },"mute",Tile,Ink);
             pin=Btn("",()=>{S.Topmost=!S.Topmost;Topmost=S.Topmost;app.ApplySettings();UpdateStatus(true);},"pin",Clear,Muted,"Always on top");
             miniBtn=Btn("",ToggleCompact,"compact",Clear,Muted,"Toggle compact board  ·  Ctrl+M");
             settingsBtn=Btn("",OpenSettings,"tune",Clear,Muted,"Mixer and preferences");
@@ -288,10 +291,13 @@ namespace Relay
                     Look(arm,label,s.Armed?"check":"mic",s.Armed?MintDim:Ink,s.Armed?Mint:Bg);
                     Loc.Tip(arm,s.Armed?"Disarm live playback and restore the original mic":"Connect and enable live sound separately");
                 }
-                Look(mute,compact?"":(s.Muted?"Unmute":"Mute "+outName),s.Muted?"mic":"mute",s.Muted?RedDim:Tile,s.Muted?Red:Ink);
-                Ui.Name(mute,s.Muted?"Unmute":"Mute "+outName);
-                mute.IsEnabled=s.Attached||s.Muted;
-                mute.Width=compact?40:Double.NaN;
+                bool recovery=app.HasRetainedMute;
+                string action=recovery?"Audio setup":s.Muted?"Unmute":"Mute "+outName;
+                Look(mute,compact&&!recovery?"":action,recovery?"link":s.Muted?"mic":"mute",s.Muted?RedDim:Tile,s.Muted?Red:Ink);
+                Ui.Name(mute,action);
+                Loc.Tip(mute,recovery?Controller.RecoveryNotice:"Mute the app's output while the engine is connected");
+                mute.IsEnabled=recovery||s.Attached||s.Muted;
+                mute.Width=compact&&!recovery?40:Double.NaN;
                 Look(setup,s.Simulated?"Simulation":S.Standalone?"Windows audio":"Potato", "link",Sheet,s.Attached?Mint:Ink);
                 previousVoice=s.Voice;
                 foreach(var b in favorites)
@@ -363,30 +369,67 @@ namespace Relay
             if(reportRoute){status.ClearValue(AutomationProperties.NameProperty);Ui.Announce(status);}
             UpdateTiles();
         }
+        // A setlist caption has one fixed label followed by its user's name.
+        // Leave the entire name literal, including separators and command words.
+        static string PerformanceCaption(string value)
+        {
+            int split=value.IndexOf(" · ",StringComparison.Ordinal);
+            return split<0?Loc.Text(value):Loc.Text(value.Substring(0,split))+value.Substring(split);
+        }
         void UpdateTransport()
         {
             var s=Live;
-            string current=RouteFault?(s.Muted?"App mute · Route fault":"Route fault"):s.Muted?"App mute":!s.Attached?"Audio disconnected":
-                StripMuted?(s.Simulated?"Simulation · ":"")+(s.PadsOnly?"B1 · Pads only":"Mic strip muted"):
-                s.Armed?(s.Simulated?"Test • ":"")+VoiceName(s.Voice)+"   ·   "+(HeadphonesOnly?"Headphones only":S.Standalone?"Output active":"B1 active"):"Clean mic   ·   Pads disarmed";
-            if(s.Preview)current+="   ·   Preview";
-            if(s.Playing>0)current+="   ·   "+s.Playing+" playing";
-            if(app.RunningScene!=null)current+="   ·   "+(app.PrivateScene?"Rehearsal":"Scene")+" · "+app.RunningScene.Name;
-            if(app.ActiveSetlist!=null)current=app.PerformanceTitle+"   ·   "+current;
-            if(app.InPhrase)current=Loc.Text(app.PhraseCapturing?"Recording phrase":"Try my voice")+"   ·   "+current;
-            else if(app.CheckingMix)current="●  "+Loc.Text("Mix check")+"    "+Time(app.CheckSeconds)+"   ·   "+current;
-            if(s.Recording&&!app.AppReplayActive)current=(s.Loopback?"●  Recording app   ":"●  Recording mic   ")+Time(app.CaptureSeconds)+"   ·   "+current;
-            if(!RouteFault&&!s.Muted&&!StripMuted&&!String.IsNullOrEmpty(s.Activity)&&(s.Busy||s.Playing>0))current=s.Activity+"   ·   "+current;
+            const string dot=" · ";
+            string route;
+            if(RouteFault)route=(s.Muted?Loc.Text("App mute")+dot:"")+Loc.Text("Route fault");
+            else if(s.Muted)route=Loc.Text("App mute");
+            else if(!s.Attached)route=Loc.Text("Audio disconnected");
+            else if(StripMuted)route=(s.Simulated?Loc.Text("Simulation")+dot:"")+
+                (s.PadsOnly?"B1"+dot+Loc.Text("Pads only"):Loc.Text("Mic strip muted"));
+            else if(s.Armed){
+                string output=Loc.Text(HeadphonesOnly?"Headphones only":S.Standalone?"Output active":"B1 active");
+                route=(s.Simulated?Loc.Text("Simulation")+(compact&&S.Standalone?"\n":dot):"")+Loc.Text(VoiceName(s.Voice))+dot+output;
+            }else{
+                // Resolve the complete phrase before adding other captions.
+                route=Loc.Text("Clean mic   ·   Pads disarmed");
+                if(compact)route=route.Replace("   ·   ",dot);
+            }
+
+            string capture="";
+            string Elapsed(double seconds)=>seconds.ToString("0.0",CultureInfo.GetCultureInfo(Loc.Current))+" s";
+            if(app.AppReplayActive)capture="● "+Loc.Text("App replay")+" "+app.AppReplaySeconds+" s";
+            else if(s.Recording)capture=Loc.Text(s.Loopback?"●  Recording app":"●  Recording mic")+" "+Elapsed(app.CaptureSeconds);
+            else if(app.InPhrase)capture=Loc.Text(app.PhraseCapturing?"Recording phrase":"Try my voice");
+            else if(app.CheckingMix)capture="● "+Loc.Text("Mix check")+" "+Elapsed(app.CheckSeconds);
+
+            string playback=s.Preview?Loc.Text("Preview"):"";
+            if(s.Playing>0)playback+=(playback==""?"":dot)+Loc.Text(s.Playing+" playing");
+            var scene=app.RunningScene;
+            string extra="";
+            if(scene!=null)extra=Loc.Text(app.PrivateScene?"Rehearsal":"Scene")+dot+scene.Name;
+            else if(app.ActiveSetlist!=null)extra=PerformanceCaption(app.PerformanceTitle);
+            if(!RouteFault&&!s.Muted&&!StripMuted&&!String.IsNullOrEmpty(s.Activity)&&(s.Busy||s.Playing>0))
+                extra+=(extra==""?"":dot)+Loc.Text(s.Activity);
+            if(app.Offline.Paused)extra+=(extra==""?"":dot)+Loc.Text("Background work paused");
+
+            string attention="";
+            bool stalled=s.Neural==2&&s.Voice>=21&&s.Voice<=24&&s.Armed&&!s.Muted&&!StripMuted&&!RouteFault;
+            if(stalled)attention=Loc.Text(S.VoiceLock?"Voice paused":"Radio fallback")+(compact?"\n":dot)+Loc.Text("reselect to retry");
             int remaining=app.TalkRemaining;
-            if(remaining>0&&s.Armed&&!s.Muted&&!StripMuted&&!s.Recording&&!app.CheckingMix)
-                current=Loc.Text("Hold talk")+" · "+((remaining+24)/25*25)+" ms   ·   "+current;
-            if(app.Offline.Paused)current+="   ·   "+Loc.Text("Background work paused");
-            bool stalled=s.Neural==2&&s.Voice>=21&&s.Voice<=24&&s.Armed&&!s.Muted&&!StripMuted;
-            if(stalled)current=(S.VoiceLock?"Voice paused":"Radio fallback")+" · reselect to retry    "+current;
-            if(app.AppReplayActive)current="● "+Loc.Text("App replay")+" "+app.AppReplaySeconds+" s   ·   "+current;
+            if(remaining>0&&s.Armed&&!s.Muted&&!StripMuted&&!RouteFault&&!app.CheckingMix)
+                attention=Loc.Text("Hold talk")+dot+((remaining+24)/25*25)+" ms"+(attention==""?"":"\n"+attention);
+
+            // Never put a long title before the live route or recording indicator.
+            string current=capture==""?route:capture+"\n"+route;
+            if(attention!="")current+="\n"+attention;
+            if(playback!="")current+="\n"+playback;
+            if(extra!="")current+=(playback==""?"\n":dot)+extra;
             if(current!=previousStatus)
             {
-                previousStatus=current;status.Text=current;Loc.Tip(status,current);
+                previousStatus=current;status.Text=current;
+                status.ToolTip=current;
+                AutomationProperties.SetHelpText(status,current);
+                Ui.Show(detail,!compact&&current.IndexOf('\n')<0);
                 status.Foreground=B(RouteFault||s.Muted||s.Recording||s.Loopback||app.AppReplayActive||app.CheckingMix?Red:stalled||StripMuted&&!s.PadsOnly?Gold:s.Armed?Mint:Ink);
             }
         }
@@ -444,8 +487,12 @@ namespace Relay
             Ui.Show(settingsBtn,!compact);Ui.Show(voiceArea,!compact&&S.QuickVoices);Ui.Show(tools,!compact);
             Ui.Show(routeBar,!compact);Ui.Show(meters,!compact&&S.ShowMeters&&w>800);
             header.Padding=compact?new Thickness(11,7,11,6):new Thickness(25,18,23,14);
+            arm.MinWidth=compact?136:40;
             transport.Padding=compact?new Thickness(12,5,12,5):new Thickness(25,11,25,13);
-            Ui.Show(nowPlaying,!compact||w>=540);Ui.Show(detail,!compact);Ui.Show(undo,w>1110);Ui.Show(speech,!rail&&w>1050);Ui.Show(selectPads,w>793);
+            status.FontSize=compact?13:14;
+            stop.Padding=new Thickness(compact?5:13,0,compact?5:13,0);
+            Ui.Show(nowPlaying,!compact||w>=540);Ui.Show(detail,!compact&&status.Text.IndexOf('\n')<0);
+            Ui.Show(undo,w>1110);Ui.Show(speech,!rail&&w>1050);Ui.Show(selectPads,w>793);
             Ui.Show(star,!rail&&w>900);Ui.Show(shuffle,w>790);Ui.Show(hotkeys,!rail&&w>720);
             Ui.Show(soundCount,w>1030);Ui.Show(record,!rail&&w>700||Live.Recording||Live.Loopback||app.AppReplayActive||app.HasCaptureReview);
             boardBtn.MaxWidth=w>1080?218:w>820?175:138;

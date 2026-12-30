@@ -47,57 +47,85 @@ namespace Relay
             await Wait(()=>app.State.Playing==1,"loop started");
             return app;
         }
-        static async Task Crash(string root,string tag,bool muted){
-            var app=await Live(root,tag);
-            if(muted){app.Mute(true);await Wait(()=>app.State.Muted,"mute latched");}
+        static async Task<Controller> Held(string root){
+            var app=Open(root);
+            await Wait(()=>app.TestRetained&&app.State.Muted,"recognize previous mute");
+            Check(!app.State.Armed&&!app.State.Attached&&app.CheckMuteOnExit,"no blind readoption");
+            return app;
+        }
+        static async Task Claim(Controller app,int pid){
+            Check(!await app.ConnectAsync(),"Connect must never drop the previous mute");
+            Check(await app.RecoverMutedAsync(),"in-place recovery");
+            Check(!await app.RecoverMutedAsync(),"already adopted");
+            using(var p=app.TestEngine)Check(pid==p.Id,"original process was replaced");
+            var s=await app.TestStatus();
+            Check(s[1]=="attached"&&s[5]=="0"&&s[6]=="1"&&s[11]=="0"&&s[12]=="0"&&s[13]=="0"&&
+                s[16]==""&&s[23]=="0"&&app.State.Muted&&!app.Settings.Listen&&!app.TestRetained,"stale live state");
+        }
+        static async Task Crash(string root,string mode){
+            Controller app;
+            if(mode=="recover"){
+                app=await Held(root);
+                using(var p=app.TestEngine)await Claim(app,p.Id);
+            }else{
+                app=await Live(root);
+                if(mode=="muted"){app.Mute(true);await Wait(()=>app.State.Muted,"mute latched");}
+                if(mode=="dry"){await app.ArmAsync(false);await Wait(()=>!app.State.Armed,"disarm");}
+            }
             using(var p=app.TestEngine)Console.WriteLine(p.Id);
             Console.Out.Flush();
-            // The test owner exits abruptly, without controller shutdown.
             await Task.Run(()=>Console.ReadLine());
             app.TestQueueBurst();
             Environment.Exit(0);
         }
-        static async Task OwnerLoss(bool muted){
-            string root=NewFolder(),tag=NewTag();
+        static async Task<Process> EndOwner(string root,string mode){
             var info=new ProcessStartInfo(Path.Combine(Folder,"EngineLifetimeTests.exe"),
-                (muted?"muted":"live")+" \""+root+"\" "+tag){
+                mode+" \""+root+"\" run"){
                 UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true
             };
             using(var owner=Process.Start(info)){
                 var line=owner.StandardOutput.ReadLineAsync();
-                Check(await Task.WhenAny(line,Task.Delay(16000))==line,"fixture owner startup");
-                using(var child=Process.GetProcessById(Int32.Parse(await line))){
-                    owner.StandardInput.WriteLine();owner.StandardInput.Flush();
-                    Check(owner.WaitForExit(4500),"fixture owner exit");
-                    if(!muted){
-                        await Wait(()=>child.HasExited,"unmuted orphan must exit");
-                        Console.WriteLine("PASS active owner loss ends engine and looping audio");
-                    }else{
-                        await Task.Delay(240);
-                        Check(!child.HasExited,"muted insert must survive owner loss");
-                        using(var probe=new Link("-test-"+tag,child)){
-                            var s=await probe.Send("STATUS");
-                            Check(s.Length>=32&&s[31]=="1"&&s[6]=="1"&&s[5]=="0"&&s[11]=="0"&&s[23]=="0","retained state");
-                            foreach(var lineCmd in new[]{"ARM\t1","MUTE\t0","DETACH"}){
-                                bool refused=false;
-                                try{await probe.Send(lineCmd.Split('\t').Cast<object>().ToArray());}
-                                catch(InvalidOperationException){refused=true;}
-                                Check(refused,"retained helper must reject "+lineCmd);
-                            }
-                        }
-                        Console.WriteLine("PASS lost owner preserves mute, rejects unmute, re-arm and detach");
+                Check(await Task.WhenAny(line,Task.Delay(16000))==line&&await line!=null,"fixture owner startup");
+                var child=Process.GetProcessById(Int32.Parse(await line));
+                owner.StandardInput.WriteLine();owner.StandardInput.Flush();
+                Check(owner.WaitForExit(4500)&&owner.ExitCode==0,"fixture owner exit");
+                return child;
+            }
+        }
+        static async Task OwnerLoss(string mode){
+            string root=NewFolder();
+            using(var child=await EndOwner(root,mode)){
+                try{
+                    if(mode=="dry"){
+                        await Wait(()=>child.HasExited,"unarmed orphan must exit");
+                        Console.WriteLine("PASS disarmed owner loss ends engine");
+                        return;
                     }
-                    var reopened=Open(root);
+                    var first=await Held(root);
                     try{
-                        if(muted){
-                            await Wait(()=>reopened.TestRetained&&reopened.State.Muted,"recognize previous mute");
-                            Check(!reopened.State.Armed&&!reopened.State.Attached,"no blind readoption");
-                            Check(await reopened.ConnectAsync(),"explicit reconnect after confirmed mute");
-                            Check(child.HasExited&&!reopened.State.Muted,"previous mute closed only on explicit reconnect");
-                        }else await Wait(()=>reopened.State.Phase=="ready","reopen after lost owner");
-                        var s=await reopened.TestStatus();
-                        Check(s[5]=="0"&&s[11]=="0"&&s[12]=="0"&&s[13]=="0","no replay after recovery");
+                        Check(!child.HasExited,"insert must survive owner loss");
+                        var s=await first.TestStatus();
+                        Check(s.Length>=32&&s[31]=="1"&&s[6]=="1"&&s[5]=="0"&&s[11]=="0"&&s[23]=="0","retained state");
+                        Check(!await first.Send("MUTE",0)&&!await first.Send("ARM",1)&&!await first.Send("DETACH")&&
+                            !await first.Send("RECOVER","WASAPI","m","a","b"),"reject old control or wrong mode");
+                    }finally{first.Shutdown();}
+                    Check(!child.HasExited,"unconfirmed close released prior mute");
+                    using(var again=await EndOwner(root,"recover"))
+                        Check(child.Id==again.Id&&!child.HasExited,"second crash retained same helper");
+                    var reopened=await Held(root);
+                    try{
+                        await Claim(reopened,child.Id);
+                        reopened.Mute(false);
+                        await Wait(()=>!reopened.State.Muted,"explicit unmute");
+                        Check(!reopened.State.Armed&&reopened.State.Playing==0,"unmute resumed playback");
+                        Check(await reopened.ArmAsync(true),"new arm");
+                        await Wait(()=>reopened.State.Armed,"new arm visible");
                     }finally{reopened.Shutdown();}
+                    Check(child.WaitForExit(3000),"adopted engine shutdown");
+                    Console.WriteLine("PASS "+mode+" loss twice, same process, no restored sounds, separate unmute and arm");
+                }finally{
+                    // Only the engine this fixture launched in its unique library.
+                    if(!child.HasExited){child.Kill();child.WaitForExit(2500);}
                 }
             }
         }
@@ -189,7 +217,7 @@ namespace Relay
                 Check(!reopened.State.Armed&&!reopened.State.Attached&&reopened.State.Playing==0,"ordinary reopen disarmed");
             }finally{reopened.Shutdown();}
             Console.WriteLine("PASS normal active shutdown and immediate disarmed reopen");
-            await Duplicate();await OwnerLoss(false);await OwnerLoss(true);
+            await Duplicate();await OwnerLoss("dry");await OwnerLoss("live");await OwnerLoss("muted");
             Console.WriteLine("PASS both owner-loss paths require fresh action and restore no live content");
         }
         [STAThread] public static int Main(string[] args){
@@ -198,7 +226,7 @@ namespace Relay
             int result=1;
             dispatcher.BeginInvoke(new Action(async()=>{
                 try{
-                    if(args.Length==3)await Crash(args[1],args[2],args[0]=="muted");else await Run();
+                    if(args.Length==3)await Crash(args[1],args[0]);else await Run();
                     result=0;
                 }catch(Exception e){Console.Error.WriteLine(e);}
                 finally{dispatcher.BeginInvokeShutdown(DispatcherPriority.Background);}

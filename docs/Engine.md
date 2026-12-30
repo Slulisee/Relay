@@ -66,6 +66,8 @@ python .\native\tests\MixTake.py ([Security.Principal.WindowsIdentity]::GetCurre
 .\native\tests\MutedStrip.ps1
 .\tests\PotatoTests.ps1
 .\tests\EngineLifetimeTests.ps1 -UseBuiltEngine -Config Test
+python .\native\tests\OwnerWatch.py .\native\out\Test\RelayEngine.exe ([Security.Principal.WindowsIdentity]::GetCurrent().User.Value)
+.\tests\RecoveryUiTests.ps1 -NativeConfig Test
 ```
 
 [Performance tests](../native/tests/PerformanceTests.inl) compare the optimized mixer against its scalar reference over 2,250 deterministic blocks at 44.1, 48 and 96 kHz, including odd frame counts, independent sends, crossfades, limiter behavior, requests to stop and changes in gain. The check compares all 64 output planes bit for bit and instruments ordinary and aligned C++ allocation and deletion on the calling thread. Ring tests also cross two stream wraps.
@@ -134,11 +136,23 @@ Stop keeps the session armed. Disarming, muting, restoring the strip, locking Wi
 
 ### If the desktop closes unexpectedly
 
-The desktop starts its engine with `--owner <PID>`. The helper waits on the desktop's Windows process handle. If the desktop exits abruptly, the helper disarms, clears sends and recording state, and normally exits. An existing app mute or an armed pads-only session retains the callback with all eight B1 planes zeroed on a valid Potato stream. The retained helper accepts STATUS, HEALTH and QUIT. **Mute your physical input or Potato master before reconnecting, disconnecting or quitting.** These actions can release app mute and restore the usual mic path. Reconnecting starts a fresh, disarmed helper without old pads.
+The [owner watcher](../native/OwnerWatch.h) observes the Windows process handle for the desktop that launched the engine with `--owner <PID>`. The desktop can be busy, minimized or unresponsive without triggering recovery. Once the process exits unexpectedly, the [controller](../native/Commands.cpp) stops sounds, invalidates playback and recording state and disarms output.
 
-The [desktop](../desktop/Controller.cs) records the child process ID and start time in an exclusive file in its data directory. Recovery checks the executable path and retained state. Each [pipe connection](../desktop/Link.cs) verifies the server PID before sending commands. A separately launched command-line engine keeps its independent lifetime. Close that client before starting the desktop.
+| State at owner loss | Engine behavior |
+|---|---|
+| Potato with ordinary B1 output armed, pads-only output armed or app mute set | Keep the OUT callback registered, latch app mute and silence all eight B1 planes on valid blocks. Report `fault`, armed 0, mute 1 and owner lost 1. |
+| Potato disarmed with app mute off | Disconnect and exit. Potato can continue passing the original microphone. |
+| Windows audio, even when armed or muted | Close the WASAPI streams and exit. Reopen through a normal connection. |
 
-The [Potato fixture](../tests/PotatoTests.cpp) uses an in-memory 64-plane callback to check routing, rapid re-arm, and retained mute under three concurrent control clients. The [desktop lifecycle tests](../tests/EngineLifetimeTests.cs) use isolated simulated engines and real child processes to check normal shutdown, duplicate refusal, abrupt desktop loss and explicit recovery.
+**The surviving engine must still receive valid callbacks.** Losing the engine itself, stopping Potato, losing the stream or releasing the insert can expose the dry mic. Use a hardware mic mute before attempting [recovery](Handbook.md#recover-after-a-desktop-crash). Detection and callback scheduling take time.
+
+The [desktop](../desktop/Controller.cs) records the child process ID and start time in an exclusive file in its data directory. Each [pipe connection](../desktop/Link.cs) verifies the server PID. The watcher identifies the calling process from the pipe, retains a process handle and checks its Windows session. In an ordinary owned session the executable must be the matching Relay desktop. An independently launched command-line engine has its own lifetime.
+
+The [recovery panel](../desktop/UI/RecoveryPanel.cs) offers **Recover while muted** and **Disconnect**. Recovery asks the surviving engine to accept a new desktop from the same executable path. The watcher allows a single claim on a fresh connection. Connections from the previous session cannot issue controls after the handoff. A failed claim leaves recovery available. The engine requires an unlocked session, a new callback after the request and a fresh Potato check with the same mic, B1 and A1 identities. Strip 1 can be muted if the rest of the route is valid.
+
+On success the engine clears cached clips, keeps the callback in place and reports attached, muted and disarmed. The [new desktop](../desktop/Recovery.cs) verifies status and input identity before restoring controls. Unmute and arm remain separate operations. A confirmed **Disconnect** can release a held insert even when the route cannot pass recovery. The [recovery tests](Testing.md#091-recovery-while-muted) exercise these transitions with generated audio.
+
+### Windows audio
 
 The [Windows adapter](../native/standalone/Standalone.cpp) uses shared-mode WASAPI. It maps mic, local monitor and optional render output onto the same mixer planes. With no destination selected, the app provides local playback only. To use the processed sound as an input in other programs, an appropriate render-to-capture bridge must already exist, and the receiving program must choose its capture endpoint. Relay does not install a virtual microphone driver. Matching render and monitor destinations are rejected. Keep speakers and capture paths isolated to prevent feedback.
 
@@ -183,6 +197,7 @@ For a synthetic pads-only check, use a unique `--fake-test` tag. Send `ATTACH`, 
 | Command and ordered fields | Behavior |
 |---|---|
 | STATUS | Read the status record below. |
+| RECOVER VM | Request ownership of an interrupted Potato session from a new matching desktop. Requires the retained mute and a fresh, verified route. Success keeps the current callback muted and output disarmed. |
 | INPUTID | Returns OK and a 64-character hexadecimal SHA-256 token for the backend and verified capture endpoint. Muting strip 1 preserves its physical identity. Simulation and WASAPI with input `none` use fixed inputs to this calculation. |
 | SIMSTRIP 0/1 | Attached, unlocked simulation only. Set the synthetic strip to unmuted or muted and force a route check. This never changes Potato. |
 | HEALTH | Version 1 record. After OK and version come the recent attachment's observed callback count, histogram median, p99 and p99.9 upper bounds in microseconds, period misses, dropped plays, queue overflows, live guard gain, B1 master gain in dB, bus EQ flag, mic correlation, rate and frames. Standalone reports −1 for the unavailable EQ flag. |
@@ -231,7 +246,7 @@ STATUS reports these tab-delimited fields at zero-based positions.
 | 27 | Comma-separated playheads. Each record is `token:position:frames:flags:level:fadeMs`. Position and duration use the trimmed 48 kHz timeline. Flags sum 1 paused, 2 looping, 4 preview, 8 solo, 16 fading. Level is the target multiplier in thousandths. Fade time remaining rounds up to whole milliseconds. Empty when idle. |
 | 28 | Cumulative plays refused at capacity, also included in the dropped instance count. |
 | 29–30 | Session interruption count and current lock state. |
-| 31 | Optional. 1 means the desktop owner was lost. 0 precedes the muted-strip fields. |
+| 31 | Optional. 1 means the engine is holding the interrupted Potato session after desktop owner loss. 0 precedes the muted-strip fields. |
 | 32 | Optional. 1 means attached with strip 1 muted and the remaining route verified. |
 | 33 | Optional. Unsigned decimal pads-only session token, or 0 when disarmed. Copy the exact string into PLAYPADS. |
 

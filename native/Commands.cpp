@@ -231,21 +231,54 @@ std::string Controller::onControl(std::packaged_task<std::string()> task){
     return result.get();
 }
 bool Controller::ownerExited(){
-    // Serialize the decision with mute and attachment changes. A retained
-    // muted insert serves status and explicit shutdown only.
+    // Keep an active Potato insert in place. Unregistering it would expose
+    // the dry bus to callers. A Windows audio stream owns no such insert.
     return onControl(std::packaged_task<std::string()>([this]() -> std::string {
         ownerGone=true;
-        mixer.changeFlags(0,Online|Route|Live|Headphones,true);
+        const bool hold=attached&&!windowsMode&&!quitting&&(mixer.status.load()&(Live|Mute));
+        mixer.changeFlags(hold?uint64_t(Mute):0ULL,Online|Route|Live|Headphones,true);
         mixer.stopSounds();
-        if(attached&&(mixer.status.load()&Mute)){
+        if(hold){
+            ++interruptions;
+            stagedVoice.clear();stagedSerial=0;cutTicket=0;
+            settings=Options{};selectedChannel=0;
             phase="fault";
-            note="The previous Relay session is muted. Reconnect after muting your hardware microphone.";
+            note="Previous session interrupted. Recover while muted in Audio setup.";
             return "hold";
         }
         quitting=true;
         close();
         return "exit";
     }))=="exit";
+}
+std::string Controller::recoverMuted(const std::string& request){
+    // Called only by the authenticated owner watcher. A fresh clock edge
+    // must arrive *after* the request, without blocking the control thread.
+    try{
+        require(request=="RECOVER\tVM","Recovery requires the previous Potato route.");
+        const auto first=count();
+        const auto until=GetTickCount64()+180;
+        while(count()==first&&GetTickCount64()<until)Sleep(4);
+        return onControl(std::packaged_task<std::string()>([this,first]() -> std::string {
+            auto state=mixer.status.load();
+            require(ownerGone&&!quitting&&attached&&!windowsMode&&!locked&&phase=="fault"&&
+                    mixer.enabled.load()&&(state&FlagMask)==Mute,"No interrupted Potato session is ready.");
+            require(first!=count()&&!mixer.fault.load(),"Check the Potato audio clock before recovery.");
+            auto check=vm.poll(true);
+            require(check.phones&&!check.identities.empty()&&check.identities==route.identities,
+                    "Restore the previous B1 and A1 route before recovery.");
+            auto message=check.note;
+            while(!cache.empty())discard(cache.begin()->first);
+            const auto next=(epoch(state)+FlagMask+1)|Mute|Online|Headphones|(check.verified?uint64_t(Route):0ULL);
+            require(!mixer.fault.load()&&mixer.status.compare_exchange_strong(state,next),
+                    "The audio route changed during recovery.");
+            route=std::move(check);note=std::move(message);
+            lastCallback=count();lastTick=GetTickCount64();
+            phase="attached";ownerGone=false;
+            return "OK";
+        }));
+    }catch(const std::exception& e){return "ERR\t"+field(e.what());}
+    catch(...){return "ERR\tRecovery failed.";}
 }
 std::string Controller::endMix(const std::string& path,uint64_t flags){
     std::unique_lock lock(mixExport,std::try_to_lock);
@@ -696,6 +729,12 @@ std::string Controller::dispatch(const Args& a,std::unique_ptr<Clip>& incoming,u
         arity(1);return health(1);
     }
     if(op=="QUIT"){arity(1);auto r=close();if(r=="OK")quitting=true;return r;}
+    if(op=="LOCK"||op=="UNLOCK"||op=="SUSPEND"){
+        arity(1);
+        if(op!="SUSPEND")locked=op=="LOCK";
+        if(locked||op=="SUSPEND"){++interruptions;mixer.changeFlags(0,Live,true);mixer.stopSounds();}
+        return "OK";
+    }
     require(!ownerGone,"The previous Relay session is muted. Reconnect to continue.");
     require(!quitting,"Engine closing");
     const auto interrupted="Playback interrupted. Try again.";
@@ -727,12 +766,6 @@ std::string Controller::dispatch(const Args& a,std::unique_ptr<Clip>& incoming,u
                    (op=="PHRASE"&&a.size()>1&&a[1]=="PLAY")))
         return string("ERR\t")+interrupted;
     if(op=="PHRASE")return tryPhrase(a);
-    if(op=="LOCK"||op=="UNLOCK"||op=="SUSPEND"){
-        arity(1);
-        if(op!="SUSPEND")locked=op=="LOCK";
-        if(locked||op=="SUSPEND"){++interruptions;mixer.changeFlags(0,Live,true);mixer.stopSounds();}
-        return "OK";
-    }
     if(op=="SIMSTRIP"){
         arity(2);
         require(simulated&&attached&&!windowsMode&&!locked,"Simulation only");

@@ -77,6 +77,7 @@ public:
     ~Controller();
     std::string execute(std::string line);
     bool ownerExited();
+    std::string recoverMuted(const std::string& request);
     uint64_t count()const{return mixer.metrics.callbacks.load();}
     uint64_t failures()const{return mixer.metrics.misses.load();}
     uint64_t maximum()const{return mixer.metrics.peakUs.load();}

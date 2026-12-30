@@ -2,7 +2,7 @@
 
 Mit Relay kannst du Sounds über dein Mikrofon abspielen und deine Stimme verändern. Zum Ausprobieren reichen Kopfhörer. Für den Sprachchat brauchst du Voicemeeter Potato oder ein virtuelles Audiokabel.
 
-[Download für Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.9.0) · [Handbuch auf Englisch](Handbook.md) · [Zurück zur Übersicht](../README.md)
+[Download für Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.9.1) · [Handbuch auf Englisch](Handbook.md) · [Zurück zur Übersicht](../README.md)
 
 ## Installation
 
@@ -30,6 +30,18 @@ Beende zuerst Anrufe und Streams. Lass die Live-Ausgabe aus und wähle **Mikrofo
 Zeigen beide Kanäle dasselbe Mikrofonsignal, wähle **Mikro links**. Bei einer Warnung vor Gegenphase verwende nur einen Eingang. Nach einem Mikrofonwechsel prüfst du den Kanal erneut. Unter **B1 prüfen** siehst du auch den Windows-Eingangspegel.
 
 **Alles stoppen** beendet die Sounds. Das Mikrofon kann weiterhin zu hören sein. Für eine sichere Stummschaltung nutze den Schalter am Mikrofon oder den B1-Master in Potato. Eine Aufnahme des Desktops kann auch die Vorschau erfassen.
+
+## Relay 0.9.1 · Nach einem Absturz
+
+**Schalte zuerst das Mikrofon direkt am Gerät stumm.** Beende Anrufe und Streams. Wenn auch die Audio-Engine ausfällt oder Potato neu startet, kann dein Mikrofon wieder ungefiltert auf B1 zu hören sein.
+
+War in Potato die Ausgabe auf B1 aktiv, waren nur Pads freigeschaltet oder war **App stumm** eingeschaltet, hält die weiterlaufende Audio-Engine B1 stumm, solange Potato gültige Audiodaten liefert.
+
+1. Öffne dieselbe Relay-Installation erneut. Wähle **Audio einrichten → Stumm wiederherstellen**. Bei einem Fehler prüfe das bisherige Mikrofon auf Kanal 1, die B1-Zuweisung und den Kopfhörer auf A1. Lass das Mikrofon am Gerät stumm und versuche es erneut.
+2. Willst du die Verbindung stattdessen lösen, wähle **Audio einrichten → Trennen** und bestätige. Das geht auch bei fehlerhafter Route. Das Originalmikrofon kann sofort wieder hörbar sein.
+3. Nach erfolgreicher Wiederherstellung bleibt **App stumm** aktiv. Mit **Ton an** kann deine Stimme wieder auf B1 gelangen. Prüfe den Kanal ohne Zuhörer. Erst **B1 aktivieren** schaltet die Pads und Effekte wieder frei.
+
+War die B1-Ausgabe in Relay deaktiviert und **App stumm** aus, trennt Relay die Verbindung. Bei **Windows-Audio** schließt Relay die Audiostreams. Prüfe die Geräte und wähle **Verbinden**. [Ausführliche Anleitung auf Englisch](Handbook.md#recover-after-a-desktop-crash)
 
 ## Relay 0.9.0 · Die letzten Sekunden einer App aufnehmen
 

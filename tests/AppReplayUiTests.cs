@@ -14,6 +14,25 @@ using System.Windows.Threading;
 
 namespace Relay
 {
+    public partial class Controller
+    {
+        // Synchronous display fixtures only. Do not start a performance, send
+        // transport commands, change saved settings or wait for device I/O.
+        internal void DisplayTransport(string kind,Action draw){
+            const string title="Save · Preview";
+            var cue=new SceneRun{Plan=new Scene{Name=title}};
+            if(kind=="scene")activeScenes.Add(cue);
+            if(kind=="setlist")performance=new Performance{List=new Setlist{Name=title},First=false};
+            if(kind=="talk")talkWaits.Add(-1,new WaitingPad{Due=time.ElapsedMilliseconds+1200});
+            try{draw();}
+            finally{
+                if(kind=="scene")activeScenes.Remove(cue);
+                if(kind=="setlist")performance=null;
+                if(kind=="talk"){talkWaits[-1].Cancel.Dispose();talkWaits.Remove(-1);}
+            }
+        }
+    }
+
     internal static class AppReplayUiTests
     {
         [STAThread] public static int Main(string[] args){
@@ -88,6 +107,73 @@ namespace Relay
             Width=1150;Height=810;
             Layout();UpdateStatus(true);RefreshBoard(true);
             AppReplayAssert(app.Fake&&!IsVisible,"synthetic profile and hidden visual tree");
+            int failures=0;
+            void CheckStatus(string code,string kind,params string[] expected){
+                string value=status.Text;
+                bool ok=(!app.AppReplayActive||value.Contains(Loc.Text("App replay")))&&expected.All(value.Contains)
+                    &&(string)status.ToolTip==value&&AutomationProperties.GetHelpText(status)==value;
+                // Use the window's actual WPF text metrics. Display-mode glyph
+                // widths can differ enough from ideal text to clip a whole word.
+                var measure=new TextBlock{Text=value,FontFamily=status.FontFamily,FontSize=status.FontSize,
+                    FontStyle=status.FontStyle,FontWeight=status.FontWeight,FontStretch=status.FontStretch};
+                TextOptions.SetTextFormattingMode(measure,TextOptions.GetTextFormattingMode(status));
+                measure.Measure(new Size(double.PositiveInfinity,double.PositiveInfinity));
+                if(measure.DesiredSize.Width>status.ActualWidth||measure.DesiredSize.Height>status.ActualHeight+1)ok=false;
+                if(!ok)failures++;
+                Console.WriteLine((ok?"PASS ":"FAIL ")+code+" "+kind+" "+value.Replace("\n"," / ")+" needed="+measure.DesiredSize.Width+" width="+status.ActualWidth+" height="+status.ActualHeight);
+            }
+            void CheckTransport(string code){
+                var previousOutput=S.OutputDevice;
+                bool previousPlatform=S.Standalone,simulation=Live.Simulated,voiceLock=S.VoiceLock;
+                int neural=Live.Neural;
+                string phase=Live.Phase;
+                string T(string s)=>Loc.Text(s);
+                void Frame(string kind,params string[] text){
+                    int w=compact?396:1150,h=compact?310:810;
+                    string key=(compact?"mini-":"normal-")+kind;
+                    app.DisplayTransport(kind,()=>AppReplayFrame(compact||code=="de"||code=="es"?dir:null,key+"-"+code,w,h));
+                    CheckStatus(code,key,text);
+                }
+                try{
+                    // Set presentation flags synchronously. The host remains fake.
+                    Live.Simulated=false;S.Standalone=false;
+                    Live.Recording=true;Frame("mic",T("●  Recording mic"));
+                    Live.Loopback=true;Frame("app",T("●  Recording app"));
+                    Live.Recording=Live.Loopback=false;
+                    Live.Muted=true;Live.Phase="fault";
+                    Frame("mute-fault",T("App mute"),T("Route fault"));
+                    Live.Muted=false;Live.Phase=phase;
+                    Live.StripMuted=true;Frame("strip",T("Mic strip muted"));
+                    Live.Simulated=true;Frame("sim-strip",T("Simulation"),T("Mic strip muted"));
+                    Live.PadsOnly=Live.Armed=true;
+                    Frame("pads-only",T("Simulation"),"B1",T("Pads only"));
+                    Live.StripMuted=Live.Simulated=Live.PadsOnly=false;
+                    Live.Armed=true;Live.Voice=1;
+                    Frame("b1",T("Dispatch"),T("B1 active"));
+                    Live.Preview=true;Live.Playing=3;
+                    Frame("playing",T("Dispatch"),T("B1 active"),T("Preview"),T("3 playing"));
+                    Live.Preview=false;Live.Playing=0;
+                    Frame("talk",T("Hold talk")," ms",T("Dispatch"),T("B1 active"));
+                    Frame("scene",T("Scene"),"Save · Preview");
+                    Frame("setlist",T("Setlist"),"Save · Preview");
+                    Live.Voice=24;Live.Neural=2;S.VoiceLock=true;
+                    Frame("paused",T("My timbre"),T("Voice paused"),T("reselect to retry"));
+                    S.VoiceLock=false;
+                    Frame("fallback",T("My timbre"),T("Radio fallback"),T("reselect to retry"));
+                    Live.Voice=1;Live.Neural=neural;S.VoiceLock=voiceLock;
+                    S.Standalone=true;S.OutputDevice="test";
+                    Frame("output",T("Dispatch"),T("Output active"));
+                    S.OutputDevice="";
+                    Frame("monitor",T("Dispatch"),T("Headphones only"));
+                    Live.Simulated=true;Live.Voice=6;
+                    Frame("sim-monitor",T("Simulation"),T("Underwater"),T("Headphones only"));
+                }finally{
+                    Live.Muted=Live.Recording=Live.Loopback=Live.Armed=Live.Preview=Live.StripMuted=false;
+                    Live.Voice=Live.Playing=0;Live.Phase=phase;Live.Simulated=simulation;
+                    Live.PadsOnly=false;Live.Neural=neural;S.VoiceLock=voiceLock;
+                    S.Standalone=previousPlatform;S.OutputDevice=previousOutput;
+                }
+            }
             int original=app.Pads.Count;
             CaptureSource source;
             using(var own=Process.GetCurrentProcess())source=new CaptureSource{
@@ -159,6 +245,7 @@ namespace Relay
                     await AwaitAppReplay(()=>app.AppReplayReady&&app.AppReplayBuffered>0,"synthetic replay ready "+code);
                     if(dir!=null&&(code=="en"||code=="fr"))await Task.Delay(1600);
                     AppReplayFrame(dir,"active-"+code);
+                    CheckStatus(code,"full",Loc.Text("Clean mic   ·   Pads disarmed"));
                     string tip=tray.Refresh();
                     AppReplayAssert(app.AppReplayPid==source.Pid&&app.AppReplayName==source.Name&&app.AppReplaySeconds==seconds&&
                         !AppReplayControl("Mic").IsEnabled&&!AppReplayControl("15 s").IsEnabled&&
@@ -172,6 +259,17 @@ namespace Relay
                         "closing keeps status until explicit stop "+code);
                     ToggleCompact();AppReplayFrame(dir,"compact-"+code,396,310);
                     AppReplayAssert(status.Text.Contains(Loc.Text("App replay"))&&app.AppReplayReady,"compact recording indicator "+code);
+                    CheckStatus(code,"compact",Loc.Text("Clean mic   ·   Pads disarmed").Replace("   ·   "," · "));
+                    Live.Muted=true;
+                    AppReplayFrame(dir,"muted-"+code,396,310);
+                    CheckStatus(code,"muted",Loc.Text("App mute"));
+                    string phase=Live.Phase;Live.Phase="fault";
+                    AppReplayFrame(dir,"fault-"+code,396,310);
+                    CheckStatus(code,"fault",Loc.Text("App mute")+" · "+Loc.Text("Route fault"));
+                    Live.Phase=phase;Live.Muted=false;Live.Armed=true;Live.Voice=1;
+                    AppReplayFrame(dir,"voice-"+code,396,310);
+                    CheckStatus(code,"voice",Loc.Text("Dispatch")+" · "+Loc.Text("B1 active"));
+                    Live.Armed=false;Live.Voice=0;
                     ToggleCompact();
                     PressAppReplay(record);
                     AppReplayFrame(dir,"narrow-"+code,612,520);
@@ -198,9 +296,11 @@ namespace Relay
                     tray.Refresh();
                     AppReplayAssert(!tray.Forget.Available&&!tray.Review.Available&&!app.AppReplayActive&&!app.HasCaptureReview,
                         "tray clears and replay stays off "+code);
+                    ClosePanel();CheckTransport(code);ToggleCompact();CheckTransport(code);ToggleCompact();
                 }
             }
             ClosePanel();
+            AppReplayAssert(failures==0,failures+" replay status failures");
             AppReplayAssert(app.Pads.Count==original&&!Live.Armed&&!Live.Preview&&!Live.Recording&&S.Replay==0,
                 "no implicit playback, saved audio or mic replay");
         }

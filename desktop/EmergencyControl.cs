@@ -14,7 +14,7 @@ namespace Relay
         Dispatcher shortcutUI;
         int nextCut,activeCuts,muteChanges,mutePending,confirmedAt;
         bool canUnmute,checkMute;
-        internal bool CheckMuteOnExit {get{lock(keyGate)return checkMute||State.Muted||State.PadsOnly||requestingPads;}}
+        internal bool CheckMuteOnExit {get{lock(keyGate)return retainedMute||checkMute||State.Muted||State.PadsOnly||requestingPads;}}
         void SetShortcutRoute(Link route){
             lock(keyGate){
                 shortcutRoute=route;

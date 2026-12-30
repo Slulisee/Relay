@@ -124,7 +124,7 @@ namespace Relay
                     WriteOrder();db.Set("seed","1");
                 });
             }
-            if(db.Read("release")!="0.9.0")db.Set("release","0.9.0");
+            if(db.Read("release")!="0.9.1")db.Set("release","0.9.1");
             PrimeSearch();
             buildShell?.Invoke();
         }
@@ -185,8 +185,8 @@ namespace Relay
                     catch(System.ComponentModel.Win32Exception){return false;}
                     if(simulated)testTag=new Guid(record.ReadBytes(16)).ToString("N");
                 }
-                // Normal unmuted helpers exit on owner loss. A muted insert
-                // deliberately survives to avoid exposing the original mic.
+                // An armed or muted Potato insert survives owner loss to keep
+                // the original microphone off the bus.
                 if(await Task.Run(()=>previous.WaitForExit(250))||closing)return false;
                 using(var probe=new Link(simulated?"-test-"+testTag:"",previous)){
                     string[] state;
@@ -215,19 +215,24 @@ namespace Relay
             if(closing)throw new OperationCanceledException();
             retainedMute=false;
             StartChild();
+            await InspectChild();
+        }
+        async Task InspectChild(){
+            var r=await engine.Send("STATUS");
+            if(closing)return;
+            if(simulated!=r[2].Contains("SIMULATION"))throw new IOException("Unexpected audio engine mode.");
+            ApplyState(r);
+            if(!simulated)await engine.Send("BACKEND",Settings.Standalone?"WASAPI":"VM");
+            try{await engine.Send("INSPECT");}catch(InvalidOperationException e){Message(e.Message);}
+            RefreshDevices();
         }
         async void BeginEngine(){
             try{
                 if(await FindRetainedMute()){if(!closing)clock.Start();return;}
                 if(closing)return;
                 StartChild();
-                var r=await engine.Send("STATUS");
+                await InspectChild();
                 if(closing)return;
-                if(simulated!=r[2].Contains("SIMULATION"))throw new IOException("Unexpected audio engine mode.");
-                ApplyState(r);
-                if(!simulated)await engine.Send("BACKEND",Settings.Standalone?"WASAPI":"VM");
-                try{await engine.Send("INSPECT");}catch(InvalidOperationException e){Message(e.Message);}
-                RefreshDevices();
                 clock.Start();Poll();Refresh();
             }catch(Exception e){Fail(e);if(!closing&&engine!=null)clock.Start();}
         }
@@ -269,15 +274,15 @@ namespace Relay
             Meters?.Invoke();
         }
         async void Poll(){
-            if(polling||closing)return;
+            if(polling||closing||connecting)return;
             polling=true;
             var source=engine;
             try{
                 clock.Interval=TimeSpan.FromMilliseconds(Hidden?230:State.Attached?35:210);
                 int requested=armGeneration,stamp=PollStamp();
                 var r=await source.Send("STATUS");
-                if(!closing&&source==engine){observedArmGeneration=requested;ApplyState(r);ConfirmShortcutState(stamp,State.Muted);}
-            }catch(Exception e){if(source==engine)Fail(e);}
+                if(!closing&&!connecting&&source==engine&&stamp==PollStamp()){observedArmGeneration=requested;ApplyState(r);ConfirmShortcutState(stamp,State.Muted);}
+            }catch(Exception e){if(!connecting&&source==engine)Fail(e);}
             finally{polling=false;}
         }
         void Fail(Exception e){
@@ -348,7 +353,7 @@ namespace Relay
             connecting=true;ResetShortcutConfirmation();CancelCheck(true);ClearCaptureSession();ClearReady();loaded.Clear();Settings.Listen=false;
             try {
                 if(audio!=null&&audio.HasExited){retainedMute=false;StartChild();}
-                else if(retainedMute)await RestartAfterMute();
+                else if(retainedMute){Message(RecoveryNotice);return false;}
                 if(attached||State.Attached||State.Phase=="fault")await engine.Send("DETACH");
                 var requestedRoute=RouteKey();
                 connectedRoute="";
@@ -378,9 +383,9 @@ namespace Relay
             try{
                 if(retainedMute)await RestartAfterMute();
                 else await Send("DETACH");
-                attached=false;Poll();
+                attached=false;
             }catch(Exception e){Message(e.Message);}
-            finally{connecting=false;ResetShortcutConfirmation();}
+            finally{connecting=false;ResetShortcutConfirmation();Poll();Refresh();}
         }
         public async void Arm(bool yes){await ArmAsync(yes);}
         public const string MutedStripNotice="Mic strip muted. Only sound pads are available.";
@@ -609,7 +614,8 @@ namespace Relay
             }
         }
         public void DeletePreset(string name){Settings.Presets.Remove(name);SaveSettings();Refresh();}
-        public void Shutdown(){
+        public void Shutdown(){Shutdown(false);}
+        internal void Shutdown(bool releaseConfirmed){
             if(closing)return;
             CancelCheck(true);
             InvalidateCaptureReview();
@@ -619,7 +625,7 @@ namespace Relay
             CancelLoopback();
             SaveSettings();
             if(engine!=null){
-                if(audio!=null&&!audio.HasExited&&(!retainedMute||State.Muted))try{
+                if(audio!=null&&!audio.HasExited&&(!retainedMute||releaseConfirmed))try{
                     if(!retainedMute)engine.Send("STOP");
                     if(engine.Send("QUIT").Wait(3000)&&audio.WaitForExit(1500))engineLease?.SetLength(0);
                 }catch(Exception){}

@@ -71,7 +71,7 @@ static void checkHistoryExports(bool capture){
                 send(start);
                 return;
             }
-            if(action=="owner exit"){check(app->ownerExited(),"expected normal owner exit");return;}
+            if(action=="owner exit"){check(!app->ownerExited(),"lost armed insert on owner exit");return;}
             send("ARM\t1");
             send(start);
         };
@@ -79,7 +79,16 @@ static void checkHistoryExports(bool capture){
         check(called==1&&result=="ERR\tRecording canceled or route changed while saving",
               kind+" "+action+" returned "+result);
         check(!fs::exists(out),"canceled history output remained after close");
-        if(action!="owner exit")confirm();
+        if(action=="owner exit"){
+            wait();
+            check(app->execute("STATUS").ends_with("\t1"),"expected held owner flag");
+            check(app->recoverMuted("RECOVER\tVM")=="OK","recovery after canceled export");
+            wait();
+            check(app->execute(dest).starts_with("ERR\t")&&!fs::exists(out),"recovered a stale recording");
+            send("MUTE\t0");
+            send(start);
+        }
+        confirm();
         std::cout<<"PASS "<<kind<<" "<<action<<" at flush, no stale WAV"<<std::endl;
     }
     relay::afterFlush={};

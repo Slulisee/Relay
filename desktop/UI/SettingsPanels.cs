@@ -24,6 +24,7 @@ namespace Relay
         void OpenRoutes(){RoutePanel(Confirm);}
         void RoutePanel(Func<string,bool> allowPads)
         {
+            if(app.HasRetainedMute){RecoveryPanel(allowPads);return;}
             var panel=PanelView("Audio setup");
             bool windows=S.Standalone, center=S.Center;
             string mic=S.MicDevice??"", cue=S.MonitorDevice??"", output=S.OutputDevice??"";
@@ -154,6 +155,7 @@ namespace Relay
             bool? stripBefore=null;
             string statusBefore="";
             panelTick=()=>{
+                if(app.HasRetainedMute){RecoveryPanel(allowPads);return;}
                 if(lastList!=signature())drawDevices();
                 var st=Live;
                 if(inputRevision!=app.InputRevision){

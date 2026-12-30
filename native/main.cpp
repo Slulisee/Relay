@@ -1,4 +1,5 @@
 #include "Commands.h"
+#include "OwnerWatch.h"
 #include <sddl.h>
 #include <wtsapi32.h>
 #include <cstdio>
@@ -30,7 +31,7 @@ std::wstring currentSid(){
     Local local{text};
     return text;
 }
-void serve(HANDLE pipe,HANDLE done,Controller& controller){
+void serve(HANDLE pipe,HANDLE done,Controller& controller,OwnerWatch& watch){
     std::array<char,4096> bytes{};
     auto stopping=[&]{return WaitForSingleObject(done,0)==WAIT_OBJECT_0;};
     while(!stopping()){
@@ -38,9 +39,8 @@ void serve(HANDLE pipe,HANDLE done,Controller& controller){
             if(!stopping())Sleep(20);
             continue;
         }
-        DWORD client=0,ours=0,theirs=0;
-        if(!GetNamedPipeClientProcessId(pipe,&client)||!ProcessIdToSessionId(client,&theirs)||
-           !ProcessIdToSessionId(GetCurrentProcessId(),&ours)||ours!=theirs){
+        OwnerWatch::Client peer;
+        if(!watch.connect(pipe,peer)){
             DisconnectNamedPipe(pipe);continue;
         }
         std::string request;
@@ -55,8 +55,11 @@ void serve(HANDLE pipe,HANDLE done,Controller& controller){
                     request+=c;
                     continue;
                 }
-                bool quitting=request=="QUIT"||request=="QUIT\r";
-                std::string answer=controller.execute(std::move(request));
+                if(request.ends_with('\r'))request.pop_back();
+                if(request=="\xEF\xBB\xBFQUIT")request="QUIT";
+                bool quitting=request=="QUIT";
+                std::string answer=request.ends_with('\r')?"ERR\tInvalid control character":
+                    watch.execute(controller,peer,std::move(request));
                 request.clear();
                 bool exit=quitting&&answer=="OK";
                 answer+='\n';
@@ -79,7 +82,8 @@ LRESULT CALLBACK events(HWND window,UINT msg,WPARAM wp,LPARAM lp){
     if(msg==WM_ENDSESSION&&wp&&app)app->execute("DETACH");
     return DefWindowProcW(window,msg,wp,lp);
 }
-int service(bool fake,const std::wstring& sid,const std::wstring& suffix,HANDLE owner){
+int service(bool fake,const std::wstring& sid,const std::wstring& suffix,DWORD owner){
+    OwnerWatch watch(owner,!suffix.empty());
     auto app=std::make_unique<Controller>(fake);
     auto name=L"\\\\.\\pipe\\RelayB1-"+sid+suffix;
     auto dacl=L"D:P(A;;GA;;;"+sid+L")";
@@ -104,14 +108,16 @@ int service(bool fake,const std::wstring& sid,const std::wstring& suffix,HANDLE 
         SetWindowLongPtrW(window,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(app.get()));
         WTSRegisterSessionNotification(window,NOTIFY_FOR_THIS_SESSION);
     }
-    for(auto& pipe:pipes)sessions.emplace_back(serve,pipe.value,done.value,std::ref(*app));
-    HANDLE handles[]={done.value,owner};
-    DWORD count=owner?2:1;
+    for(auto& pipe:pipes)sessions.emplace_back(serve,pipe.value,done.value,std::ref(*app),std::ref(watch));
     for(;;){
+        // A live process handle can only be replaced after this thread has
+        // seen its exit. A successful claim wakes even an idle held insert.
+        HANDLE handles[]={done.value,watch.update(),watch.target()};
+        DWORD count=handles[2]?3:owner?2:1;
         const auto wake=MsgWaitForMultipleObjects(count,handles,FALSE,INFINITE,QS_ALLINPUT);
-        if(count==2&&wake==WAIT_OBJECT_0+1){
-            if(app->ownerExited())break;
-            count=1;
+        if(owner&&wake==WAIT_OBJECT_0+1)continue;
+        if(count==3&&wake==WAIT_OBJECT_0+2){
+            if(watch.lost(*app))break;
             continue;
         }
         if(wake!=WAIT_OBJECT_0+count)break;
@@ -159,22 +165,21 @@ int wmain(int argc,wchar_t** argv){
         if(argc==2&&!wcscmp(argv[1],L"--scene-audition"))return scene_audition::render();
         // CLI hosts keep their original independent lifetime. The desktop
         // opts in with an OS process handle, immune to subsequent PID reuse.
-        Owned owner;
+        DWORD owner=0;
         if(argc>=3&&!wcscmp(argv[argc-2],L"--owner")){
             wchar_t* end=nullptr;
             const DWORD pid=wcstoul(argv[argc-1],&end,10);
             DWORD mine=0,theirs=0;
             if(!pid||*end||pid==GetCurrentProcessId()||
                !ProcessIdToSessionId(pid,&theirs)||!ProcessIdToSessionId(GetCurrentProcessId(),&mine)||mine!=theirs)return 2;
-            owner.value=OpenProcess(SYNCHRONIZE,FALSE,pid);
-            if(!owner.value||WaitForSingleObject(owner.value,0)!=WAIT_TIMEOUT)return 2;
+            owner=pid;
             argc-=2;
         }
         const bool test=argc==3&&std::wstring(argv[1])==L"--fake-test";
         const bool fake=test||(argc==2&&std::wstring(argv[1])==L"--fake");
         bool probe=argc==2&&std::wstring(argv[1])==L"--probe";
         bool pass=argc==3&&std::wstring(argv[1])==L"--pass-test";
-        if((argc>1&&!fake&&!probe&&!pass)||(owner.value&&(probe||pass))){
+        if((argc>1&&!fake&&!probe&&!pass)||(owner&&(probe||pass))){
             std::cerr<<"RelayEngine.exe [--fake | --probe | --pass-test <1..600>]\n";
             return 2;
         }
@@ -195,6 +200,6 @@ int wmain(int argc,wchar_t** argv){
             if(pass&&(sec<1||sec>600))return 2;
             return diagnostics(sec);
         }
-        return service(fake,sid,suffix,owner.value);
+        return service(fake,sid,suffix,owner);
     }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
 }

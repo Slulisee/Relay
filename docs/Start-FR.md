@@ -2,7 +2,7 @@
 
 Relay permet de déclencher des sons et de transformer votre voix. Pour commencer, un casque suffit. Pour envoyer le résultat à une application de discussion, utilisez Voicemeeter Potato ou un câble audio virtuel.
 
-[Télécharger pour Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.9.0) · [Manuel en anglais](Handbook.md) · [Accueil](../README.md)
+[Télécharger pour Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.9.1) · [Manuel en anglais](Handbook.md) · [Accueil](../README.md)
 
 ## Installation
 
@@ -30,6 +30,18 @@ Quittez les appels et arrêtez les diffusions. Laissez la sortie désactivée et
 Si les deux canaux portent le même micro, choisissez le canal gauche. En cas d’opposition de phase, gardez un seul canal. Après avoir changé de micro, vérifiez le canal à nouveau. **Vérifier B1** affiche aussi le niveau d’entrée Windows.
 
 **Tout arrêter** interrompt les sons. Le micro peut rester audible. Pour un échange privé, coupez le micro sur le matériel ou sur le bus principal B1 de Potato. Une capture du son du bureau peut inclure les aperçus au casque.
+
+## Relay 0.9.1 · Reprendre après une fermeture inattendue
+
+**Coupez d’abord le micro sur l’appareil.** Quittez les appels et arrêtez les diffusions. Si le moteur audio s’arrête aussi ou si Potato redémarre, le son d’origine du micro peut revenir sur B1.
+
+Si vous utilisiez Potato avec la sortie B1, le mode pads seuls ou l’option **Appli muette** activée, le moteur de Relay maintient B1 en sourdine tant qu’il fonctionne et reçoit un signal audio valide de Potato.
+
+1. Rouvrez la même copie de Relay. Choisissez **Réglages audio → Récupérer en sourdine**. En cas d’échec, vérifiez le micro d’origine sur la tranche 1, l’affectation à B1 et le casque sur A1. Gardez le micro physique coupé et réessayez.
+2. Pour fermer la connexion, choisissez **Réglages audio → Déconnecter** et confirmez. Cette option reste disponible même si la vérification du routage échoue. Le micro d’origine peut redevenir audible immédiatement.
+3. Après la récupération, vérifiez que l’option **Appli muette** reste active. Dès que vous réactivez le son, votre voix peut revenir sur B1. Vérifiez le canal en privé, puis choisissez **Activer B1** pour reprendre les pads et les effets en direct.
+
+Si la sortie B1 de Relay était désactivée et que l’appli était audible, Relay se déconnecte. Avec **Audio Windows**, Relay ferme les flux audio. Vérifiez les périphériques et choisissez **Connecter**. [Guide complet en anglais](Handbook.md#recover-after-a-desktop-crash)
 
 ## Relay 0.9.0 · Garder les dernières secondes d’une appli
 

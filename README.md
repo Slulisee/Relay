@@ -4,13 +4,13 @@
 
 A free Windows soundboard and live voice changer. Preview a clip in your headphones, perform it through your chat mic, and get back to a clean voice with one key. No account, subscription or cloud processing.
 
-**[Download the Windows x64 preview](https://github.com/Slulisee/Relay/releases/tag/v0.9.0)** · [Installation and handbook](docs/Handbook.md) · [What's been tested](docs/Testing.md) · [MIT license](LICENSE)
+**[Download the Windows x64 preview](https://github.com/Slulisee/Relay/releases/tag/v0.9.1)** · [Installation and handbook](docs/Handbook.md) · [What's been tested](docs/Testing.md) · [MIT license](LICENSE)
 
 ![Relay's eight starter pads in the Paper theme, rendered in the offline test harness](docs/images/board.png)
 
 ## First sound in headphones
 
-1. Get **RelaySetup.exe** from [Releases](https://github.com/Slulisee/Relay/releases/tag/v0.9.0) and choose **Install Relay**. The installer follows Windows and has a four-language selector. The preview is unsigned. Checksums and a portable ZIP are included with the release.
+1. Get **RelaySetup.exe** from [Releases](https://github.com/Slulisee/Relay/releases/tag/v0.9.1) and choose **Install Relay**. The installer follows Windows and has a four-language selector. The preview is unsigned. Checksums and a portable ZIP are included with the release.
 2. Open **Audio setup → Windows audio**. Choose headphones for the monitor and leave the broadcast output empty. Click **Connect** in the panel.
 3. Click the **headphones** on Glass ping. You should hear a short cue locally. Use **Enable Local** to play the board without a broadcast device.
 
@@ -25,6 +25,14 @@ A free Windows soundboard and live voice changer. Preview a clip in your headpho
 **Voicemeeter is optional.** Windows needs a render-to-capture bridge for other apps to receive the mix. Relay does not install a virtual mic driver. [VB-CABLE](https://vb-audio.com/Cable/) is one separate option.
 
 Run **Check microphone**, select the correct voice channel and apply the route. Enable the output only when ready. An ordinary pad press now sends audio. The headphones button remains local. **Stop sounds** stops clips, **Clean** removes voice processing. Use a hardware or mixer master mute for privacy because the original Potato mic can return on disconnect.
+
+## New in 0.9.1
+
+**Recover a muted B1 session after a desktop crash.** If the audio engine survives with live output or App mute on, it stops playback and keeps B1 muted. Open **Audio setup → Recover while muted**. Relay checks the microphone, headphones and audio clock without releasing the Potato insert. Unmute and enable B1 separately when ready. [See the recovery guide](docs/Handbook.md#recover-after-a-desktop-crash).
+
+**Read the compact board at a glance.** English, German, French and Spanish status lines now fit more of the active route, playback, recording and replay details. A mute or route fault takes priority. The full message remains available to screen readers.
+
+![The Paper board in simulation with the recovery action in Audio setup and both outputs disarmed](docs/images/recovery.png)
 
 ## New in 0.9.0
 
@@ -155,7 +163,7 @@ If a private backup failed with “unable to open database file” in a deeply n
 
 **Find a quiet microphone.** Open **Audio setup → [Check B1](docs/RouteCheck.md)** to see the Windows input level and mute state. A Windows setting can lower what reaches chat even when the Potato master reads 0 dB. **Check microphone** now identifies a mirrored pair and warns about inputs that cancel each other.
 
-**Keep control during a session.** F2 puts the keyboard inside the editor. Escape returns to the pad. A paused voice worker stays paused when you change unrelated settings. After a desktop crash Relay stops the board and preserves an existing app mute while the audio engine and valid route survive. [Recovery instructions](docs/Handbook.md#recover-after-a-desktop-crash).
+**Keep control during a session.** F2 puts the keyboard inside the editor. Escape returns to the pad. A paused voice worker stays paused when you change unrelated settings. After desktop loss, Windows audio streams close. A surviving Potato engine holds an armed or muted B1 session in silence. If that engine also stops, the original microphone may return. [Recovery instructions](docs/Handbook.md#recover-after-a-desktop-crash).
 
 ## Level matching and voice timing
 

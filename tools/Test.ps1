@@ -25,6 +25,10 @@ if($LASTEXITCODE){throw 'Native transport smoke failed'}
 & "$root\tests\PadIdentityTests.ps1"
 & python "$root\native\tests\CutBarrier.py" "$root\build\Relay\RelayEngine.exe" $hostId
 if($LASTEXITCODE){throw 'Emergency control protocol failed'}
+& python "$root\native\tests\OwnerWatch.py" "$root\build\Relay\RelayEngine.exe" $hostId
+if($LASTEXITCODE){throw 'Desktop owner recovery failed'}
+& "$root\tests\EngineLifetimeTests.ps1" -Config Release -UseBuiltEngine
+& "$root\tests\RecoveryUiTests.ps1" -NativeConfig Release
 & python "$root\native\tests\ClockProtocol.py" "$root\build\Relay\RelayEngine.exe" $hostId
 if($LASTEXITCODE){throw 'Audio clock protocol failed'}
 & "$root\tests\SceneSpeechTests.ps1"
