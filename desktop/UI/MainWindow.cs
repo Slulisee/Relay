@@ -188,7 +188,7 @@ namespace Relay
             noticeBtn=Btn("",OpenActivity,null,Clear,Muted,"Activity and recent messages");
             Ui.LiveRegion(noticeBtn);Ui.LiveRegion(status);
             noticeBtn.HorizontalContentAlignment=HorizontalAlignment.Stretch;noticeBtn.Height=34;noticeBtn.Content=notice;
-            routeBar=Box(PackActivity(noticeBtn),Bg,0,0);routeBar.Padding=new Thickness(26,0,24,1);
+            routeBar=Box(ImportActivity(PackActivity(noticeBtn)),Bg,0,0);routeBar.Padding=new Thickness(26,0,24,1);
             Ui.Dock(chrome,routeBar,System.Windows.Controls.Dock.Bottom);
         }
         void ToggleArm()
@@ -225,7 +225,7 @@ namespace Relay
         {
             if(!Dispatcher.CheckAccess()){Dispatcher.BeginInvoke((Action)Changed);return;}
             UpdateStatus(false);
-            UpdatePackActivity();
+            UpdatePackActivity();UpdateImportActivity();
             if(S.Topmost!=Topmost&&!compact)Topmost=S.Topmost;
             dirtyBoard=true;
             if(!refresh.IsEnabled)refresh.Start();

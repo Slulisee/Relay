@@ -100,52 +100,69 @@ namespace Relay
             return null;
         }
         public Pad Import(string path,string board,HashSet<string> created=null){
-            path=Path.GetFullPath(path);
-            if(!Extensions.Contains(Path.GetExtension(path).ToLowerInvariant())||!File.Exists(path))throw new IOException("Unsupported or missing media.");
             var target=Temp(".f32");
             try{
-                string exe=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"RelayCodec.exe");
-                string args="\""+path+"\" \""+target+"\"";
-                string ff=null;
-                int Decode(string flags){
-                    int code=Run(exe,args+flags);
-                    switch(code){
-                        case 5:throw new IOException("Could not save decoded audio. Check free space and folder access.");
-                        case 10:throw new IOException("Cannot read this file. Check access or close other editors.");
-                        case 7:throw new InvalidDataException("Use an audio source up to four hours.");
-                        case 8:throw new InvalidDataException("Incomplete or damaged audio. Check the original file.");
-                        default:return code;
-                    }
-                }
-                // Audio-only formats stay in our helper. For containers with
-                // edit lists or codec preroll, prefer an available FFmpeg and
-                // keep Windows as the fallback when the external tool fails.
-                int status=File.Exists(exe)?Decode(" --prefer-external"):6;
-                if(status!=0){
-                    ff=ExternalTool();
-                    if(ff!=null){
-                        try{
-                            int result=Run(ff,"-nostdin -loglevel error -xerror -n -protocol_whitelist file,pipe -i \""+path+"\" -map 0:a:0 -vn -ac 2 -ar 48000 -t 14401 -f f32le \""+target+"\"");
-                            if(result==0&&File.Exists(target)){
-                                long bytes=new FileInfo(target).Length;
-                                if(bytes>=8&&bytes%8==0)status=0;
-                            }
-                        }catch(System.ComponentModel.Win32Exception)when(status==9){}
-                    }
-                    if(status==9){
-                        if(File.Exists(target))File.Delete(target);
-                        status=Decode("");
-                    }
-                    if(status!=0&&ff==null)throw new InvalidDataException("Windows could not decode this file. Install FFmpeg for additional formats.");
-                    if(status!=0)throw new InvalidDataException("Could not decode "+Path.GetFileName(path));
-                }
-                var p=new Pad{Name=SafeName(Path.GetFileNameWithoutExtension(path)),Board=board,Source=path};
-                AnalyseFile(p,target);
-                p.Hash=Digest(target);p.File=Content(p.Hash);
-                if(!File.Exists(p.File)){File.Move(target,p.File);created?.Add(p.Hash);}
-                else if(Digest(p.File)!=p.Hash)throw new IOException("Asset failed verification.");
+                var p=StageImport(path,board,target);
+                PublishImport(p,target,created);
                 return p;
             }finally{if(File.Exists(target))File.Delete(target);}
+        }
+        // A relink must check the existing cut and pad identity before it
+        // publishes any decoded bytes. The caller owns its staging file.
+        internal Pad StageImport(string path,string board,string target){
+            path=Path.GetFullPath(path);
+            if(!Extensions.Contains(Path.GetExtension(path).ToLowerInvariant())||!File.Exists(path))throw new IOException("Unsupported or missing media.");
+            string exe=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"RelayCodec.exe");
+            string args="\""+path+"\" \""+target+"\"";
+            string ff=null;
+            int Decode(string flags){
+                int code=Run(exe,args+flags);
+                switch(code){
+                    case 5:throw new IOException("Could not save decoded audio. Check free space and folder access.");
+                    case 10:throw new IOException("Cannot read this file. Check access or close other editors.");
+                    case 7:throw new InvalidDataException("Use an audio source up to four hours.");
+                    case 8:throw new InvalidDataException("Incomplete or damaged audio. Check the original file.");
+                    default:return code;
+                }
+            }
+            // Audio-only formats stay in our helper. For containers with
+            // edit lists or codec preroll, prefer an available FFmpeg and
+            // keep Windows as the fallback when the external tool fails.
+            int status=File.Exists(exe)?Decode(" --prefer-external"):6;
+            if(status!=0){
+                ff=ExternalTool();
+                if(ff!=null){
+                    try{
+                        int result=Run(ff,"-nostdin -loglevel error -xerror -n -protocol_whitelist file,pipe -i \""+path+"\" -map 0:a:0 -vn -ac 2 -ar 48000 -t 14401 -f f32le \""+target+"\"");
+                        if(result==0&&File.Exists(target)){
+                            long bytes=new FileInfo(target).Length;
+                            if(bytes>=8&&bytes%8==0)status=0;
+                        }
+                    }catch(System.ComponentModel.Win32Exception)when(status==9){}
+                }
+                if(status==9){
+                    if(File.Exists(target))File.Delete(target);
+                    status=Decode("");
+                }
+                if(status!=0&&ff==null)throw new InvalidDataException("Windows could not decode this file. Install FFmpeg for additional formats.");
+                if(status!=0)throw new InvalidDataException("Could not decode "+Path.GetFileName(path));
+            }
+            var p=new Pad{Name=SafeName(Path.GetFileNameWithoutExtension(path)),Board=board,Source=path};
+            AnalyseFile(p,target);
+            p.Hash=Digest(target);p.File=Content(p.Hash);
+            return p;
+        }
+        internal bool PublishImport(Pad p,string target,HashSet<string> created,string repairHash=null){
+            if(!File.Exists(p.File)){File.Move(target,p.File);created?.Add(p.Hash);return false;}
+            if(Digest(p.File)==p.Hash)return false;
+            // Only an explicit relink of this exact asset can repair it.
+            // Atomic replacement retains the previous bytes outside Media.
+            // Never add a repaired file to the rollback list for new assets.
+            if(repairHash!=p.Hash||Digest(target)!=repairHash)throw new IOException("Asset failed verification.");
+            var folder=Directory.CreateDirectory(Path.Combine(Root,"Damaged"));
+            string backup=Path.Combine(folder.FullName,p.Hash+"-"+Guid.NewGuid().ToString("N")+".f32");
+            File.Replace(target,p.File,backup);
+            return true;
         }
         public Pad Store(float[] a,string name,string board,string source,HashSet<string> created=null){
             var p=new Pad{Name=SafeName(name),Board=board,Source=source,Duration=a.Length/96000.0};
@@ -263,12 +280,16 @@ namespace Relay
             CheckTrim(p);
             if(!Baked(p))return Content(p.Hash);
             var target=Path.Combine(Work,Version(p)+".f32");
-            if(File.Exists(target))return target;
+            // An exact repair restores the original hash. A processed copy
+            // made from damaged bytes has the same key but predates the fix.
+            bool cached=File.Exists(target);
+            if(cached&&File.GetLastWriteTimeUtc(target)>=File.GetLastWriteTimeUtc(Content(p.Hash)))return target;
             string temp=Temp(".f32");
             try{
                 var audio=Render(p,cancel);WriteRaw(temp,audio,cancel);
                 cancel.ThrowIfCancellationRequested();
-                try{File.Move(temp,target);}catch(IOException){if(!File.Exists(target))throw;}
+                if(cached)File.Replace(temp,target,null);
+                else try{File.Move(temp,target);}catch(IOException){if(!File.Exists(target))throw;}
                 return target;
             }finally{if(File.Exists(temp))File.Delete(temp);}
         }

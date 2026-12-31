@@ -67,6 +67,7 @@ namespace Relay
             Settings.WatchedFolders.RemoveAll(x=>x==null||string.IsNullOrEmpty(x.Folder)||!Boards.Contains(x.Board));
         }
         internal readonly List<string> ImportFailures=new List<string>();
+        internal readonly List<string> WatchFailures=new List<string>();
         internal string LastWatchResult="";
         readonly List<FileSystemWatcher> watchers=new List<FileSystemWatcher>();
         DispatcherTimer watchTimer;
@@ -233,6 +234,7 @@ namespace Relay
                     if(batch.Count==0)db.Tx(()=>db.RememberFiles(done));
                 }
                 if(candidates.Count>=129)SignalScan();
+                WatchFailures.Clear();WatchFailures.AddRange(failures.Take(250));
                 if(failures.Count>0)RememberErrors(failures);
                 LastWatchResult=DateTime.Now.ToString("HH:mm:ss")+"   +"+batch.Count+"   ·   "+failures.Count+" !";
                 if(batch.Count>0||failures.Count>0)Message("Folder scan · "+LastWatchResult);

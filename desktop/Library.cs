@@ -103,6 +103,8 @@ namespace Relay
                 Restore(before);Settings.WatchedFolders=before.Watches;Settings.AppBoards=before.Profiles;
                 Message("Library unchanged · "+e.Message);return false;
             }
+            // An in-flight job must not follow a deleted and recreated board by name.
+            ForgetRemovedBoards(before.Boards);
             // A scheduled fade must never run after its pad has been locked
             // or replaced. Keep unrelated scenes and failed edits untouched.
             if(activeScenes.Count!=0)CancelChangedAudioPlans();
@@ -562,46 +564,6 @@ namespace Relay
                 finally{ReleaseUnusedImports(created);}
             });
         }
-        IEnumerable<string> Expand(string root){
-            Offline.Checkpoint();
-            if(File.Exists(root)){yield return root;yield break;}
-            // A selected file can disappear between the picker and the job.
-            // Count it in the same report as invalid media instead of losing it.
-            if(!Directory.Exists(root)){yield return root;yield break;}
-            var dirs=new Stack<string>();dirs.Push(root);
-            while(dirs.Count>0){
-                Offline.Checkpoint();
-                var current=dirs.Pop();
-                string[] files;
-                try{
-                    files=Directory.GetFiles(current);
-                    foreach(var d in Directory.EnumerateDirectories(current))
-                        if((File.GetAttributes(d)&FileAttributes.ReparsePoint)==0)dirs.Push(d);
-                }catch(UnauthorizedAccessException){continue;}
-                foreach(var f in files)if(Media.Extensions.Contains(Path.GetExtension(f).ToLowerInvariant()))yield return f;
-            }
-        }
-        public void Import(string[] paths){
-            if(paths.Length==1&&paths[0].EndsWith(".relaypack",StringComparison.OrdinalIgnoreCase)){ImportPack(paths[0]);return;}
-            string board=Destination();
-            ImportJob("Importing audio",async created=>{
-                var files=await Task.Run(()=>paths.SelectMany(Expand).Distinct(StringComparer.OrdinalIgnoreCase).ToArray());
-                var batch=new List<Pad>();var errors=new List<string>();
-                int at=0;var seen=new HashSet<string>(Pads.Where(x=>x.Board==board).Select(x=>x.Hash+"\n"+x.Name));
-                foreach(string file in files){
-                    await Offline.Ready();
-                    State.Activity="Importing "+(++at)+" / "+files.Length;Meters?.Invoke();
-                    try{
-                        var p=await Task.Run(()=>media.Import(file,board,created));
-                        p.Color=Media.Palette[(at-1)%Media.Palette.Length];
-                        if(seen.Add(p.Hash+"\n"+p.Name))batch.Add(p);
-                    }catch(Exception e){errors.Add(Path.GetFileName(file)+" · "+e.Message);}
-                }
-                if(batch.Count!=0&&!Append(batch,board))return;
-                RememberErrors(errors);
-                Message(batch.Count+" added · "+(files.Length-batch.Count-errors.Count)+" duplicates · "+errors.Count+" failed"+(errors.Count>0?" · "+errors[0]:""));
-            });
-        }
         bool Append(List<Pad> list,string board){
             if(closing||list.Count==0)return false;
             return Edit(()=>{
@@ -632,17 +594,6 @@ namespace Relay
                 });
                 p.Transcript=text;p.Name=Media.SafeName(text.Substring(0,Math.Min(40,text.Length)));p.Tags="speech";p.Source="";
                 Append(new List<Pad>{p},board);
-            });
-        }
-        public void Relink(Pad p,string path){
-            ImportJob("Checking replacement",async created=>{
-                var replacement=await Task.Run(()=>media.Import(path,p.Board,created));
-                var copy=p.Clone();
-                copy.Hash=replacement.Hash;copy.Peaks=replacement.Peaks;copy.File=replacement.File;
-                copy.Missing=false;copy.Source=path;copy.Duration=replacement.Duration;
-                copy.PeakDb=replacement.PeakDb;copy.Loudness=replacement.Loudness;
-                if(copy.Start>=copy.Duration)copy.Start=0;if(copy.End>copy.Duration)copy.End=0;
-                Save(copy);
             });
         }
         public void ExportClip(Pad p,string path){

@@ -252,6 +252,7 @@ namespace Relay
                 catch(Exception e){Message(e.Message);}
             });
             Add(panel,Note("Messages are kept locally for this session. Check them before sharing."),0);
+            AddImportLink(panel);
             Add(panel,Note(Live.Note,Mint));
             Add(panel,Pair(copy,Btn("Signal check",OpenSignal,"wave")));
             if(messages.Count==0)Add(panel,Note("No recent messages."));

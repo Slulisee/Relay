@@ -18,7 +18,7 @@ namespace Relay
         }
         public string SupportReport(){
             return String.Join("\n",new[]{
-                "Relay 0.8.0 · Windows "+Environment.OSVersion.Version,
+                "Relay "+ReleaseVersion+" · Windows "+Environment.OSVersion.Version,
                 simulated?"Simulation":Settings.Standalone?"Standalone":"Voicemeeter",
                 State.Attached?"Attached":"Disconnected",
                 State.Rate+" Hz · "+State.Frames+" frames · "+Wire.F(State.CallbackUs)+" µs",
@@ -86,6 +86,7 @@ namespace Relay
             var panel=PanelView("Library tools");
             Add(panel,Pair(Btn("Match levels",()=>MatchLevels(hits.Where(p=>!selecting||marked.Contains(p.Id)).ToList()),"wave"),
                 Btn("Ready list",OpenReady,"pin")),0);
+            AddImportLink(panel);
             string board=app.Boards.Contains(app.Board)?app.Board:app.Boards[0];
             string current=app.IsSmart(app.Board)?app.Board:null;
             string initial=find.Text.Trim();
@@ -129,9 +130,9 @@ namespace Relay
                 Add(panel,Btn("Scan now",()=>app.ScanSoon(),"undo"));Add(panel,last);
                 panelTick=()=>{if(last.Text!=app.LastWatchResult)last.Text=app.LastWatchResult;};
             }
-            if(app.ImportFailures.Count>0){
+            if(app.WatchFailures.Count>0){
                 Section(panel,"Import problems");
-                foreach(var item in app.ImportFailures.Take(20))Add(panel,Note(item));
+                foreach(var item in app.WatchFailures.Take(20))Add(panel,Note(item));
             }
             Section(panel,"Private backup");
             Add(panel,Note("Includes your library, media and settings, including local paths. Keep this archive private."));

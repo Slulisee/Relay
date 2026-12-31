@@ -2,6 +2,27 @@
 
 Use **Preferences → Library tools** or the **…** beside the board name. A board contains pads. A board folder groups several boards in the sidebar. A saved search is a live list of matching sounds from any board. A watched folder imports local audio files. These are separate controls.
 
+## Review an import
+
+Drop local files or a folder on your board. Imported sounds stay silent until you choose to play them. Relay adds valid files even when other items fail. It counts matching names with identical decoded audio on the same board as duplicates.
+
+1. Click **Review import** above the bottom controls if anything failed. You can also use **Activity → Import report** or **Library tools → Import report**.
+2. Check the folder below the file name. Hover over the name for its full path. With more than eight failures, type part of a name or folder to filter the list. Use **Previous** and **Next** to change pages.
+3. Close a program holding the file open or finish the download. Use the circular arrow to retry that row. The magnifying glass lets you choose another source for that row. It adds a sound without replacing an existing pad.
+4. Choose **Retry failed files** to try all outstanding entries, including rows hidden by a filter. A failed folder is scanned again. A failed file in an otherwise successful folder is retried by itself. A new successful batch can be undone with **Ctrl+Z**.
+
+![Two files named Laugh.wav, each with a separate folder, error and actions](images/import-report.png)
+
+Switching boards leaves the destination intact. If the original board was renamed or removed, choose a destination before retrying. Reusing the old name does not authorize an old import. Counts accumulate across retries to the same destination. The skipped count includes repeated scans, unrelated file types, linked entries and internal media or cache folders. Empty or unsupported-only folders can be retried after adding supported files.
+
+Closing the panel keeps the last manual report. **Dismiss**, a new manual import or exit clears or replaces it. The report contains local paths. Keep it private when screen sharing. Relay also attempts to write up to 250 recent error lines to `Last import.txt` in its data folder. That file can be stale if locked. The anonymous support report excludes the file list.
+
+## Restore an existing sound
+
+Right-click the pad, choose **Relink file…** and select an intact local source. Preview the result in headphones. The same pad keeps its shortcuts and edits. A file shorter than the saved cut is refused. Choose a longer recording or adjust the cut first. Changes made to that pad while decoding take precedence. Reselect the pad if Relay reports that it changed.
+
+If the decoded audio is different, the previous transcript no longer applies and is cleared. Undo can restore the old pad. If the new audio matches the original hash exactly and the stored copy is damaged, Relay repairs the shared audio and keeps the previous bytes under `Damaged` in the data folder. All pads using that audio benefit. Undoing a pad edit keeps the repaired bytes. A normal import cannot overwrite a corrupt asset.
+
 ## Keep a sound ready
 
 For a reaction you want available even after switching boards, open the sound’s **…** menu and choose **Keep ready**. You can also right-click the pad or focus it and press **Shift+F10**. To add several sounds, select them with Ctrl+click and choose **Edit batch → Keep ready**. This changes only the local ready list. You can still stop, mute, edit or remove those sounds normally.

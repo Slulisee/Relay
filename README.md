@@ -4,13 +4,13 @@
 
 A free Windows soundboard and live voice changer. Preview a clip in your headphones, perform it through your chat mic, and get back to a clean voice with one key. No account, subscription or cloud processing.
 
-**[Download the Windows x64 preview](https://github.com/Slulisee/Relay/releases/tag/v0.9.6)** · [Installation and handbook](docs/Handbook.md) · [What's been tested](docs/Testing.md) · [MIT license](LICENSE)
+**[Download the Windows x64 preview](https://github.com/Slulisee/Relay/releases/tag/v0.9.7)** · [Installation and handbook](docs/Handbook.md) · [What's been tested](docs/Testing.md) · [MIT license](LICENSE)
 
 ![Relay's eight starter pads in the Paper theme, rendered in the offline test harness](docs/images/board.png)
 
 ## First sound in headphones
 
-1. Get **RelaySetup.exe** from [Releases](https://github.com/Slulisee/Relay/releases/tag/v0.9.6) and choose **Install Relay**. The installer follows Windows and has a four-language selector. The preview is unsigned. Checksums and a portable ZIP are included with the release.
+1. Get **RelaySetup.exe** from [Releases](https://github.com/Slulisee/Relay/releases/tag/v0.9.7) and choose **Install Relay**. The installer follows Windows and has a four-language selector. The preview is unsigned. Checksums and a portable ZIP are included with the release.
 2. Open **Audio setup → Windows audio**. Choose headphones for the monitor and leave the broadcast output empty. Click **Connect** in the panel.
 3. Click the **headphones** on Glass ping. You should hear a short cue locally. Use **Enable Local** to play the board without a broadcast device.
 
@@ -26,7 +26,15 @@ A free Windows soundboard and live voice changer. Preview a clip in your headpho
 
 Press **F1 → Soundcheck** and run **Check microphone**. If the correct side appears, confirm it. Enable the output only when ready. An ordinary pad press now sends audio. The headphones button remains local. **Stop sounds** stops clips, **Clean** removes voice processing. Use a hardware or mixer master mute for privacy because the original Potato mic can return on disconnect.
 
-## New in 0.9.6
+## New in 0.9.7
+
+- **Retry just the files that failed.** Open **Review import** to see names, folders and reasons. Find a replacement for one file or retry the remaining failures together. Successful pads stay on the board.
+- **Keep editing while files load.** Changing boards no longer pulls you back when the import finishes. If you rename or remove the destination, Relay asks where to retry.
+- **Keep the cut you made.** Relinking rejects a source too short for the saved trim. Restoring an exact original can repair a damaged shared copy while preserving the previous bytes. [Import and recovery guide](docs/Library.md#review-an-import)
+
+![Relay showing two identically named sounds from different folders with separate recovery actions](docs/images/import-report.png)
+
+## 0.9.6
 
 - **Keep the first hit on time.** Drop an MP3, FLAC, WAV, AIFF, Ogg Vorbis or Opus clip straight onto a board. Relay includes local decoders for these formats. MP3s with gapless metadata keep their intended start and end.
 - **Hear the call before you send.** Right-click a pad and choose [Listen as caller](docs/Caller.md). Try 16, 24 or 48 kb/s Opus in your headphones, even without FFmpeg. The same choices work in [mix review](docs/Receiver.md).

@@ -1,6 +1,6 @@
 # Build, tests and remaining work
 
-Relay 0.9.6 is a **Windows x64 preview**. The results below describe individual runs. The default build tests use generated audio. Hardware checks are separate.
+Relay 0.9.7 is a **Windows x64 preview**. The results below describe individual runs. The default build tests use generated audio. Hardware checks are separate.
 
 ## Build from a checkout
 
@@ -34,6 +34,19 @@ Run `.\tests\StorageFaultTests.ps1` from the project root. [CheckTransitions](..
 * Retry successfully and check the original media hash and next pad ID. Changing only the release marker to 0.9.3 and reopening twice must leave the snapshot count unchanged.
 
 For a separate [restore check](Handbook.md#restore-a-library-snapshot), use a disposable library created by the older release. Open it with the newer build, then copy the automatic snapshot and matching media to a fresh test directory. Reopen that copy with the older release and compare the boards, settings and media hashes with the originals. The database integrity check alone cannot verify the audio files.
+
+## 0.9.7 Retry and repair
+
+```powershell
+.\tests\ImportReportTests.ps1
+.\tests\RelinkTests.ps1
+```
+
+[Import checks](../tests/ImportReportTests.cs) use generated WAVs, broken media, a held file lock, duplicate names, empty and nested folders and 260 failed selections. They exercise single and batch retries and insert board changes during a real import. The checks include preserving the current view, rejecting a stale report, removing an orphan and recovering to a new board without playback.
+
+[Relink checks](../tests/RelinkTests.cs) use the local decoder and a disposable SQLite library. They cover short replacements, concurrent edits, shared missing or corrupt media, a cached edit, transcript invalidation, undo, failed database writes and localized messages. [The recovery guide](Library.md#restore-an-existing-sound) explains the retained copy.
+
+An earlier Windows storage trial with 0.9.6 forced real write failures by holding small byte ranges in private test files. Partial SQLite log writes rolled back. After releasing each lock, retrying the Opus preview reproduced the original bytes. A database page ceiling also rejected growth. These checks leave physical full-volume behavior unverified.
 
 ## 0.9.6 Import and caller preview
 

@@ -119,6 +119,8 @@ namespace Relay
             try{await Import(audio);}finally{Sql("PRAGMA query_only=OFF");}
             Check(app.Pads.Count==before&&Counter=="11"&&messages.Any(m=>m.Contains("Library unchanged"))&&
                 !messages.Any(m=>m.Contains(" added")),"rejected import does not report phantom additions");
+            Check(app.LastImport!=null&&app.LastImport.Added==0&&app.LastImport.Issues.Length==1&&
+                app.LastImport.Issues[0].Path==audio,"failed write leaves the file available to retry");
             // Refuse the order after pads and counter were both written.
             Sql("CREATE TEMP TRIGGER reject_order BEFORE INSERT ON meta WHEN new.k='order' BEGIN SELECT RAISE(ABORT,'reject order'); END");
             try{app.Duplicate(app.Pads[0]);}finally{Sql("DROP TRIGGER reject_order");}
