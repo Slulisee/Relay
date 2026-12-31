@@ -2,7 +2,7 @@
 
 Relay permet de déclencher des sons et de transformer votre voix. Pour commencer, un casque suffit. Pour envoyer le résultat à une application de discussion, utilisez Voicemeeter Potato ou un câble audio virtuel.
 
-[Télécharger pour Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.9.7) · [Manuel en anglais](Handbook.md) · [Accueil](../README.md)
+[Télécharger pour Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.9.8) · [Manuel en anglais](Handbook.md) · [Accueil](../README.md)
 
 ## Installation
 
@@ -30,6 +30,10 @@ Quittez les appels et arrêtez les diffusions. Laissez la sortie désactivée et
 Si les deux canaux portent le même micro, choisissez le canal gauche. En cas d’opposition de phase, gardez un seul canal. Après avoir changé de micro, vérifiez le canal à nouveau. **Vérifier B1** affiche aussi le niveau d’entrée Windows.
 
 **Tout arrêter** interrompt les sons. Le micro peut rester audible. Pour un échange privé, coupez le micro sur le matériel ou sur le bus principal B1 de Potato. Une capture du son du bureau peut inclure les aperçus au casque.
+
+## Relay 0.9.8
+
+Ouvrez **Diagnostic audio → Réponse des pads**. Relay mesure le temps entre la commande sur le PC et le premier bloc audio calculé. Après 20 départs directs, le p95 porte sur les 100 derniers départs au maximum. Utilisez **Réinitialiser les mesures des pads** pour comparer. La préécoute, le réseau, le matériel et le chat sont exclus. Si vous modifiez un pad pendant le chargement, appuyez à nouveau pour jouer la nouvelle version.
 
 ## Relay 0.9.7
 

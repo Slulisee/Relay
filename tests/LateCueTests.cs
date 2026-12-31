@@ -130,7 +130,7 @@ namespace Relay
                         try{reply=Original.Send(line.Split('\t')).GetAwaiter().GetResult();}
                         catch(InvalidOperationException e){reply=new[]{"ERR",e.Message};}
                         if(play&&sample!=null&&reply.Length==2&&reply[0]=="OK")sample.Ticket=reply[1];
-                        if(sample!=null&&sample.Ticket!=null&&line=="PLAYRESULT\t"+sample.Ticket){
+                        if(sample!=null&&sample.Ticket!=null&&(line=="PLAYRESULT\t"+sample.Ticket||line=="PLAYRESULT\t"+sample.Ticket+"\tTIME")){
                             bool first=sample.Queries==0;
                             if(first){sample.Sampled=Stopwatch.GetTimestamp();sample.First=reply[1];}
                             sample.Last=reply[1];

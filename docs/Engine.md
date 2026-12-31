@@ -40,6 +40,10 @@ The desktop appends the absolute counter tick to a full live PLAY or PLAYPADS re
 
 A deadline request returns a receipt identifying the submission. PLAYRESULT with that receipt returns 0 while pending, 1 for an active sound, 2 for expired, 3 for rejected or unknown, and 4 for a sound admitted but already finished. The mixer publishes successful decisions after its transport state. A pending reply received late is checked again. Only an active sound may take a linked voice. The callback never waits for a reply. Its fixed table retains 2,048 slots and verifies the entire submission number before returning an answer.
 
+The optional `PLAYRESULT order TIME` form adds two fields to a successful state 1 or 4. The first is a [Windows performance counter](https://learn.microsoft.com/en-us/windows/win32/sysinfo/acquiring-high-resolution-time-stamps) timestamp sampled once after rendering a block with timed starts. Zero means unavailable. The second is the start frame in a concurrent internal mix take, or −1 without a matching open take. The frame is a proposed write location. Only a completed take can verify the samples there. Neither field guarantees an audible onset. Other states and the original two-argument query keep the short reply.
+
+The desktop measures a direct, undelayed press from its playback handler using Stopwatch. It retains 100 durations in memory. An older engine can still answer the original query. The read-only retry never resubmits PLAY. A pending direct library load also checks that its source row still exists and is available before submitting audio after a library change.
+
 ## Audio clock
 
 [Scene editor](Scenes.md#keep-short-cues-in-time) · [Desktop submission](../desktop/UI/SceneClock.cs) · [Control thread](../native/Commands.cpp) · [Callback](../native/Timeline.inl) · [Protocol tests](../native/tests/ClockProtocol.py)

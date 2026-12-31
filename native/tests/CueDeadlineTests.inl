@@ -104,13 +104,20 @@ void retained(){
     Options options;options.live=1;
     CHECK(s.m.armPads(options));
     auto cue=padsOnlyTests::direct(s.source,9);
+    const auto before=Mixer::cueClock();
     auto old=submit(s,cue,1),fresh=submit(s,cue);
+    int pos=123;
+    CHECK(!s.m.cueTime(fresh,pos)&&pos==-1);
     s.block(512);
     CHECK(s.m.cueState(old)==Mixer::CueExpired&&s.m.cueState(fresh)==Mixer::CueStarted);
     CHECK(s.m.cueResult(fresh)==Mixer::CueStarted);
+    const auto rendered=s.m.cueTime(fresh,pos);
+    CHECK(rendered>=before&&rendered<=Mixer::cueClock()&&pos==-1);
+    CHECK(!s.m.cueTime(old,pos)&&pos==-1);
     CHECK(s.source.refs==1&&s.m.metrics.count==1&&s.live(300)==.125f);
     s.m.stopSounds();s.block(512);
     CHECK(!s.source.refs&&s.m.cueState(fresh)==Mixer::CueStarted);
+    CHECK(s.m.cueTime(fresh,pos)==rendered&&pos==-1);
     // Reuse every receipt slot. A stale query must never answer for a new
     // press, and every discarded command must release its own clip.
     uint64_t newest=0;
@@ -120,6 +127,7 @@ void retained(){
     }
     CHECK(s.m.cueState(0)==Mixer::CueRejected&&s.m.cueState(fresh)==Mixer::CueRejected);
     CHECK(s.m.cueState(newest)==Mixer::CueExpired&&!s.m.metrics.overflows);
+    CHECK(!s.m.cueTime(fresh,pos)&&pos==-1&&!s.m.cueTime(newest,pos)&&pos==-1);
 }
 void run(){
     stalled();interrupted();retained();

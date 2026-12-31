@@ -9,6 +9,12 @@ Microphone → Relay → monitor|Mikrofon → Relay → Kopfhörer|Micro → Rel
 Strip 1 → Relay → B1|Kanal 1 → Relay → B1|Tranche 1 → Relay → B1|Canal 1 → Relay → B1
 This panel reads levels and timing. It never plays a test sound.|Die Anzeige misst Pegel und Timing ohne Testton.|Ce panneau indique les niveaux et les temps sans émettre de son.|Este panel muestra niveles y tiempos sin reproducir sonidos.
 Callback time in µs since connection. Upper bounds exclude the driver, device and chat delay.|Audiozeit in µs seit Verbindung. Obergrenzen ohne Treiber, Hardware und Chat.|Durée des blocs en µs depuis la connexion. Bornes hors pilote, matériel et chat.|Tiempo por bloque en µs desde la conexión. Límites sin controlador, dispositivo ni chat.
+Pad response|Pad-Reaktion|Réponse des pads|Respuesta de pads
+Last pad|Letztes Pad|Dernier pad|Último pad
+Starts|Starts|Départs|Inicios
+Reset pad timing|Pad-Zeiten zurücksetzen|Réinitialiser les mesures des pads|Reiniciar tiempos de pads
+Play a pad live to measure its response.|Starte ein Pad live, um seine Reaktionszeit zu messen.|Lancez un pad en direct pour mesurer sa réponse.|Reproduce un pad en directo para medir su respuesta.
+Direct starts only, from desktop trigger to first rendered block. Includes loading. Excludes device and chat delay. p95 uses 20 to 100 starts.|Nur direkte Starts, vom Auslösen am PC bis zum ersten berechneten Audioblock. Ladezeit zählt mit, Gerät und Chat bleiben außen vor. p95 aus 20 bis 100 Starts.|Départs directs uniquement, de la commande sur PC au premier bloc audio calculé. Chargement inclus, appareil et chat exclus. p95 sur 20 à 100 départs.|Solo inicios directos, desde la orden en el PC hasta el primer bloque procesado. Incluye la carga y excluye el dispositivo y el chat. p95 usa de 20 a 100 inicios.
 Signal path|Signalweg|Trajet du signal|Ruta de la señal
 Mixer levels|Mixerpegel|Niveaux du mixeur|Niveles del mezclador
 Hold peaks for 1 s|Spitzen 1 s halten|Garder les crêtes 1 s|Retener picos 1 s

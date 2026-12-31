@@ -122,6 +122,33 @@ namespace Relay
             var budget=Note("",Muted,12);Add(panel,budget,4);
             var totals=Note("",Ink);Add(panel,totals);
             var packets=Note("",Muted,12);Add(panel,packets,4);
+            Section(panel,"Pad response");
+            var times=app.PadTimes;
+            var timing=Columns(-1,-1,-1);
+            var padValues=Enumerable.Range(0,3).Select(i=>T("—",17,Ink,true)).ToArray();
+            string[] headings={"Last pad","p95","Starts"};
+            for(int i=0;i<3;i++)Put(timing,Col(T(headings[i],12,Muted),Space(padValues[i],0,5)),i);
+            Add(panel,Box(timing,Bg,12,10),4);
+            var hint=Note("Play a pad live to measure its response.",Muted,12);
+            hint.Focusable=true;
+            System.Windows.Input.KeyboardNavigation.SetIsTabStop(hint,false);
+            Add(panel,hint,6);
+            long displayed=-1;
+            var reset=Btn("Reset pad timing",null);
+            Add(panel,reset,7);
+            Action showPads=()=>{
+                if(times.Revision==displayed)return;
+                displayed=times.Revision;
+                padValues[0].Text=times.Count==0?"—":times.Last.ToString("0.0",Inv)+" ms";
+                padValues[1].Text=times.Count<20?"—":times.P95.ToString("0.0",Inv)+" ms";
+                padValues[2].Text=times.Count.ToString(Inv);
+                hint.Text=Loc.Text(times.Count==0?"Play a pad live to measure its response.":
+                    "Direct starts only, from desktop trigger to first rendered block. Includes loading. Excludes device and chat delay. p95 uses 20 to 100 starts.");
+                if(times.Count==0&&reset.IsKeyboardFocusWithin)hint.Focus();
+                reset.IsEnabled=times.Count>0;
+            };
+            reset.Click+=(s,e)=>{times.Clear();showPads();};
+            showPads();
             Section(panel,"Signal path");
             var path=Note("",Ink);Add(panel,path,4);
             var bus=Note("",Muted);Add(panel,bus,7);
@@ -129,7 +156,7 @@ namespace Relay
             var post=Note("EQ and gain on the B1 master act after Relay. Confirm the final level with the Windows meter.",Muted,12);Add(panel,post);
             string last="";
             var copy=Btn("Copy anonymous report",()=>{
-                try{Clipboard.SetText(app.SupportReport()+(last==""?"":"\n"+last));Message("Copied the local activity report.");}
+                try{Clipboard.SetText(app.SupportReport()+(last==""?"":"\n"+last+times.Summary()));Message("Copied the local activity report.");}
                 catch(Exception e){Message(e.Message);}
             });
             Add(host,copy,16);
@@ -158,6 +185,7 @@ namespace Relay
                     packets.Text=s.PacketLine;packets.Foreground=B(s.PacketIssue?Gold:Muted);
                     packets.Visibility=s.Windows?Visibility.Visible:Visibility.Collapsed;
                     last=s.Summary(levels.Holding);
+                    showPads();
                     result.Text=s.Late?"Missed audio deadline or dropped work":s.PacketIssue?"Check Windows audio queues":s.NearBudget?"Above target":s.Collecting?"Collecting timing samples…":"Within timing targets";
                     result.Foreground=B(s.Late?Red:s.NearBudget||s.PacketIssue?Gold:s.Collecting?Muted:Mint);
                     budget.Text=s.BudgetLine==""?"":Loc.Text("Share of each block’s period")+"   ·   "+s.BudgetLine;

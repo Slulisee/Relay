@@ -364,6 +364,13 @@ class Mixer {
     // Keep an answer even when a short pad has ended by the next UI poll.
     // The full order prevents a delayed query from observing a reused slot.
     std::array<std::atomic<uint64_t>,2048> cueReplies{};
+    // The single audio consumer writes these before releasing CueStarted.
+    // Index them by the same full-order identity as the playback receipt.
+    struct CueStamp {
+        std::atomic<uint64_t> rendered{0};
+        std::atomic<int> takeOffset{-1};
+    };
+    std::array<CueStamp,2048> cueStamps{};
     void answerCue(const Command& c,unsigned state) noexcept;
     struct ReleaseKey {
         uint64_t generation;
@@ -423,6 +430,7 @@ public:
     static uint64_t cueClock() noexcept;
     CueState cueState(uint64_t order) const noexcept;
     unsigned cueResult(uint64_t order) const noexcept;
+    uint64_t cueTime(uint64_t order,int& takeOffset) const noexcept;
     void stopSounds() noexcept {stopRequest.store(++producerStop);}
     // Single control producer. Input is copied before return. Each trigger
     // owns a unique token and a resident trim. Cancellation needs no queue cell.

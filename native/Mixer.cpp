@@ -341,6 +341,16 @@ Mixer::CueState Mixer::cueState(uint64_t order)const noexcept {
     const auto value=cueReplies[order%cueReplies.size()].load(std::memory_order_acquire);
     return order && (value>>2)==order ? CueState(value&3u) : CueRejected;
 }
+uint64_t Mixer::cueTime(uint64_t order,int& takeOffset)const noexcept {
+    takeOffset=-1;
+    if(cueState(order)!=CueStarted)return 0;
+    const auto& stamp=cueStamps[order%cueStamps.size()];
+    const auto when=stamp.rendered.load(std::memory_order_acquire);
+    const auto offset=stamp.takeOffset.load(std::memory_order_acquire);
+    if(cueState(order)!=CueStarted)return 0;
+    takeOffset=offset;
+    return when;
+}
 unsigned Mixer::cueResult(uint64_t order)const noexcept {
     const auto decision=cueState(order);
     if(decision!=CueStarted)return decision;
@@ -920,8 +930,24 @@ void Mixer::processImpl(Block& b,int minimum)noexcept {
     render(b,state);
     // Each consume pass takes at most commandBudget ordinary commands.
     // Wait until render has published its tokens before acknowledging them.
-    for(unsigned i=0;i<startedCount;i++)finishCue(startedCues[i],CueStarted);
-    startedCount=0;
+    if(startedCount){
+        // One clock read per block containing a timed start. Render has
+        // finished, regardless of leading silence or downstream delivery.
+        const auto now=cueClock();
+        int offset=-1;
+        if(uint32_t(take)){
+            const auto view=mix.view();
+            if(view.ticket==take&&view.frames<view.target)offset=view.frames;
+        }
+        for(unsigned i=0;i<startedCount;i++){
+            const auto order=startedCues[i];
+            auto& stamp=cueStamps[order%cueStamps.size()];
+            stamp.rendered.store(now==UINT64_MAX?0:now,std::memory_order_release);
+            stamp.takeOffset.store(offset,std::memory_order_release);
+            finishCue(order,CueStarted);
+        }
+        startedCount=0;
+    }
     if(uint32_t(take)&&has(state,Online|Route|Live)&&!(state&Mute)&&state==status.load())
         mix.push(take,b.write[mic],b.write[mic+1],b.frames,b.rate);
     const auto current=status.load();

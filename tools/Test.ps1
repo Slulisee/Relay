@@ -28,6 +28,7 @@ if($LASTEXITCODE){throw 'File decoder checks failed'}
 & "$root\tests\SceneClockTests.ps1"
 & "$root\tests\EmergencyTests.ps1"
 & "$root\tests\PadIdentityTests.ps1"
+& "$root\tests\PadRevisionTests.ps1" -NativeConfig Release
 & python "$root\native\tests\CutBarrier.py" "$root\build\Relay\RelayEngine.exe" $hostId
 if($LASTEXITCODE){throw 'Emergency control protocol failed'}
 & python "$root\native\tests\OwnerWatch.py" "$root\build\Relay\RelayEngine.exe" $hostId

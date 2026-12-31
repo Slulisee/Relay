@@ -1,6 +1,6 @@
 # Build, tests and remaining work
 
-Relay 0.9.7 is a **Windows x64 preview**. The results below describe individual runs. The default build tests use generated audio. Hardware checks are separate.
+Relay 0.9.8 is a **Windows x64 preview**. The results below describe individual runs. The default build tests use generated audio. Hardware checks are separate.
 
 ## Build from a checkout
 
@@ -34,6 +34,19 @@ Run `.\tests\StorageFaultTests.ps1` from the project root. [CheckTransitions](..
 * Retry successfully and check the original media hash and next pad ID. Changing only the release marker to 0.9.3 and reopening twice must leave the snapshot count unchanged.
 
 For a separate [restore check](Handbook.md#restore-a-library-snapshot), use a disposable library created by the older release. Open it with the newer build, then copy the automatic snapshot and matching media to a fresh test directory. Reopen that copy with the older release and compare the boards, settings and media hashes with the originals. The database integrity check alone cannot verify the audio files.
+
+## 0.9.8 Direct pad timing and pending loads
+
+```powershell
+.\tests\ReadyPadTests.ps1
+.\tests\PadRevisionTests.ps1
+```
+
+A delayed meter read can miss a complete 24 ms sound. In three experiments on 0.9.7, the meter observed all 12 immediate checks and none of the 36 checks delayed by 40 to 130 ms. The internal mix contained all 48 requested pulses. Twelve omitted presses stayed silent. An earlier timeout at pulse 70 ended before export, so its audio remains unknown.
+
+The [new timing test](../tests/ReadyPadTests.cs) verifies the engine pin, sends 100 gestures and deliberately delays the observer four times. It matches each receipt to a 1,152-frame pulse in a separate ten-second PCM capture. It fails if the 95th gesture-to-render time exceeds one 512-frame period at 48 kHz plus 3 ms. One shared-load run measured 5.406 ms median, 10.679 ms p95, 13.284 ms p99 and 16.985 ms maximum. The desktop display starts slightly later at the playback handler. Physical keys, B1 capture and phone network latency require separate checks.
+
+The [source replacement test](../tests/PadRevisionTests.cs) blocks the real load queue and examines the exported mix. Six obsolete starts on 0.9.7 produced 7,200 or 9,600 marker frames each. The new build emitted zero stale frames after edits, relinking during a remote press, undo, a held gesture losing its source and a missing file. The remote case calls the desktop handler directly. Controls include an unrelated edit, moving the same pad and a private draft.
 
 ## 0.9.7 Retry and repair
 
@@ -357,7 +370,7 @@ Run these tests separately after the regular build. Leave the studio offline. Al
 
 The [mix tests](../native/tests/MixTakeTests.inl) compare a take against the processed stereo output with live sounds and an independent private preview. The [export interruption test](../native/tests/MixExportTests.cpp) interrupts after the file flush. The [receiver suite](../tests/ReceiverTests.py) exercises WASAPI guard logic with generated input. The [panel test](../tests/MixReviewTests.cs) verifies paired captures and requires disarming for private review. These tests run without any active hardware. See [Mix check](Receiver.md) for a manual receiver trial.
 
-The [gesture benchmark](../tests/ReadyPadTests.cs) sends 100 presses through the desktop gesture dispatcher to a ready cached pad. It timestamps the first observed output peak and checks the actual sample position in a ten-second simulated recording. The observation includes polling delay and excludes physical key input, driver and receiver latency. The original software clock measured 16.45 ms at p95. A [private high-resolution timer](https://learn.microsoft.com/en-us/windows/win32/api/synchapi/nf-synchapi-createwaitabletimerexw) measured 10.31 ms at p95 on the same host, compared with a 13.67 ms target. Both runs produced exactly 100 distinct pulses. The change only affects simulation. Actual device callbacks remain on the device clock.
+The earlier, pre-0.9.8 gesture benchmark sent 100 presses through the desktop gesture dispatcher to a ready cached pad. It timestamped the first observed output peak and checked the actual sample position in a ten-second simulated recording. The observation includes polling delay and excludes physical key input, driver and receiver latency. The original software clock measured 16.45 ms at p95. A [private high-resolution timer](https://learn.microsoft.com/en-us/windows/win32/api/synchapi/nf-synchapi-createwaitabletimerexw) measured 10.31 ms at p95 on the same host, compared with a 13.67 ms target. Both runs produced exactly 100 distinct pulses. The change only affects simulation. Actual device callbacks remain on the device clock.
 
 A 2,700,000-block optimized run in development measured p50 34.4 µs, p99 98 µs, p99.9 228 µs and a maximum of 12.06 ms. One block exceeded its period. The zero-miss target remains open. In a separate five-minute real-time simulation the active app and host averaged 0.143% of total CPU over 16 logical processors and peaked at 116.7 MiB private memory. One of 28,392 callbacks was late. The idle sample averaged 0.082% and peaked at 98.9 MiB. See [large-library measurements](Performance.md) for the separate startup and interaction tests.
 

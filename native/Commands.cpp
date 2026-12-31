@@ -900,9 +900,17 @@ std::string Controller::dispatch(const Args& a,std::unique_ptr<Clip>& incoming,u
         return "OK\t"+std::to_string(bytes);
     }
     if(op=="PLAYRESULT"){
-        arity(2);
+        const bool timing=a.size()==3&&a[2]=="TIME";
+        if(!timing)arity(2);
         const auto order=num<uint64_t>(a[1],1,INT64_MAX);
-        return "OK\t"+std::to_string(mixer.cueResult(order));
+        const auto state=mixer.cueResult(order);
+        auto result="OK\t"+std::to_string(state);
+        if(timing&&(state==Mixer::CueStarted||state==4)){
+            int offset=-1;
+            const auto when=mixer.cueTime(order,offset);
+            result+="\t"+std::to_string(when)+"\t"+std::to_string(offset);
+        }
+        return result;
     }
     if(op=="PINNED"){
         arity(2);

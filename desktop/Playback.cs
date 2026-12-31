@@ -223,14 +223,25 @@ namespace Relay
             if(token>0&&token==previewToken)StopPreview();
         }
         enum CueDecision { Canceled, Active, Expired, Rejected, Finished }
-        async Task<CueDecision> ConfirmCue(Link connection,string receipt,long deadline,Func<bool> valid){
+        async Task<CueDecision> ConfirmCue(Link connection,string receipt,long deadline,Func<bool> valid,long directPress){
             // Only the audio callback can decide whether it started on time.
             // A pending reply sampled before expiry may arrive after playback.
             bool retried=false;
             while(connection==engine&&valid()){
-                var result=await connection.Send("PLAYRESULT",receipt);
+                string[] result;
+                bool timed=directPress>0&&!legacyReceipts;
+                try{
+                    result=timed?await connection.Send("PLAYRESULT",receipt,"TIME"):
+                        await connection.Send("PLAYRESULT",receipt);
+                }catch(InvalidOperationException e)when(timed&&e.Message=="Incorrect number of parameters"){
+                    // An older engine can still answer the original read-only query.
+                    if(connection!=engine||!valid())return CueDecision.Canceled;
+                    legacyReceipts=true;
+                    continue;
+                }
                 if(connection!=engine||!valid())return CueDecision.Canceled;
-                if(result.Length!=2)throw new IOException("Incompatible Relay engine. Install matching files.");
+                if(result.Length!=2&&(!timed||result.Length!=4))throw new IOException("Incompatible Relay engine. Install matching files.");
+                if(timed)PadTimes.Observe(directPress,result);
                 switch(result[1]){
                     case "1":return CueDecision.Active;
                     case "2":Message(Link.ExpiredCue);return CueDecision.Expired;
@@ -318,9 +329,17 @@ namespace Relay
                 bool loop=preview?repeatPreview:!ending&&(p.Mode=="Loop"||p.Mode=="Hold loop");
                 bool voiceOnPlay=!preview&&ticket==null&&VoiceOnPlay(p)&&(run==null||!run.SuppressVoice);
                 int a=Media.Baked(p)?0:(int)Math.Round(p.Start*Media.Hz),b=Media.Baked(p)?0:(int)Math.Round(p.End*Media.Hz);
+                Pad loadingSource=null;
                 for(int attempt=0;attempt<2;attempt++){
-                    await Load(p,id,attempt!=0,wait?.Cancel.Token??CancellationToken.None);
-                    if(!valid())return;
+                    var load=Load(p,id,attempt!=0,wait?.Cancel.Token??CancellationToken.None);
+                    // A library edit replaces the row but can keep its ID.
+                    // Only a suspended direct load needs a membership check.
+                    // Gestures own the original row, while detached variants,
+                    // drafts, scenes and setlists have separate lifetimes.
+                    if(!load.IsCompleted&&run==null&&!draft&&Pads.Contains(source??p))
+                        loadingSource=source??p;
+                    await load;
+                    if(!valid()||(loadingSource!=null&&(loadingSource.Missing||!Pads.Contains(loadingSource))))return;
                     if(wait!=null){
                         await WaitForTalk(wait);
                         if(!valid()||RouteKey()!=connectedRoute||!Pads.Contains(source??p)||(source??p).Missing)return;
@@ -357,7 +376,7 @@ namespace Relay
                                 uncertain=false;submitted.Remove(me);throw;
                             }
                             if(queuedCue.Length!=2)throw new IOException("Incompatible Relay engine. Install matching files.");
-                            var decision=await ConfirmCue(connection,queuedCue[1],deadline,valid);
+                            var decision=await ConfirmCue(connection,queuedCue[1],deadline,valid,run==null&&delay==0?pressed:0);
                             if(decision==CueDecision.Canceled)return;
                             uncertain=false;
                             if(decision==CueDecision.Expired||decision==CueDecision.Rejected)return;

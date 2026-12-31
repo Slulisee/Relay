@@ -58,6 +58,7 @@ namespace Relay
         }
         internal void PrepareReady(){Preload();ReadyRevision++;}
         void ClearReady(){
+            PadTimes.Clear();legacyReceipts=false;
             pinRequests.Clear();readyBytes.Clear();readyErrors.Clear();retryReady=false;PreparingReady=false;ReadyRevision++;
         }
         void ForgetPin(int id){

@@ -2,6 +2,19 @@
 
 Open **Audio setup → Signal check** or **Activity → Signal check**. Connect first. Leave live pads disarmed while you speak and check the input. Reading this panel plays nothing and saves no recording. In Potato, your normal microphone can still reach B1.
 
+## Measure pad response
+
+1. Choose **Audio setup → Signal check** and scroll to **Pad response**. For a private comparison use [Headphones only](Handbook.md#headphones-only) with **Enable Local**. When you enable a broadcast route the pad goes to that output.
+2. Trigger the same pad directly at least 20 times. Leave a gap between presses. Disarm when finished and keep the route connected.
+3. Check **Last pad** and **p95**. With 20 readings, p95 is the second slowest. The window keeps the latest 100 confirmed starts. **Reset pad timing** clears just these numbers. Disconnecting also clears them.
+4. Try **Keep ready** on the same pad, wait for it to be ready and repeat with the same route, voice and buffer size. A first load can make a single press much slower than later presses.
+
+![Pad response on the desktop with illustrative readings in Simulation](images/pad-response.png)
+
+Relay starts the timer when the desktop processes a direct pad command. It stops after the engine renders the first block that accepted it. This includes file loading and queue time. A phone's network trip, physical key travel, driver buffers, headphones and chat are outside that measurement. The first block can contain silence. A start alone cannot tell you what another person heard.
+
+Only confirmed direct starts count. Private previews, scenes, intentional speech waits, skipped requests and expired loads do not provide readings. Check the activity messages as well if a sound seems missing. **Copy anonymous report** includes the timing summary without pad names. These measurements require no audio recording.
+
 ## Read the signal
 
 If Relay loses its route, the live meters and playing indicators clear. Check the connection status before interpreting zero as silence. Your original microphone may still reach Potato. The timing counters keep the history of the interruption. On a working route, muting the live output still allows input and headphone meters to move.
