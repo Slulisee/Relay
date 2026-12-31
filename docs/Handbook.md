@@ -2,12 +2,12 @@
 
 Start with headphones and a low monitor level. Pick **one** route below. If other people are listening, wait until you can test privately before enabling a send. Even with Relay disarmed, your existing mixer may still carry your microphone.
 
-[Download the Windows build](https://github.com/Slulisee/Relay/releases/tag/v0.9.5) · [Installation](#installation) · [Headphones only](#headphones-only) · [Voicemeeter Potato](#voicemeeter-potato) · [Windows with a virtual cable](#windows-with-a-virtual-cable) · [Soundcheck](#soundcheck) · [Keyboard and controllers](#keyboard-and-controllers) · [My timbres](#my-timbres) · [Phone remote](#phone-remote) · [App replay](#app-replay) · [Crash recovery](#recover-after-a-desktop-crash) · [Troubleshooting](#troubleshooting)
+[Download the Windows build](https://github.com/Slulisee/Relay/releases/tag/v0.9.6) · [Installation](#installation) · [Headphones only](#headphones-only) · [Voicemeeter Potato](#voicemeeter-potato) · [Windows with a virtual cable](#windows-with-a-virtual-cable) · [Soundcheck](#soundcheck) · [Keyboard and controllers](#keyboard-and-controllers) · [My timbres](#my-timbres) · [Phone remote](#phone-remote) · [App replay](#app-replay) · [Crash recovery](#recover-after-a-desktop-crash) · [Troubleshooting](#troubleshooting)
 
 ## Installation
 
 1. Use a Windows 11 x64 PC with desktop audio and .NET Framework 4.8 or later. Windows 10, Windows on ARM, macOS and Linux have no validated release. Windows N users may need the [Media Feature Pack](https://support.microsoft.com/en-us/windows/media-feature-pack-for-windows-n-8622b390-4ce6-43c9-9b42-549e5328e407).
-2. On the [release page](https://github.com/Slulisee/Relay/releases/tag/v0.9.5), expand **Assets** and get **RelaySetup.exe**. The GitHub source archives are for developers. The preview installer is unsigned. If Windows reports an unknown publisher, check the source and verify the download against **SHA256SUMS.txt**. Keep security controls in place.
+2. On the [release page](https://github.com/Slulisee/Relay/releases/tag/v0.9.6), expand **Assets** and get **RelaySetup.exe**. The GitHub source archives are for developers. The preview installer is unsigned. If Windows reports an unknown publisher, check the source and verify the download against **SHA256SUMS.txt**. Keep security controls in place.
 3. Double-click **RelaySetup.exe**. Choose whether to add a desktop shortcut, then **Install Relay**. It installs in `%LOCALAPPDATA%\Programs\Relay` for the current account and adds a Start menu entry. No mixer or driver is installed or reconfigured. To leave setup before starting, choose **Cancel** or press **Escape**.
 4. For a portable copy, extract **Relay-Windows-x64.zip** to a writable folder and run **Relay.exe**. Keep the helper programs next to it. Both editions normally use the same local library.
 5. The first launch builds eight starter sounds locally. Press **F1** for the guide. The program opens disarmed. The upper **Connect** button opens **Audio setup**. The panel has a second **Connect** button to apply your route.
@@ -122,7 +122,9 @@ Open **Preferences → Library tools** to group boards, subscribe to local folde
 - **GPU drawing after restart** in the same panel lets Windows accelerate Relay’s interface. The default uses software drawing to reduce memory use in the tray. Try the GPU setting if scrolling on a large display feels slow. Exit Relay from the tray and reopen it to apply the change. The setting affects only the interface.
 - **Large libraries** load waveform details when you view, edit or save the pad. Your audio stays on disk. A thumbnail may take a moment to appear on first use. A missing file still needs to be relinked.
 - Choose Paper, Graphite, Blueprint, Plum, Frost or System, then one of five accents. Pick **Print** for identifying artwork, **Waveforms** to see envelopes or **Plain** for minimal detail. Pad size, sidebar, voice shortcuts, durations, meters, reduced motion and reopening the last board are independent switches. Windows high contrast takes precedence over custom colors.
-- Choose **Import** or drop audio files or a folder. WAV is a useful first test. Windows Media Foundation handles installed formats. An existing FFmpeg on PATH can extend support. Missing codecs can prevent a given file from opening.
+- Choose **Import** or drop audio files or a folder. Relay reads common mono and stereo WAV, AIFF, MP3, FLAC, Ogg Vorbis and Ogg Opus files locally. Windows handles additional formats. An existing FFmpeg on PATH can help with video and container timing, including MP4 and WebM. [Check the exceptions](Testing.md#096-import-and-caller-preview).
+- **Keeping an older board?** Existing pads still use their saved audio. If an old MP3 starts late, import the original again and compare both pads in headphones before moving a hotkey or deleting anything. Trim marks may need to move.
+- **A file failed to import?** Check that it finished downloading and close any editor holding a lock. Import the original again. A source may be up to four hours long. A five-minute limit per decoder, file size, disk space and sample rate can lower that limit in practice.
 - Choose **New board** or use the menu beside the board name. Drag pads in an ordinary unfiltered board to move them. Use the right-click menu to star, duplicate, edit or move a sound without playing it. Use **Ctrl+click** to select several, **Shift+click** for a range and **Edit batch** to change the selection together.
 - Search across boards with **Ctrl+K**. Try `tag:effect`, `key:F8`, `board:Favorites`, `loop:true` or `<3s`. Add searchable terms or a transcript in the editor. Recent keeps the last 100 used pads. Compact view prioritizes starred sounds.
 - Choose **… → Edit pad** on a sound or press **F2** with the pad focused. Drag the waveform edges to trim. Scroll to zoom, Shift+scroll to pan. Adjust level, pan, fades, pitch, speed, reverse and normalization. Give the sound a key, color, print, cooldown and optional exclusive group. Pads in one exclusive group replace one another. **Preview** auditions the edit locally. **Save** commits it. If the library cannot save your edit, the panel stays open. Fix the issue and try **Save** again before closing the panel. **Export WAV** writes a new 48 kHz stereo PCM file.
@@ -156,7 +158,7 @@ For rolling microphone history choose **Mic → Instant replay → 5 s**, **15 s
 
 ### App replay
 
-Use Relay 0.9.5 on Windows 11 x64 with the matching `RelayCapture.exe` next to `Relay.exe`. [Windows process capture](Testing.md#090-app-replay) requires build 20348 or later and access to the selected app. Relay never falls back to recording the whole desktop. App capture is unavailable in **Simulation**.
+Use Relay 0.9.6 on Windows 11 x64 with the matching `RelayCapture.exe` next to `Relay.exe`. [Windows process capture](Testing.md#090-app-replay) requires build 20348 or later and access to the selected app. Relay never falls back to recording the whole desktop. App capture is unavailable in **Simulation**.
 
 1. Connect **Windows audio** or **Voicemeeter Potato** in **Audio setup**. A [headphones-only connection](#headphones-only) works. Leave live output off for a private test. Potato may still pass your ordinary mic to B1. Relay mute and a muted Potato mic strip block app replay. Finish any recording or mix check and save or discard a pending review.
 2. Open **Capture → Mic → Instant replay** and select **Off** if needed. Wait for the change to finish. Choose **App replay → Choose an app…**. Check the process name and number (PID). The app and its children are included together. A browser can include more than the tab you want.
@@ -218,7 +220,7 @@ With a saved [scene](Scenes.md), choose **Scene mix** on the temporary take. Cho
 
 Use **Voice studio** to choose a live voice after enabling the correct route. The [timing labels](VoiceTiming.md) below the DSP names show how long the default effect took to start in a synthetic test. Your pitch settings, audio devices and chat service can change the delay. **Clean** restores the ordinary signal. **Amount**, **Pitch**, **Tone** and **Room** shape the preset. **Save preset** keeps a variation. The voice rack affects speech before mixing pads. **Listen** monitors your own mic locally. Turn off hardware monitoring first to avoid two copies of your voice.
 
-Right-click a pad and choose **Listen as caller** to test a recording with an effect, bandwidth limit, mono, gate or available Opus codec. It approximates a receiving client. The actual call app may have different settings, noise removal or packet loss. Use its own input test before a session.
+Right-click a pad and choose **Listen as caller** to test a recording with an effect, bandwidth limit, mono, gate or built-in Opus codec. It approximates a receiving client. The actual call app may have different settings, noise removal or packet loss. Use its own input test before a session.
 
 Relay includes twenty fixed effects, three locally learned spectral colors and a slot for a personal timbre. The learned path changes frequency balance and adds buffering. It does not imitate another speaker's identity. Voice lock can silence speech while a learned effect is unavailable. Switch to **Clean** to restore your own voice intentionally. See the [voice and training guide](https://github.com/Slulisee/Relay/blob/main/docs/Voices.md).
 
@@ -379,7 +381,7 @@ If an upgrade was interrupted, try opening Relay again first. SQLite rolls back 
 
 **Mute the microphone at the hardware first.** Leave calls and stop streaming before testing. If Relay’s audio engine also stops, Potato restarts or the audio connection fails, your original microphone may reach B1 again. A missing window or a silent meter alone cannot confirm privacy.
 
-| What was running when the desktop exited? | What to expect in Relay 0.9.5 |
+| What was running when the desktop exited? | What to expect in Relay 0.9.6 |
 |---|---|
 | Potato with **B1 active**, **Pads only** enabled or **App mute** on | The surviving engine stops playback, disarms the board and keeps B1 muted while it receives valid audio from Potato. Use the recovery steps below. |
 | Potato with output disarmed and App mute off | The engine disconnects. Potato can continue carrying your original mic. Reopen Relay and connect normally. |

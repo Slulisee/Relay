@@ -17,7 +17,7 @@ namespace Relay
             var panel=PanelView("Listen as caller");
             Add(panel,Loc.Raw(draft.Name,18,Ink,true),0);
             Add(panel,Note("Compare the original with an offline voice-chat simulation. Playback goes to "+Monitor+" only. Nothing here enables "+Send+" or starts a scene.",Lilac),6);
-            bool available=CallerRenderer.FindFfmpeg()!=null;
+            bool available=CallerRenderer.HasOpus;
             var modes=CallerRenderer.Modes.Take(available?7:3).ToList();
             int voice=0,mode=available?4:0;
             double threshold=-36;
@@ -77,7 +77,7 @@ namespace Relay
                     state.Text="Ready · "+Time(r.Variant.Duration)+" · "+r.Variant.PeakDb.ToString("0.#",Inv)+" dBFS peak";
                     state.Foreground=B(Mint);
                     Add(summary,new Waveform(r.Variant,false){Height=64},4);
-                    Add(summary,Note("Mono level change "+Db(r.FoldLoss)+(r.UsedOpus?"   ·   "+(r.EncodedBytes/1024d).ToString("0.#",Inv)+" KiB Opus":""),Muted,12),5);
+                    Add(summary,Note("Mono level change "+Db(r.FoldLoss)+(r.UsedOpus?"   ·   "+(r.EncodedBytes/1024d).ToString("0.#",Inv)+(System.IO.File.Exists(CallerRenderer.Codec)?" KiB Opus":" KiB Ogg Opus"):""),Muted,12),5);
                     if(r.FoldLoss < -6)Add(summary,Note("The channels cancel when combined. A caller may hear a very quiet clip.",Gold,12),4);
                     if(CallerRenderer.Gated(mode))Add(summary,Note("Gate closed for "+Pct(r.GateClosed)+" of the recording.",r.GateClosed>.4?Gold:Muted,12),4);
                     if(r.Variant.PeakDb< -65)Add(summary,Note("Nearly silent. Try a lower gate threshold or check the source.",Gold,12),4);

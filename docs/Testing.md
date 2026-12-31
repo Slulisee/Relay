@@ -1,10 +1,10 @@
 # Build, tests and remaining work
 
-Relay 0.9.5 is a **Windows x64 preview**. The results below describe individual runs. The default build tests use generated audio. Hardware checks are separate.
+Relay 0.9.6 is a **Windows x64 preview**. The results below describe individual runs. The default build tests use generated audio. Hardware checks are separate.
 
 ## Build from a checkout
 
-Install Visual Studio 2022 Build Tools with **Desktop development with C++**, the Windows SDK, MSBuild and Roslyn. Use Windows PowerShell or PowerShell 7, .NET Framework 4.8 and Python 3 for the test scripts. Open a shell in the project root.
+Install Visual Studio 2022 Build Tools with **Desktop development with C++**, **C++ CMake tools for Windows** (CMake and Ninja), the Windows SDK, MSBuild and Roslyn. Use Windows PowerShell or PowerShell 7, .NET Framework 4.8 and Python 3 for the test scripts. Open a shell in the project root.
 
 ```powershell
 .\tools\Build.ps1 -Harness
@@ -21,7 +21,7 @@ The last command opens a separate simulation library and synthetic host. Exit th
 .\tools\Package.ps1 -SkipBuild
 ```
 
-The extensions suite runs 50 [OBS checks](../tests/ObsTests.cs) against a fake WebSocket server on loopback. It requires Node.js 22+ and free loopback ports 47632 and 47633. The VST3 build and packaging retrieve pinned interface headers on first use and check a fixed SHA-256 digest. The Stream Deck packaging command installs a pinned Elgato CLI under build. For the optional Windows ML comparison see [voice test requirements](Voices.md). FFmpeg with libopus and a Windows desktop speech recognizer enable the optional codec and dictation checks.
+The extensions suite runs 50 [OBS checks](../tests/ObsTests.cs) against a fake WebSocket server on loopback. It requires Node.js 22+ and free loopback ports 47632 and 47633. The VST3 build and packaging retrieve pinned interface headers on first use and check a fixed SHA-256 digest. The Stream Deck packaging command installs a pinned Elgato CLI under build. For the optional Windows ML comparison see [voice test requirements](Voices.md). The first native build downloads four Xiph source releases and three dr_libs headers, verifies the pinned SHA-256 digests and caches them under `native/out/xiph`. Both build paths use CMake and Ninja for the codec. The installed helper works offline. FFmpeg enables the additional compressed fixture tests. A Windows desktop speech recognizer enables dictation checks.
 
 Packaging creates `dist\RelaySetup.exe`, a portable ZIP and SHA256SUMS.txt. The Stream Deck plugin is separate and included in the hashes if built first. Build the installer from a clean checkout. The installer refuses a staging payload whose file list disagrees with its allowlist.
 
@@ -34,6 +34,31 @@ Run `.\tests\StorageFaultTests.ps1` from the project root. [CheckTransitions](..
 * Retry successfully and check the original media hash and next pad ID. Changing only the release marker to 0.9.3 and reopening twice must leave the snapshot count unchanged.
 
 For a separate [restore check](Handbook.md#restore-a-library-snapshot), use a disposable library created by the older release. Open it with the newer build, then copy the automatic snapshot and matching media to a fresh test directory. Reopen that copy with the older release and compare the boards, settings and media hashes with the originals. The database integrity check alone cannot verify the audio files.
+
+## 0.9.6 Import and caller preview
+
+Run these from a built checkout. The first test needs only Python and the built helper. The second uses an existing FFmpeg to **generate** additional inputs. The decoder runs separately.
+
+```powershell
+python -X utf8 tests/CodecImportTests.py build/Relay/RelayCodec.exe --no-ffmpeg
+python -X utf8 tests/CodecImportTests.py build/Relay/RelayCodec.exe --require-ffmpeg
+.\tests\CallerTests.ps1 -RequireOpus
+```
+
+[Import checks](../tests/CodecImportTests.py) cover stereo markers, mono rate conversion, very short clips, malformed and incomplete files, and output cleanup. [Caller checks](../tests/CallerTests.cs) exercise four Opus modes with FFmpeg hidden and lengths either side of packet boundaries. See [the decoder](Engine.md#local-decoding) for format selection.
+
+A separate Windows run compared generated clips and exported four WAV windows per successful import. The fixtures included mono and stereo markers, audio in video and very short inputs. Windows codecs and local FFmpeg builds vary.
+
+| Observation | 0.9.5 | 0.9.6 |
+|---|---:|---:|
+| Valid files opened with FFmpeg hidden | 39/57 | 56/57 |
+| Valid files opened with FFmpeg available | 57/57 | 57/57 |
+| Start offset of the 48 kHz MP3 marker | +1,729 frames | 0 frames |
+| Length of a 479-frame MP3 with gapless metadata | 2,928 frames | 479 frames |
+
+The new importer rejected 11 malformed, missing or unsupported controls. All 452 exported windows matched the cached audio after 16-bit conversion. That comparison covers 741,748 frames. It checks trim accuracy separately from decoder timing.
+
+**Remaining cases.** The MKV video needed FFmpeg here. With FFmpeg available, markers aligned for the MP4, M4A, MOV, M4V and WebM samples. An elementary AAC sample retained 1,024 leading frames. A WMA marker gave a weak match. One 23-frame MP3 decoded to 47 frames in both Relay and the reference decoder. No test establishes exact timing for arbitrary encoders. Damaged streams without length metadata may still open partially. Existing library audio stays unchanged until you reimport.
 
 ## 0.9.5 Live pad timing and setup
 

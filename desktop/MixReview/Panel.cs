@@ -98,7 +98,7 @@ namespace Relay
                 Add(results,prompt,0);Add(results,disarm,5);
                 int mode=0;
                 var modes=new List<string>{"Recorded stereo"};
-                modes.AddRange(CallerRenderer.Modes.Take(CallerRenderer.FindFfmpeg()==null?3:7));
+                modes.AddRange(CallerRenderer.Modes.Take(CallerRenderer.HasOpus?7:3));
                 Add(results,listen,4);
                 Add(listen,Labeled("Listen through",Pick("Listen through",modes,modes[0],v=>{
                     audition?.Cancel();app.EndReviewPreview();mode=modes.IndexOf(v);

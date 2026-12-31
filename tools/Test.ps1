@@ -11,7 +11,9 @@ if($LASTEXITCODE){throw 'B1 synthetic detector tests failed'}
 & python "$root\native\tests\Smoke.py" $hostId
 if($LASTEXITCODE){throw 'Native transport smoke failed'}
 & "$root\tests\Test-DesktopUI.ps1" -WithScenes
-& "$root\tests\CallerTests.ps1"
+& "$root\tests\CallerTests.ps1" -RequireOpus
+& python "$root\tests\CodecImportTests.py" "$root\build\Relay\RelayCodec.exe"
+if($LASTEXITCODE){throw 'File decoder checks failed'}
 & "$root\tests\DiscoverTests.ps1"
 & "$root\tests\AssistedTests.ps1"
 & "$root\tests\LibraryTests.ps1"

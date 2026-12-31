@@ -66,7 +66,7 @@ namespace Relay
             db=new Storage(Path.Combine(Root,"Relay.db"),deferSchema:true);
             // Program always calls Shutdown, even when opening failed. Never save defaults
             // over a library whose settings could not be decoded or backed up.
-            try{db.OpenLibrary(Root,"0.9.5",()=>OpenLibraryData(fake,buildShell));}catch{db.Dispose();db=null;throw;}
+            try{db.OpenLibrary(Root,"0.9.6",()=>OpenLibraryData(fake,buildShell));}catch{db.Dispose();db=null;throw;}
         }
         void OpenLibraryData(bool fake,Action buildShell){
             string opts=db.Read("settings");

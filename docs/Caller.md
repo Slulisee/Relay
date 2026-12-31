@@ -22,14 +22,14 @@ Keep live output disarmed when you only need a comparison. Existing live microph
 | Mono fold-down | Average the edited left and right channels at 48 kHz. Report the RMS change relative to average stereo power. |
 | Phone | Cascade two 300 Hz high-pass sections and two 3,400 Hz low-pass sections with gentle saturation. |
 | Voice gate | Detect energy every 10 ms and open above the selected threshold. A short hold, hysteresis and smooth ramps reduce chopped words. |
-| Opus | Encode and decode mono audio locally with libopus in voice mode, 20 ms frames and variable bitrate targeting 16, 24 or 48 kb/s. The reported size includes the Ogg container. |
+| Opus | Encode and decode mono audio locally with libopus in voice mode, 20 ms frames and variable bitrate targeting 16, 24 or 48 kb/s. The built-in path reports compressed packet bytes. This excludes network overhead. |
 | Gate + Opus | Apply the speech gate before the 16 kb/s round trip. |
 
 The render includes trim, reverse, speed, pad pitch, normalization, gain and fades. Pan affects the original headphone audition only, following the live B1 mix. Rendering keeps the selected duration. Long effect tails can end at the selection boundary. Add a little silence after a phrase to hear the full decay. The limit is 128 MiB of decoded stereo audio for each selection and rendered result, about 349 seconds each.
 
 The result estimates one isolated clip at the receiver. It omits simultaneous sounds, live-bus gain, ducking, the final mix limiter, network transit, packet loss, echo cancellation, app-specific suppression and automatic gain changes. Listen in the intended chat app before relying on a particular result.
 
-Opus appears when Relay finds a local FFmpeg executable on the Windows PATH. The installed build must include libopus. FFmpeg is optional and is not included in Relay. Audio passes through standard streams. A missing encoder or failed conversion reports an error. The other three modes work without FFmpeg.
+The download includes **RelayCodec.exe**. It passes samples through libopus locally and removes encoder delay and final padding before playback. No audio file is written for this round trip. If the helper is missing, Relay can use an existing FFmpeg with libopus on PATH. The fallback shows **KiB Ogg Opus**, which includes the Ogg container. Restore the matching helper from the download if Opus is unavailable. Mono, Phone and Voice gate work independently.
 
 ## Reproduce the checks
 
@@ -39,6 +39,6 @@ After building the native binaries, run this from the source root in PowerShell.
 .\tests\CallerTests.ps1 -RequireOpus
 ~~~
 
-Omit the switch to skip the codec checks when FFmpeg is absent. The harness uses a disposable library, generated signals and a synthetic mixer. It never opens an audio endpoint.
+Omit the switch to skip the codec checks if both the helper and FFmpeg are absent. The harness uses a disposable library, generated signals and a synthetic mixer. It never opens an audio endpoint.
 
 On a local Windows x64 run the suite passed all 30 checks. A 1.755-second synthetic clip produced 3,598, 5,054 and 14,967 encoded bytes for the three target bitrates. All 24 processed voices returned exactly 84,219 frames each, including a locally trained test profile. The fake host reported an unchanged B1 peak during a private preview while armed. These results cover the application paths and the installed codec, without measuring any actual call or physical headset.

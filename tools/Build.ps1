@@ -35,9 +35,9 @@ $manual=foreach($chapter in $chapters){
     $path=Join-Path $root "docs\$chapter.md"
     if(Test-Path -LiteralPath $path){
         $body=[IO.File]::ReadAllText($path).Trim()
-        $body=$body -replace '\]\(\.\./','](https://github.com/Slulisee/Relay/blob/v0.9.5/'
-        $body=$body -replace '\]\((?=images/)','](https://github.com/Slulisee/Relay/blob/v0.9.5/docs/'
-        $body=$body -replace '\]\((?=[A-Za-z0-9-]+\.md)','](https://github.com/Slulisee/Relay/blob/v0.9.5/docs/'
+        $body=$body -replace '\]\(\.\./','](https://github.com/Slulisee/Relay/blob/v0.9.6/'
+        $body=$body -replace '\]\((?=images/)','](https://github.com/Slulisee/Relay/blob/v0.9.6/docs/'
+        $body=$body -replace '\]\((?=[A-Za-z0-9-]+\.md)','](https://github.com/Slulisee/Relay/blob/v0.9.6/docs/'
         $body
     }elseif(!$DesktopOnly){throw "Missing offline chapter $chapter"}
 }

@@ -24,6 +24,8 @@ namespace Relay
     {
         internal static readonly string[] Modes={"Mono fold-down","Phone · 300–3,400 Hz","Voice gate","Opus · 16 kb/s","Opus · 24 kb/s","Opus · 48 kb/s","Gate + Opus · 16 kb/s"};
         internal static bool Gated(int mode){return mode==2||mode==6;}
+        internal static string Codec=>Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"RelayCodec.exe");
+        internal static bool HasOpus=>File.Exists(Codec)||FindFfmpeg()!=null;
         internal static string FindFfmpeg()
         {
             foreach(var part in (Environment.GetEnvironmentVariable("PATH")??"").Split(';')){
@@ -112,6 +114,21 @@ namespace Relay
         }
         static int Opus(float[] mono,int rate,CancellationToken cancel)
         {
+            if(File.Exists(Codec)){
+                var input=Bytes(mono);
+                byte[] result=null;
+                try{
+                    result=Pipe(Codec,"--caller-opus "+rate.ToString(CultureInfo.InvariantCulture),input,input.Length+4,cancel);
+                    if(result.Length!=input.Length+4)throw new InvalidDataException("Unexpected Opus duration.");
+                    int payload=BitConverter.ToInt32(result,input.Length);
+                    if(payload<=0)throw new InvalidDataException("No Opus packets were produced.");
+                    Buffer.BlockCopy(result,0,mono,0,input.Length);
+                    return payload;
+                }finally{
+                    Array.Clear(input,0,input.Length);
+                    if(result!=null)Array.Clear(result,0,result.Length);
+                }
+            }
             string ff=FindFfmpeg();
             if(ff==null)throw new IOException("Opus needs FFmpeg with libopus on PATH. Mono, Phone and Voice gate work offline without it.");
             const string flags="-nostdin -hide_banner -loglevel error -protocol_whitelist pipe ";

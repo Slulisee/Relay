@@ -81,12 +81,12 @@ namespace Relay
                 }
             }
         }
-        static bool Run(string exe,string args){
+        static int Run(string exe,string args){
             using(var p=new Process()){
                 p.StartInfo=new ProcessStartInfo(exe,args){UseShellExecute=false,CreateNoWindow=true};
                 p.Start();
                 if(!p.WaitForExit(300000)){p.Kill();p.WaitForExit();throw new TimeoutException("Audio decoder timed out.");}
-                return p.ExitCode==0;
+                return p.ExitCode;
             }
         }
         static string ExternalTool(){
@@ -105,14 +105,40 @@ namespace Relay
             var target=Temp(".f32");
             try{
                 string exe=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"RelayCodec.exe");
-                bool ok=File.Exists(exe)&&Run(exe,"\""+path+"\" \""+target+"\"");
-                if(!ok){
-                    if(File.Exists(target)&&new FileInfo(target).Length>=MaxAsset-400000)throw new InvalidDataException("Trim this source to four hours or less.");
-                    string ff=ExternalTool();
-                    if(ff==null)throw new InvalidDataException("Windows could not decode this file. Install FFmpeg for additional formats.");
-                    ok=Run(ff,"-nostdin -loglevel error -y -protocol_whitelist file,pipe -i \""+path+"\" -map 0:a:0 -vn -ac 2 -ar 48000 -t 14401 -f f32le \""+target+"\"");
+                string args="\""+path+"\" \""+target+"\"";
+                string ff=null;
+                int Decode(string flags){
+                    int code=Run(exe,args+flags);
+                    switch(code){
+                        case 5:throw new IOException("Could not save decoded audio. Check free space and folder access.");
+                        case 10:throw new IOException("Cannot read this file. Check access or close other editors.");
+                        case 7:throw new InvalidDataException("Use an audio source up to four hours.");
+                        case 8:throw new InvalidDataException("Incomplete or damaged audio. Check the original file.");
+                        default:return code;
+                    }
                 }
-                if(!ok)throw new InvalidDataException("Could not decode "+Path.GetFileName(path));
+                // Audio-only formats stay in our helper. For containers with
+                // edit lists or codec preroll, prefer an available FFmpeg and
+                // keep Windows as the fallback when the external tool fails.
+                int status=File.Exists(exe)?Decode(" --prefer-external"):6;
+                if(status!=0){
+                    ff=ExternalTool();
+                    if(ff!=null){
+                        try{
+                            int result=Run(ff,"-nostdin -loglevel error -xerror -n -protocol_whitelist file,pipe -i \""+path+"\" -map 0:a:0 -vn -ac 2 -ar 48000 -t 14401 -f f32le \""+target+"\"");
+                            if(result==0&&File.Exists(target)){
+                                long bytes=new FileInfo(target).Length;
+                                if(bytes>=8&&bytes%8==0)status=0;
+                            }
+                        }catch(System.ComponentModel.Win32Exception)when(status==9){}
+                    }
+                    if(status==9){
+                        if(File.Exists(target))File.Delete(target);
+                        status=Decode("");
+                    }
+                    if(status!=0&&ff==null)throw new InvalidDataException("Windows could not decode this file. Install FFmpeg for additional formats.");
+                    if(status!=0)throw new InvalidDataException("Could not decode "+Path.GetFileName(path));
+                }
                 var p=new Pad{Name=SafeName(Path.GetFileNameWithoutExtension(path)),Board=board,Source=path};
                 AnalyseFile(p,target);
                 p.Hash=Digest(target);p.File=Content(p.Hash);

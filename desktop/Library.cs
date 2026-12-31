@@ -565,7 +565,9 @@ namespace Relay
         IEnumerable<string> Expand(string root){
             Offline.Checkpoint();
             if(File.Exists(root)){yield return root;yield break;}
-            if(!Directory.Exists(root))yield break;
+            // A selected file can disappear between the picker and the job.
+            // Count it in the same report as invalid media instead of losing it.
+            if(!Directory.Exists(root)){yield return root;yield break;}
             var dirs=new Stack<string>();dirs.Push(root);
             while(dirs.Count>0){
                 Offline.Checkpoint();

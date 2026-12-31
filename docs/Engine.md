@@ -34,7 +34,7 @@ The worker never sends an unmute. The desktop accepts it only on a fresh press a
 
 ## Live pad deadlines
 
-The 0.9.5 desktop and engine use the same local [performance counter](https://learn.microsoft.com/en-us/windows/win32/sysinfo/acquiring-high-resolution-time-stamps). The deadline is the press time plus the configured talk lead-in and a 250 ms allowance. This is a cutoff for starting a cue, not a promise about device latency. Private previews and [audio clock](#audio-clock) plans keep their own timing.
+The desktop and engine since 0.9.5 use the same local [performance counter](https://learn.microsoft.com/en-us/windows/win32/sysinfo/acquiring-high-resolution-time-stamps). The deadline is the press time plus the configured talk lead-in and a 250 ms allowance. This is a cutoff for starting a cue, not a promise about device latency. Private previews and [audio clock](#audio-clock) plans keep their own timing.
 
 The desktop appends the absolute counter tick to a full live PLAY or PLAYPADS request after the loop crossfade or optional priority and protection fields. The writer checks it before sending. The engine requires a resident first frame and checks again before accepting and triggering. Earlier forms without a deadline keep their original response. Keep desktop and engine from the same package.
 
@@ -299,3 +299,14 @@ The telemetry fields are individually atomic. An update between fields can give 
 [Try my voice](Voices.md) uses [PHRASE](../native/Phrase.inl) with the same desktop owner as normal playback. `BEGIN` checks the route and selected channel before starting a three-second tap. The tap runs with output disarmed. The control process returns a random session key for a user-only Windows memory mapping. `TAKE` waits for the full input, then the desktop reads and clears the mono samples. It converts a copy to 48 kHz, applies the selected voice and matches loudness. `PLAY` reads one of these comparisons back through the same mapping for monitor playback only. `CHECK` keeps a live session open and reports playback state. `END` discards it. A route change, mute or lost heartbeat ends the session. The desktop limits the comparison to 90 seconds from the request.
 
 The app never writes a phrase audio file. Windows can page process memory to disk. This workflow does not control other capture apps, existing B1 sends or hardware direct monitoring. Regular [capture and replay](Handbook.md) use a separate path with temporary files. See [phrase tests](../tests/PhraseTests.cs) and [recording review tests](../tests/CaptureReviewTests.cs).
+
+## Local decoding
+
+The [importer](../desktop/Media.cs) starts a separate [helper](../native/codec/Decode.cpp) for each file. Decoding, resampling, library writes and [caller preview](Caller.md) run outside the mixer callback.
+
+- [Local readers](../native/codec/Local.cpp) inspect the header. dr_libs handles common WAV, AIFF, FLAC and MP3 streams. Xiph libraries handle Ogg Vorbis and Ogg Opus. A page scan checks Ogg continuity before decoding. A declared length or frame count helps detect truncated audio. Missing length information limits these checks.
+- [Rate conversion](../native/codec/Resample.h) uses a windowed sinc filter and retains only a moving region of input. The output is stereo 48 kHz float PCM. Mono feeds both channels. A matching input rate skips filtering.
+- The importer prefers a local FFmpeg for ISO media and EBML containers when available. It can apply track timing metadata. Windows Media Foundation can handle those files when the tool is absent or fails. Recognized damaged input and output write errors stop the import.
+- The [Opus preview](../native/codec/Preview.cpp) reads 48 kHz mono float samples from a pipe. It encodes voice in 20 ms frames, flushes the lookahead and returns the original sample count followed by the packet byte count. No network service is involved.
+
+See [component notices](../NOTICE.md) and [fixture results](Testing.md#096-import-and-caller-preview).

@@ -6,6 +6,7 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include "Local.h"
 #include <mfapi.h>
 #include <mferror.h>
 #include <mfidl.h>
@@ -65,17 +66,47 @@ static void decode(const wchar_t* path,FILE* f){
     }
     if(!bytes)throw MF_E_UNSUPPORTED_BYTESTREAM_TYPE;
 }
-int wmain(int argc,wchar_t**argv){
-    if(argc!=3)return 2;
+static int windowsAudio(const wchar_t* path,FILE* out){
+    // Delay-load the Windows codecs. Their absence on an N edition must
+    // not prevent the independent decoders or caller preview from starting.
+    if(!LoadLibraryExW(L"mfplat.dll",nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32)||
+       !LoadLibraryExW(L"mfreadwrite.dll",nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32))return 4;
     HRESULT result=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
     if(FAILED(result))return 3;
     result=MFStartup(MF_VERSION);
     if(FAILED(result)){CoUninitialize();return 4;}
-    FILE* f=nullptr;
-    if(_wfopen_s(&f,argv[2],L"wbx")!=0||!f){MFShutdown();CoUninitialize();return 5;}
-    try {decode(argv[1],f);}catch(HRESULT hr){result=hr;}catch(...){result=E_FAIL;}
-    if(fclose(f)!=0)result=HRESULT_FROM_WIN32(ERROR_DISK_FULL);
+    try {decode(path,out);}catch(HRESULT hr){result=hr;}catch(...){result=E_FAIL;}
     MFShutdown();CoUninitialize();
-    if(FAILED(result)){fprintf(stderr,"Decode failed 0x%08lX\n",(unsigned long)result);return 6;}
+    if(result==HRESULT_FROM_WIN32(ERROR_FILE_TOO_LARGE))return 7;
+    if(result==HRESULT_FROM_WIN32(ERROR_DISK_FULL))return 5;
+    return FAILED(result)?6:0;
+}
+int wmain(int argc,wchar_t**argv){
+    if(argc==3&&!wcscmp(argv[1],L"--caller-opus"))return local::preview(argv[2]);
+    bool prefer=argc==4&&!wcscmp(argv[3],L"--prefer-external");
+    if(argc!=3&&!prefer)return 2;
+    FILE* out=nullptr;
+    if(_wfopen_s(&out,argv[2],L"wbx")!=0||!out)return 5;
+    int status=6;
+    try{
+        switch(local::decode(argv[1],out)){
+        case local::Decoded:status=0;break;
+        case local::Incomplete:status=8;break;
+        case local::Limit:status=7;break;
+        case local::WriteFailure:status=5;break;
+        case local::ReadFailure:status=10;break;
+        case local::PreferExternal:
+            if(prefer){status=9;break;}
+            [[fallthrough]];
+        case local::Unsupported:
+            if(_ftelli64(out)==0)status=windowsAudio(argv[1],out);
+            break;
+        }
+    }catch(...){status=6;}
+    if(fclose(out)!=0)status=5;
+    if(status){
+        _wremove(argv[2]);
+        return status;
+    }
     return 0;
 }

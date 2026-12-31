@@ -149,6 +149,9 @@ Power down|Herunterfahren|Extinction|Apagado
 Rumble|Grollen|Grondement|Retumbo
 Untitled|Ohne Titel|Sans titre|Sin título
 Audio decoder timed out.|Zeitlimit beim Dekodieren erreicht.|Décodage audio trop long.|Se agotó el tiempo de decodificación.
+Cannot read this file. Check access or close other editors.|Datei kann nicht gelesen werden. Prüfe den Zugriff oder schließe andere Editoren.|Lecture impossible. Vérifiez les droits ou fermez les autres éditeurs.|No se puede leer el archivo. Comprueba los permisos o cierra otros editores.
+Incomplete or damaged audio. Check the original file.|Audiodatei unvollständig oder beschädigt. Prüfe das Original.|Son incomplet ou endommagé. Vérifiez le fichier d’origine.|Audio incompleto o dañado. Comprueba el archivo original.
+Could not save decoded audio. Check free space and folder access.|Audio konnte nicht gespeichert werden. Prüfe Speicherplatz und Ordnerzugriff.|Impossible d’enregistrer le son. Vérifiez l’espace libre et les droits du dossier.|No se pudo guardar el audio. Comprueba el espacio libre y los permisos de la carpeta.
 Unsupported or missing media.|Datei fehlt oder wird nicht unterstützt.|Média manquant ou incompatible.|Archivo ausente o incompatible.
 Trim this source to four hours or less.|Kürze die Quelle auf maximal vier Stunden.|Limitez la source à quatre heures.|Recorta la fuente a cuatro horas o menos.
 Use an audio source up to four hours.|Nutze maximal vier Stunden Audio.|Utilisez une source de quatre heures maximum.|Usa un máximo de cuatro horas de audio.

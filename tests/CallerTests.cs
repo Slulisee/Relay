@@ -68,6 +68,21 @@ namespace Relay
                 Check(train.ExitCode==0&&File.Exists(profile),"Generated a local test profile");
             }
         }
+        static async Task ImportFailures(Media media,Pad pad){
+            var damaged=Path.Combine(media.Root,"Short.wav");
+            var missing=Path.Combine(media.Root,"Gone.wav");
+            media.Export(pad,damaged);
+            using(var file=File.OpenWrite(damaged))file.SetLength(104);
+            int before=app.Pads.Count;
+            var files=Directory.GetFiles(media.Files).OrderBy(x=>x).ToArray();
+            app.Import(new[]{damaged,missing});
+            await Wait(()=>!app.State.Busy&&app.ImportFailures.Count==2,"Both failed paths are reported");
+            Check(app.ImportFailures.Any(e=>e.Contains("Short.wav")&&e.Contains("Incomplete or damaged"))&&
+                  app.ImportFailures.Any(e=>e.Contains("Gone.wav")&&e.Contains("Unsupported or missing")),
+                  "Truncated WAV blocked even when a permissive external decoder is present");
+            Check(app.Pads.Count==before&&files.SequenceEqual(Directory.GetFiles(media.Files).OrderBy(x=>x)),
+                  "Bad batch preserves every stored file and pad");
+        }
         static async Task Run(bool requireOpus){
             string root=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"caller-"+Guid.NewGuid().ToString("N"));
             Environment.SetEnvironmentVariable("RELAY_DATA",root);
@@ -78,6 +93,7 @@ namespace Relay
             var src=media.Store(input,"Synthetic","Favorites","");
             src.Start=.01;src.GainDb=-5;src.SceneVoice=13;src.Pan=.85;src.Transcript="fixture";
             src.FadeInMs=40;src.FadeOutMs=25;src.Group="source";src.Mode="Hold";src.Key="F6";
+            if(File.Exists(CallerRenderer.Codec))await ImportFailures(media,src);
             var mono=await app.RenderCaller(src,0,-36,0,none);
             Check(Valid(mono,frames)&&Math.Abs(mono.FoldLoss)<1e-6&&mono.Samples[0]==0&&mono.Samples.Last()==0&&
                 Math.Abs(mono.Samples[12000]-input[12000+960]*Media.Ratio(-5))<1e-6,"Mono trim, gain, fades, monitor-only pan and partial frame");
@@ -98,17 +114,30 @@ namespace Relay
             string oldPath=Environment.GetEnvironmentVariable("PATH");
             try{
                 Environment.SetEnvironmentVariable("PATH","");
-                bool missing=false;
-                try{await app.RenderCaller(src,4,-36,0,none);}catch(IOException e){missing=e.Message.Contains("FFmpeg");}
-                Check(missing&&Valid(await app.RenderCaller(src,0,-36,0,none),frames),"No silent codec substitution without FFmpeg");
+                if(File.Exists(CallerRenderer.Codec)){
+                    Check(CallerRenderer.FindFfmpeg()==null,"No external FFmpeg on the test path");
+                    foreach(int n in new[]{1,23,479,647,648,649,959,960,961,1920,1921}){
+                        var output=CallerRenderer.Pipe(CallerRenderer.Codec,"--caller-opus 24",new byte[4*n],4*n+4,none);
+                        Check(output.Length==4*n+4&&BitConverter.ToInt32(output,4*n)>0,"Exact Opus tail "+n);
+                    }
+                    for(int mode=3;mode<=6;mode++){
+                        var local=await app.RenderCaller(src,mode,-36,0,none);
+                        Check(Valid(local,frames)&&local.UsedOpus&&local.EncodedBytes>500&&Rms(local.Samples)>.025&&
+                            !local.Samples.SequenceEqual(mono.Samples),"Built-in "+CallerRenderer.Modes[mode]+" without FFmpeg");
+                    }
+                }else{
+                    bool missing=false;
+                    try{await app.RenderCaller(src,4,-36,0,none);}catch(IOException e){missing=e.Message.Contains("FFmpeg");}
+                    Check(missing&&Valid(await app.RenderCaller(src,0,-36,0,none),frames),"No silent codec substitution without FFmpeg");
+                }
             }finally{Environment.SetEnvironmentVariable("PATH",oldPath);}
-            if(CallerRenderer.FindFfmpeg()!=null||requireOpus){
+            if(CallerRenderer.HasOpus||requireOpus){
                 for(int mode=3;mode<=6;mode++){
                     var r=await app.RenderCaller(src,mode,-36,0,none);
                     Check(Valid(r,frames)&&r.UsedOpus&&r.EncodedBytes>500&&Rms(r.Samples)>.025&&!r.Samples.SequenceEqual(mono.Samples),
                         CallerRenderer.Modes[mode]+" round trip, "+r.EncodedBytes+" bytes");
                 }
-            }else Console.WriteLine("SKIP Opus requires FFmpeg with libopus");
+            }else Console.WriteLine("SKIP Opus requires RelayCodec or FFmpeg with libopus");
             bool stopped=false;
             try{await app.RenderCaller(src,0,-36,0,new CancellationToken(true));}catch(OperationCanceledException){stopped=true;}
             Check(stopped,"Cancelled render does no work");

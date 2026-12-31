@@ -60,3 +60,15 @@ The [regression suite](../native/tests/VoiceTimingQuality.cpp) exercised 3,456 s
 Choir also discarded the Tone adjustment when constructing its delayed lead. Tone now shapes that lead without feeding the direct input around its delay. The neutral setting preserves the original lead. The difference between minimum and maximum Tone previously measured zero on Choir. Across all 20 effects and three rates, the smallest RMS difference now exceeds 0.0296 full scale on the fixture.
 
 These tests cover repeatable signal changes. They cannot establish listener preference, speech intelligibility in noise, or delays for arbitrary pitch, custom racks or neural profiles.
+
+## Comparing live pitch readers
+
+A synthetic 0.9.5 trial compared 17 settings with 6,144 measured blocks each at 48 kHz and 512 frames, with no full-period misses. Values below give the 95th percentile time to receive half the energy of a two-millisecond attack. Vowel error is the median absolute error over generated sustained vowels.
+
+| Reader | −4 semitones | +5 semitones | Vowel error, down / up |
+|---|---:|---:|---:|
+| Relay | 15.31 ms | 18.04 ms | 0.178 / 0.184 cents |
+| Rubber Band short | 50.46 ms | 52.12 ms | 0.002 / 0.020 cents |
+| Signalsmith default | 120.06 ms | 120.15 ms | 0.700 / 0.657 cents |
+
+Relay keeps its current live reader for short attacks. Rubber Band held steadier pitches. Signalsmith preserved high-band burst energy more closely. The comparison used separate experimental builds and synthetic mono samples. It leaves listener preferences, real consonants and end-to-end delay open. Neither comparison library ships in Relay.

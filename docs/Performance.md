@@ -1,5 +1,18 @@
 # Large libraries and desktop responsiveness
 
+## Five minutes with a full board
+
+Two parallel 0.9.5 runs each loaded 50,000 entries. An instrumented desktop on a private Windows desktop used the release engine in simulation. The active board ran 16 stereo loops, Dispatch, ducking, the limiter and a simulated monitor at 48 kHz and 512 frames. The computer averaged 51.3% utilization across 16 logical processors during the test.
+
+| Five-minute observation | Idle | Active |
+|---|---:|---:|
+| Average CPU, upper bound as a share of the whole computer | 0.272% | 0.444% |
+| Highest sampled private memory including a console allowance | 109.36 MiB | 178.97 MiB |
+
+Across 28,106 measured active blocks the engine missed no deadlines and reported no drops or queue overflows. Including warm-up, p99 was 304 µs, p99.9 was 724 µs and the longest block took 4,118 µs. Emergency mute cleared all pads and disarmed the route. Results cover a single shared-load run. Audio devices, games, imports, AI workers and the eight-hour test remain separate checks.
+
+## Library rendering
+
 Relay keeps pad settings and waveform peaks in the library database. Large boards draw the visible rows plus one extra row on either side. Searches reuse controls for visible positions, including any icons and artwork that still match. Names, colors, tooltips and actions update with each new result. A fresh query can run as soon as the board opens, while the ranking pass and cache refill continue.
 
 ## What to expect on upgrade
