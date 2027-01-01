@@ -2,12 +2,12 @@
 
 Start with headphones and a low monitor level. Pick **one** route below. If other people are listening, wait until you can test privately before enabling a send. Even with Relay disarmed, your existing mixer may still carry your microphone.
 
-[Download the Windows build](https://github.com/Slulisee/Relay/releases/tag/v0.9.8) · [Installation](#installation) · [Headphones only](#headphones-only) · [Voicemeeter Potato](#voicemeeter-potato) · [Windows with a virtual cable](#windows-with-a-virtual-cable) · [Soundcheck](#soundcheck) · [Keyboard and controllers](#keyboard-and-controllers) · [My timbres](#my-timbres) · [Phone remote](#phone-remote) · [App replay](#app-replay) · [Crash recovery](#recover-after-a-desktop-crash) · [Troubleshooting](#troubleshooting)
+[Download the Windows build](https://github.com/Slulisee/Relay/releases/tag/v0.9.9) · [Installation](#installation) · [Headphones only](#headphones-only) · [Voicemeeter Potato](#voicemeeter-potato) · [Windows with a virtual cable](#windows-with-a-virtual-cable) · [Soundcheck](#soundcheck) · [Keyboard and controllers](#keyboard-and-controllers) · [My timbres](#my-timbres) · [Phone remote](#phone-remote) · [App replay](#app-replay) · [Crash recovery](#recover-after-a-desktop-crash) · [Troubleshooting](#troubleshooting)
 
 ## Installation
 
 1. Use a Windows 11 x64 PC with desktop audio and .NET Framework 4.8 or later. Windows 10, Windows on ARM, macOS and Linux have no validated release. Windows N users may need the [Media Feature Pack](https://support.microsoft.com/en-us/windows/media-feature-pack-for-windows-n-8622b390-4ce6-43c9-9b42-549e5328e407).
-2. On the [release page](https://github.com/Slulisee/Relay/releases/tag/v0.9.8), expand **Assets** and get **RelaySetup.exe**. The GitHub source archives are for developers. The preview installer is unsigned. If Windows reports an unknown publisher, check the source and verify the download against **SHA256SUMS.txt**. Keep security controls in place.
+2. On the [release page](https://github.com/Slulisee/Relay/releases/tag/v0.9.9), expand **Assets** and get **RelaySetup.exe**. The GitHub source archives are for developers. The preview installer is unsigned. If Windows reports an unknown publisher, check the source and verify the download against **SHA256SUMS.txt**. Keep security controls in place.
 3. Double-click **RelaySetup.exe**. Choose whether to add a desktop shortcut, then **Install Relay**. It installs in `%LOCALAPPDATA%\Programs\Relay` for the current account and adds a Start menu entry. No mixer or driver is installed or reconfigured. To leave setup before starting, choose **Cancel** or press **Escape**.
 4. For a portable copy, extract **Relay-Windows-x64.zip** to a writable folder and run **Relay.exe**. Keep the helper programs next to it. Both editions normally use the same local library.
 5. The first launch builds eight starter sounds locally. Press **F1** for the guide. The program opens disarmed. The upper **Connect** button opens **Audio setup**. The panel has a second **Connect** button to apply your route.
@@ -164,7 +164,7 @@ For rolling microphone history choose **Mic → Instant replay → 5 s**, **15 s
 
 ### App replay
 
-Use Relay 0.9.8 on Windows 11 x64 with the matching `RelayCapture.exe` next to `Relay.exe`. [Windows process capture](Testing.md#090-app-replay) requires build 20348 or later and access to the selected app. Relay never falls back to recording the whole desktop. App capture is unavailable in **Simulation**.
+Use Relay 0.9.9 on Windows 11 x64 with the matching `RelayCapture.exe` next to `Relay.exe`. [Windows process capture](Testing.md#090-app-replay) requires build 20348 or later and access to the selected app. Relay never falls back to recording the whole desktop. App capture is unavailable in **Simulation**.
 
 1. Connect **Windows audio** or **Voicemeeter Potato** in **Audio setup**. A [headphones-only connection](#headphones-only) works. Leave live output off for a private test. Potato may still pass your ordinary mic to B1. Relay mute and a muted Potato mic strip block app replay. Finish any recording or mix check and save or discard a pending review.
 2. Open **Capture → Mic → Instant replay** and select **Off** if needed. Wait for the change to finish. Choose **App replay → Choose an app…**. Check the process name and number (PID). The app and its children are included together. A browser can include more than the tab you want.
@@ -215,7 +215,7 @@ For a precise sequence of short sounds, choose **Scenes → New scene → [Audio
 
 To [make a spoken intro](Scenes.md#lower-a-bed-for-a-spoken-line), open **Scenes → New scene**. Use **Fade level** to lower an existing loop. Choose **Play sound → Use speech template** to insert an announcement. Relay creates a reusable pad with the filled text.
 
-1. Open **Voice studio → Voice lab**. Choose a recorded pad and a local voice. Compare clean, pitch-only and processed audio before enabling live output. The live worker uses the CPU. CUDA rendering is optional for offline comparison.
+1. Open **Voice studio → Voice lab**. Choose a recorded pad and a local voice. Compare clean, pitch-only and processed audio before enabling live output. The live worker uses the CPU. CUDA rendering is optional for offline comparison. Move Pitch to +3 semitones. Leave **Detailed pitch** on, choose **Render**, then **Save timbre pad** to keep the result. To hear the fast effect used by **Apply live**, turn **Detailed pitch** off and render again. [How to compare them](https://github.com/Slulisee/Relay/blob/main/docs/Voices.md#compare-a-recording-in-voice-lab).
 2. Press **F2** on a pad. Begin with [Live send and Headphone send](https://github.com/Slulisee/Relay/blob/main/docs/PadMix.md) at 100%. Set Live send to 0% for a headphone-only part. Use Volume lock to protect the mix during bulk changes.
 3. In **[Setlists](https://github.com/Slulisee/Relay/blob/main/docs/Setlists.md)**, choose **From board**, review the order and rehearse. Live adds the optional bed. Use **Finish** to move to the outro, or **Stop sounds** to cancel.
 4. **Preferences → [OBS Studio](https://github.com/Slulisee/Relay/blob/main/docs/Obs.md)** offers an optional local connection. Link a program scene to an existing board. Switching the scene can switch the board without playing a sound.
@@ -387,7 +387,7 @@ If an upgrade was interrupted, try opening Relay again first. SQLite rolls back 
 
 **Mute the microphone at the hardware first.** Leave calls and stop streaming before testing. If Relay’s audio engine also stops, Potato restarts or the audio connection fails, your original microphone may reach B1 again. A missing window or a silent meter alone cannot confirm privacy.
 
-| What was running when the desktop exited? | What to expect in Relay 0.9.8 |
+| What was running when the desktop exited? | What to expect in Relay 0.9.9 |
 |---|---|
 | Potato with **B1 active**, **Pads only** enabled or **App mute** on | The surviving engine stops playback, disarms the board and keeps B1 muted while it receives valid audio from Potato. Use the recovery steps below. |
 | Potato with output disarmed and App mute off | The engine disconnects. Potato can continue carrying your original mic. Reopen Relay and connect normally. |

@@ -34,7 +34,8 @@ namespace Relay
             var primary=new Grid();primary.Children.Add(compare);primary.Children.Add(cancel);
             Footer(Col(footer,Space(Pair(primary,stop),0,8)));
             Add(panel,body,0);
-            bool closed=false,cuda=false;
+            bool closed=false,cuda=false,detailedPitch=true;
+            var detailRow=Col();
             CancellationTokenSource running=null;
             CallerResult[] results=null;
             int[] order={0,1,2};
@@ -61,6 +62,7 @@ namespace Relay
                 for(int i=0;i<3;i++)if(buttons[i]!=null)buttons[i].IsEnabled=results!=null&&Live.Attached&&idle;
                 live.IsEnabled=idle&&Live.Attached&&Live.Armed&&!Live.Muted&&S.Channel!=0;
                 bool pitched=Math.Abs(lab.Amount*lab.Pitch)>.015;
+                Ui.Show(detailRow,pitched);
                 header.Text="CPU live · "+VoiceDelay(Live.Rate,Live.Frames,pitched);
                 header.Foreground=B(VoiceCompare.PitchMayExceedBudget(Live.Rate,Live.Frames,pitched)?Gold:Lilac);
                 worker.Text=(Live.Neural==1?"Worker ready":Live.Neural==2?"Worker paused, reselect to retry":"Worker offline")+
@@ -118,6 +120,16 @@ namespace Relay
             Add(body,Switch("Pitch-guided studio",lab.Studio,x=>{lab.Studio=x;Ui.Show(formant,x);invalidate();}));
             Add(body,formant);Ui.Show(formant,lab.Studio);
             Add(body,Note("Studio estimates pitch to protect consonants and adjust vowel resonances. Zero aims to keep the original resonances after a pitch change.",Muted,12),4);
+            var detailHelp=Note("",Muted,12);
+            Action describePitch=()=>detailHelp.Text=Loc.Text(detailedPitch?
+                "Keeps short endings and high consonants in the recording. Apply live uses the fast pitch effect.":
+                "Matches the live pitch effect. Short endings may be cut off.");
+            Add(detailRow,Switch("Detailed pitch",detailedPitch,on=>{
+                detailedPitch=on;describePitch();invalidate();
+            }),0);
+            Add(detailRow,detailHelp,4);
+            describePitch();
+            Add(body,detailRow,6);
             Add(body,output);
             Action redraw=null;
             redraw=()=>{
@@ -146,7 +158,7 @@ namespace Relay
             };
             compare.Click+=async(s,e)=>await run("Rendering on this PC…",true,async ct=>{
                 app.StopPreview();results=null;redraw();hidden=false;order=new[]{0,1,2};
-                results=await app.CompareVoices(source,lab,cuda,ct);
+                results=await app.CompareVoices(source,lab,cuda,ct,detailedPitch);
                 ct.ThrowIfCancellationRequested();
                 bool same=Math.Abs(lab.Pitch*lab.Amount)<=.015;
                 report(same?"Pitch matches Clean. Change Pitch to compare three variants.":"Ready · "+(cuda?"CUDA":"CPU"),Mint);

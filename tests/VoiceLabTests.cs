@@ -67,6 +67,12 @@ namespace Relay
             Check(trio.Length==3&&diff<.20&&trio.All(r=>r.Samples.Length==samples.Length&&r.Variant.PeakDb<=-1.95)&&
                 !trio[0].Samples.SequenceEqual(trio[1].Samples)&&!trio[1].Samples.SequenceEqual(trio[2].Samples),
                 "Anti-phase source, three distinct results, matched loudness span "+diff.ToString("F2")+" LU");
+            var studio=await app.CompareVoices(p,controls,false,CancellationToken.None,true);
+            Check(studio.All(r=>r.Samples.Length==samples.Length&&r.Variant.PeakDb<=-1.95)&&
+                studio.Max(r=>r.Variant.Loudness)-studio.Min(r=>r.Variant.Loudness)<.20&&
+                studio[2].Variant.Tags=="voice detail"&&!studio[1].Samples.SequenceEqual(trio[1].Samples)&&
+                !studio[2].Samples.SequenceEqual(trio[2].Samples)&&!studio[2].Samples.SequenceEqual(studio[1].Samples),
+                "Detailed pitch reaches both offline branches at matched level");
             if(cuda){
                 var gpu=await app.CompareVoices(p,controls,true,CancellationToken.None);
                 Check(trio[0].Samples.SequenceEqual(gpu[0].Samples)&&trio[1].Samples.SequenceEqual(gpu[1].Samples)&&
@@ -138,6 +144,19 @@ namespace Relay
             bmp.Render(chrome);var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(bmp));
             using(var file=File.Create(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"voice-lab.png")))encoder.Save(file);
             ClosePanel();
+            foreach(var language in new[]{"en","de","fr","es"}){
+                Loc.Select(this,language);
+                ShowVoiceLab(new LabControls{Id=21,Pitch=4,Studio=true},app.Pads.First(x=>x.Id==2));frame();
+                string title=Loc.Text("Detailed pitch")+" · ";
+                press(title+Loc.Text("On"));frame();
+                press(Loc.Text("Render"));
+                await VoiceLabTests.Wait(()=>{frame();return button(Loc.Text("Blind test"))!=null;},
+                    "Existing fast pitch comparison "+language);
+                press(title+Loc.Text("Off"));frame();
+                VoiceLabTests.Check(button(Loc.Text("Blind test"))==null&&button(title+Loc.Text("On"))!=null,
+                    "Changing pitch renderer clears stale variants "+language);
+                ClosePanel();
+            }
             foreach(var language in new[]{"de","fr","es"}){
                 Loc.Select(this,language);OpenVoiceLab();frame();
                 VoiceLabTests.Check(Loc.Text("Voice lab")!="Voice lab"&&openPanel.ActualWidth>300,"Localized voice lab "+language);

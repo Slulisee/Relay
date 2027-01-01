@@ -11,62 +11,43 @@
 
 namespace relay::neural {
 class CudaColor final : public Predictor {
-    // One block per inference. Weight matrices are transposed for coalesced
-    // loads. The only caller-supplied data reaching the driver are FP32 arrays.
+    // Each pass uses a single block. Keep the CPU's separate rounding for
+    // products and sums. A tiny gain change can alter the phase decisions
+    // in the offline pitch processor at vowel to noise transitions.
     static constexpr const char* kernel=R"ptx(
 .version 7.0
 .target sm_75
 .address_size 64
-.visible .entry relay_color(
-    .param .u64 features, .param .u64 weights, .param .u64 projection, .param .u64 result)
+.visible .entry relay_dense(
+    .param .u64 features, .param .u64 weights, .param .u64 result, .param .u32 inputs)
 {
-    .reg .b64 %a<9>;
-    .reg .b32 %r<7>;
-    .reg .f32 %f<8>;
-    .reg .pred %p<3>;
-    .shared .align 4 .b8 hidden[192];
+    .reg .b64 %a<6>;
+    .reg .b32 %r<4>;
+    .reg .f32 %f<4>;
+    .reg .pred %p;
     ld.param.u64 %a0, [features];
     ld.param.u64 %a1, [weights];
-    ld.param.u64 %a2, [projection];
-    ld.param.u64 %a3, [result];
-    mov.u32 %r0, %tid.x;
-    mul.wide.u32 %a4, %r0, 4;
-    add.u64 %a1, %a1, %a4;
-    add.u64 %a2, %a2, %a4;
-    add.u64 %a3, %a3, %a4;
+    ld.param.u64 %a2, [result];
+    ld.param.u32 %r0, [inputs];
+    mov.u32 %r1, %tid.x;
+    mov.u32 %r2, %ntid.x;
+    mul.wide.u32 %a3, %r1, 4;
+    mul.wide.u32 %a4, %r2, 4;
+    add.u64 %a1, %a1, %a3;
+    add.u64 %a2, %a2, %a3;
+    // Both layers have 1440 weights, followed by one bias per output.
     ld.global.f32 %f0, [%a1+5760];
-    mov.u32 %r1, 0;
-enc:
+loop:
     ld.global.f32 %f1, [%a0];
     ld.global.f32 %f2, [%a1];
-    fma.rn.f32 %f0, %f1, %f2, %f0;
+    mul.rn.f32 %f3, %f1, %f2;
+    add.rn.f32 %f0, %f0, %f3;
     add.u64 %a0, %a0, 4;
-    add.u64 %a1, %a1, 192;
-    add.u32 %r1, %r1, 1;
-    setp.lt.u32 %p0, %r1, 30;
-    @%p0 bra enc;
-    tanh.approx.f32 %f0, %f0;
-    mov.u64 %a5, hidden;
-    add.u64 %a6, %a5, %a4;
-    st.shared.f32 [%a6], %f0;
-    bar.sync 0;
-    setp.ge.u32 %p1, %r0, 30;
-    @%p1 bra done;
-    ld.global.f32 %f3, [%a2+5760];
-    mov.u32 %r2, 0;
-dec:
-    ld.shared.f32 %f4, [%a5];
-    ld.global.f32 %f5, [%a2];
-    fma.rn.f32 %f3, %f4, %f5, %f3;
-    add.u64 %a5, %a5, 4;
-    add.u64 %a2, %a2, 120;
-    add.u32 %r2, %r2, 1;
-    setp.lt.u32 %p2, %r2, 48;
-    @%p2 bra dec;
-    min.f32 %f3, %f3, 0f41400000;
-    max.f32 %f3, %f3, 0fc1400000;
-    st.global.f32 [%a3], %f3;
-done:
+    add.u64 %a1, %a1, %a4;
+    sub.u32 %r0, %r0, 1;
+    setp.ne.u32 %p, %r0, 0;
+    @%p bra loop;
+    st.global.f32 [%a2], %f0;
     ret;
 }
 )ptx";
@@ -74,6 +55,7 @@ done:
     using Obj=void*;
     HMODULE library{};
     Obj context{},module{},function{};
+    float scale=1.f;
     Ptr data{},weightsIn{},weightsOut{},result{};
     int device{};
     bool acquired{};
@@ -126,21 +108,22 @@ public:
         if(init(0)||getDevice(&device,0)||deviceName(name,127,device)||retain(&context,device))return false;
         acquired=true;
         error="CUDA could not initialize Relay's fixed network. The device needs PTX 7.0 and SM 7.5 or newer.";
-        if(current(context)||load(&module,kernel)||getFunction(&function,module,"relay_color"))return false;
+        if(current(context)||load(&module,kernel)||getFunction(&function,module,"relay_dense"))return false;
+        scale=color==3?1.f:12.f/4096.f;
         float input[31*48],output[49*30];
         for(int i=0;i<48;++i) {
-            for(int j=0;j<30;++j)input[j*48+i]=float(weights::input[i*30+j])/4096.f;
-            input[30*48+i]=float(weights::bias[i])/4096.f;
+            for(int j=0;j<30;++j)input[j*48+i]=float(weights::input[i*30+j]);
+            input[30*48+i]=float(weights::bias[i]);
         }
         for(int i=0;i<30;++i) {
             int index=i+color*30;
             for(int j=0;j<48;++j)output[j*30+i]=color==3?profile->projection[i][j]:
-                float(weights::output[index*48+j])*(12.f/4096.f);
-            output[48*30+i]=color==3?profile->projection[i][48]:float(weights::intercept[index])*(12.f/4096.f);
+                float(weights::output[index*48+j]);
+            output[48*30+i]=color==3?profile->projection[i][48]:float(weights::intercept[index]);
         }
         error="CUDA could not allocate or upload Relay tensors.";
-        if(allocate(&data,sizeof(input)+sizeof(output)+60*sizeof(float)))return false;
-        result=data+30*sizeof(float);weightsIn=result+30*sizeof(float);weightsOut=weightsIn+sizeof(input);
+        if(allocate(&data,sizeof(input)+sizeof(output)+78*sizeof(float)))return false;
+        result=data+30*sizeof(float);weightsIn=result+48*sizeof(float);weightsOut=weightsIn+sizeof(input);
         if(write(weightsIn,input,sizeof(input))||write(weightsOut,output,sizeof(output)))return false;
         // Always verify before trusting this provider, including a custom head.
         error="CUDA disagreed with the CPU reference. Select CPU for this model.";
@@ -159,11 +142,22 @@ public:
         return true;
     }
     bool infer(const float* features,float* out) noexcept override {
-        void* args[]={&data,&weightsIn,&weightsOut,&result};
+        unsigned inputs=30,units=48;
+        void* encode[]={&data,&weightsIn,&result,&inputs};
+        void* project[]={&result,&weightsOut,&data,&units};
+        float hidden[48];
         if(write(data,features,30*sizeof(float))||
-           launch(function,1,1,1,48,1,1,0,nullptr,args,nullptr)||
-           readback(out,result,30*sizeof(float)))return false;
-        for(int i=0;i<30;++i)if(!std::isfinite(out[i])||std::abs(out[i])>12.f)return false;
+           launch(function,1,1,1,units,1,1,0,nullptr,encode,nullptr)||
+           readback(hidden,result,sizeof(hidden)))return false;
+        // The CPU and GPU renderers share the same activation function.
+        for(float& h:hidden)h=std::tanh(h*(1.f/4096.f));
+        if(write(result,hidden,sizeof(hidden))||
+           launch(function,1,1,1,inputs,1,1,0,nullptr,project,nullptr)||
+           readback(out,data,30*sizeof(float)))return false;
+        for(int i=0;i<30;++i){
+            if(!std::isfinite(out[i]))return false;
+            out[i]=std::clamp(out[i]*scale,-12.f,12.f);
+        }
         return true;
     }
 };

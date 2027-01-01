@@ -97,18 +97,71 @@ def run(exe,cuda):
         check(difference(render(amount=0,formant=6,pitch=5),audio)<1e-6,'Zero blend preserves the generated phrase')
         command('--render',21,1,0,.5,.5,1,7,'cpu',ok=False)
         command('--render',21,1,0,.5,.5,1,0,'cpu',data=b'bad',ok=False)
+        def detail(sound,pitch,voice=0,amount=1,device='cpu',formant=-2):
+            args=[voice,amount,pitch,.5,.5]
+            if voice: args.extend([1,formant,device])
+            out=array.array('f',command('--studio-render',*args,data=sound.tobytes()))
+            if len(out)!=len(sound) or not all(math.isfinite(x) and abs(x)<=1 for x in out):
+                raise RuntimeError(('invalid detailed output',voice,pitch,len(sound),len(out)))
+            return out
+        for data in [b'',b'bad',array.array('f',[float('nan')]).tobytes(),
+                     array.array('f',[1.1]).tobytes(),bytes((60*48000+1)*4)]:
+            command('--studio-render',0,1,0,.5,.5,data=data,ok=False)
+        command('--studio-render',4,1,6,.5,.5,data=audio.tobytes(),ok=False)
+        check(detail(audio,12,amount=0)==audio and detail(audio,0)==audio,
+              'Detailed pitch bounds input, rejects unrelated voices and preserves manual bypass')
+        def tone(n,freq):
+            return array.array('f',(.18*math.sin(2*math.pi*i*freq/48000) for i in range(n)))
+        def hz(x):
+            y=x[4800:-4800]
+            return 48000*sum(a<0<=b for a,b in zip(y,y[1:]))/(len(y)-1)
+        for semitones in [-12,6,12]:
+            bass=hz(detail(tone(49153,118),semitones))
+            hiss=hz(detail(tone(49153,6000),semitones))
+            check(abs(bass-118*2**(semitones/12))<4 and abs(hiss-6000)<30,
+                  f'Detailed pitch {semitones:+} st moves bass to {bass:.1f} Hz, keeps high tone at {hiss:.1f} Hz')
+        for length in (24575,24576,24577,25019):
+            for width in (48,240):
+                burst=array.array('f',[0])*(length-width)+tone(width,6000)
+                for voice in (0,21):
+                    for step in (-6,6):
+                        end=detail(burst,step,voice)
+                        ratio=rms(end[-960:])/rms(burst[-960:])
+                        if not .65<ratio<1.35:
+                            raise RuntimeError(('missing terminal burst',length,width,voice,step,ratio))
+        check(True,'32 manual and timbre endings retain 1 and 5 ms bursts across hop boundaries')
         for id in range(21,25):
+            offline=detail(audio,3,id)
+            check(offline==detail(audio,3,id) and .01<rms(offline)<.9,
+                  'Deterministic detailed render ID '+str(id))
             cpu=render(voice=id,formant=-2.5,pitch=3)
             bench=json.loads(command('--benchmark','cpu',id))
             print(json.dumps(bench))
             check(bench['voiced']>=450 and bench['p99Us']<5333 and .01<rms(cpu)<.9,'Studio CPU timing and guided conversion ID '+str(id))
             if cuda:
+                deviation=difference(offline,detail(audio,3,id,device='cuda'))
+                check(deviation<.0002,f'Actual GPU detailed pitch ID {id}, RMS deviation from CPU {deviation:.8f}')
                 gpu=render(voice=id,formant=-2.5,pitch=3,device='cuda')
                 test=json.loads(command('--benchmark','cuda',id))
                 print(json.dumps(test))
                 delta=difference(cpu,gpu)
                 check(test['backend']=='CUDA' and test['maxErrorDb']<.012 and delta<.0002,
                       f'Actual GPU rendered ID {id}, RMS deviation from CPU {delta:.8f}')
+        if cuda:
+            # Tiny differences in the dense layers used to change phase
+            # decisions at the abrupt voiced-to-unvoiced transition.
+            phrase=array.array('f')
+            phase=0.
+            for i in range(72000):
+                phase+=math.tau*(158+15*math.sin(math.tau*i/30000))/48000
+                phrase.append(.15*math.sin(phase)+.1*math.sin(phase*4)+.08*math.sin(phase*11)+.07*math.sin(phase*17))
+            rng=random.Random(218)
+            phrase.extend(rng.uniform(-.08,.08) for _ in range(12017))
+            for voice,step,offset in [(22,3,-2.5),(23,-5,2.5)]:
+                ref,gpu=(detail(phrase,step,voice,device=dev,formant=offset) for dev in ('cpu','cuda'))
+                diff=difference(ref,gpu)
+                check(diff<.0002 and max(abs(a-b) for a,b in zip(ref,gpu))<.002,
+                      f'Detailed pitch GPU transition ID {voice}, RMS deviation from CPU {diff:.8f}')
 
 if __name__=='__main__':
     run(str(Path(sys.argv[1]).resolve()),'--cuda' in sys.argv)

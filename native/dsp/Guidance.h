@@ -42,7 +42,31 @@ class Guidance {
             if(corr[i]<.50f||corr[i]<best-.085f||corr[i]<corr[i-1]||corr[i]<=corr[i+1])continue;
             const float denom=2.f*(2.f*corr[i]-corr[i+1]-corr[i-1]);
             const float delta=denom>1.e-6f?(corr[i+1]-corr[i-1])/denom:0.f;
-            const float hz=fs/(i+std::clamp(delta,-.5f,.5f));
+            float period=i+std::clamp(delta,-.5f,.5f);
+            // A strong upper harmonic can put an autocorrelation peak
+            // halfway between lags. Its second or third period then wins
+            // the integer search. Verify shorter periods against the actual
+            // full-rate waveform before accepting an octave correction.
+            if(corr[i]>.88f&&period>=2.f*first){
+                for(int multiple=int(period/first);multiple>=2;--multiple){
+                    const float candidate=period/multiple;
+                    const int nearest=int(candidate+.5f);
+                    if(corr[nearest]<.4f)continue;
+                    const float lag=candidate*stride;
+                    const int whole=int(lag);
+                    const float part=lag-whole;
+                    float xy=0,xx=0,yy=0;
+                    for(int t=whole+1;t<n;t+=stride){
+                        const float x=history[t]-mean;
+                        const float y=history[t-whole]+(history[t-whole-1]-history[t-whole])*part-mean;
+                        xy+=x*y;xx+=x*x;yy+=y*y;
+                    }
+                    if(xy>.965f*std::sqrt(xx*yy+1.e-16f)){
+                        period=candidate;break;
+                    }
+                }
+            }
+            const float hz=fs/period;
             previousF0=voiced<.25f?hz:previousF0+.46f*(hz-previousF0);
             confidence=std::clamp((corr[i]-.50f)*2.5f,0.f,1.f);
             break;

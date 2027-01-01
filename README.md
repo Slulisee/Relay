@@ -4,13 +4,13 @@
 
 A free Windows soundboard and live voice changer. Preview a clip in your headphones, perform it through your chat mic, and get back to a clean voice with one key. No account, subscription or cloud processing.
 
-**[Download the Windows x64 preview](https://github.com/Slulisee/Relay/releases/tag/v0.9.8)** · [Installation and handbook](docs/Handbook.md) · [What's been tested](docs/Testing.md) · [MIT license](LICENSE)
+**[Download the Windows x64 preview](https://github.com/Slulisee/Relay/releases/tag/v0.9.9)** · [Installation and handbook](docs/Handbook.md) · [What's been tested](docs/Testing.md) · [MIT license](LICENSE)
 
 ![Relay's eight starter pads in the Paper theme, rendered in the offline test harness](docs/images/board.png)
 
 ## First sound in headphones
 
-1. Get **RelaySetup.exe** from [Releases](https://github.com/Slulisee/Relay/releases/tag/v0.9.8) and choose **Install Relay**. The installer follows Windows and has a four-language selector. The preview is unsigned. Checksums and a portable ZIP are included with the release.
+1. Get **RelaySetup.exe** from [Releases](https://github.com/Slulisee/Relay/releases/tag/v0.9.9) and choose **Install Relay**. The installer follows Windows and has a four-language selector. The preview is unsigned. Checksums and a portable ZIP are included with the release.
 2. Open **Audio setup → Windows audio**. Choose headphones for the monitor and leave the broadcast output empty. Click **Connect** in the panel.
 3. Click the **headphones** on Glass ping. You should hear a short cue locally. Use **Enable Local** to play the board without a broadcast device.
 
@@ -26,7 +26,13 @@ A free Windows soundboard and live voice changer. Preview a clip in your headpho
 
 Press **F1 → Soundcheck** and run **Check microphone**. If the correct side appears, confirm it. Enable the output only when ready. An ordinary pad press now sends audio. The headphones button remains local. **Stop sounds** stops clips, **Clean** removes voice processing. Use a hardware or mixer master mute for privacy because the original Potato mic can return on disconnect.
 
-## New in 0.9.8
+## New in 0.9.9
+
+**Keep the last syllable.** Choose a recording in **Voice studio → Voice lab**, move Pitch and select **Render**. The new [Detailed pitch switch](https://github.com/Slulisee/Relay/blob/main/docs/Voices.md#compare-a-recording-in-voice-lab) helps preserve short endings and high “s” sounds when you make a voice pad. Turn it off and render again to hear the fast effect used on the live microphone.
+
+Pitch-guided studio also tracks notes more reliably when a higher harmonic dominates the recording. [See the tests and remaining limitations](https://github.com/Slulisee/Relay/blob/main/docs/Testing.md#099-detailed-pitch).
+
+## 0.9.8
 
 - **Check how fast a pad starts.** Open [Signal check → Pad response](docs/Signal.md#measure-pad-response) to see the last start and the time that covers 95% of recent starts. Reset the readings and compare the same sound after a change.
 - **Avoid playing an outdated cut.** If a library sound changes during a pending load, Relay drops the old request. Press again to play the new version. This also covers a direct press from the phone.

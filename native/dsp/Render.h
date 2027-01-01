@@ -6,18 +6,20 @@
 #include "Model.h"
 #include "ProfileFiles.h"
 #include "CudaColor.h"
+#include "StudioPitch.h"
 #include <io.h>
 #include <fcntl.h>
 #include <cstdio>
 #include <cstdlib>
 
 namespace relay::neural {
-inline int render(int argc,wchar_t**argv) {
+inline int render(int argc,wchar_t**argv,bool detail=false) {
     if(argc!=7&&argc!=10&&argc!=11)return 2;
     wchar_t* end=nullptr;
     auto id=std::wcstol(argv[2],&end,10);
     if(end==argv[2]||*end||id<0||id>25)return 2;
     bool neural=id>=21&&id<=24;
+    if(detail&&((id!=0&&!neural)||argc==11))return 2;
     float args[4]{};
     for(int i=0;i<4;++i) {
         args[i]=std::wcstof(argv[i+3],&end);
@@ -63,7 +65,12 @@ inline int render(int argc,wchar_t**argv) {
     }
     Voice voice;
     voice.prepare(48000);
-    voice.set(neural?0:int(id),amount,pitch,tone,room);
+    std::unique_ptr<StudioPitch> offline;
+    if(detail&&std::abs(pitch*amount)>.015f){
+        offline=std::make_unique<StudioPitch>();
+        offline->prepare(pitch*amount);
+    }
+    voice.set(neural?0:int(id),amount,offline?0.f:pitch,tone,room);
     Spectral model;
     model.prepare(48000);
     CudaColor cuda;
@@ -74,8 +81,11 @@ inline int render(int argc,wchar_t**argv) {
         float samples[hop]{};
         const auto rd=std::fread(samples,1,sizeof(samples),stdin);
         if(rd%4 || std::ferror(stdin))return 5;
+        if(detail){
+            for(float x:samples)if(!std::isfinite(x)||std::abs(x)>1.f)return 5;
+        }
         frames+=int(rd/4);
-        if(frames>16777216)return 6;
+        if(frames>(detail?60*48000:16777216))return 6;
         if(!rd && frames<=written)break;
         auto identity=[](float x){return x;};
         for(float& x:samples){
@@ -87,6 +97,10 @@ inline int render(int argc,wchar_t**argv) {
                 std::fprintf(stderr,"%s\n",cuda.why());return 9;
             }
             if(++block<=3)continue;
+        }
+        if(offline){
+            if(!offline->write(samples,frames,written))return 7;
+            continue;
         }
         if(post.running())for(float& x:samples)x=post.process(x,identity);
         const int n=(std::min)(frames-written,hop);

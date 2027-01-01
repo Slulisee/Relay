@@ -112,6 +112,10 @@ int wmain(int argc,wchar_t** argv) {
         return n::package::command(argc,argv);
     if(argc>1&&std::wcscmp(argv[1],L"--benchmark")==0)return n::benchmark(argc,argv);
     if(argc>1&&std::wcscmp(argv[1],L"--render")==0)return n::render(argc,argv);
+    if(argc>1&&std::wcscmp(argv[1],L"--studio-render")==0){
+        try{return n::render(argc,argv,true);}
+        catch(...){std::fputs("Offline pitch render failed.\n",stderr);return 9;}
+    }
     if(argc>1&&std::wcscmp(argv[1],L"--relay-worker")!=0)return n::training::command(argc,argv);
     if(argc!=4||std::wcscmp(argv[1],L"--relay-worker")!=0||
         std::wcsncmp(argv[2],L"Local\\Relay.Neural.",19)!=0)return 2;

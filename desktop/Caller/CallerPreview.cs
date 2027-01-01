@@ -92,11 +92,11 @@ namespace Relay
         {
             var bytes=new byte[mono.Length*4];Buffer.BlockCopy(mono,0,bytes,0,bytes.Length);return bytes;
         }
-        internal static void Voice(float[] mono,int voice,Settings options,CancellationToken cancel,bool cuda=false,string profileRoot=null)
+        internal static void Voice(float[] mono,int voice,Settings options,CancellationToken cancel,bool cuda=false,string profileRoot=null,bool detailedPitch=false)
         {
             string worker=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"RelayNeural.exe");
             if(!File.Exists(worker))throw new FileNotFoundException("RelayNeural.exe is missing from this installation.");
-            string args="--render "+voice+" "+Wire.F(options.Amount)+" "+Wire.F(options.Pitch)+" "+Wire.F(options.Tone)+" "+Wire.F(options.Room);
+            string args=(detailedPitch?"--studio-render ":"--render ")+voice+" "+Wire.F(options.Amount)+" "+Wire.F(options.Pitch)+" "+Wire.F(options.Tone)+" "+Wire.F(options.Room);
             string rack=RackPatch.ForVoice(options,voice);
             if(voice>=21&&voice<=24)args+=" "+(options.VoiceStudio?"1":"0")+" "+Wire.F(options.VoiceFormant)+(cuda?" cuda":" cpu");
             else if(rack!="-")args+=" 0 0 cpu";

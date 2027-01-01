@@ -91,6 +91,9 @@ Test CUDA|CUDA testen|Tester CUDA|Probar CUDA
 Testing synthetic speech…|Synthetische Sprache wird getestet…|Test de parole synthétique…|Probando voz sintética…
 Warm-up|Startzeit|Initialisation|Inicialización
 Studio processing per 256 samples at 48 kHz. Device and mixer delay excluded.|Studio pro 256 Samples bei 48 kHz. Ohne Geräte- und Mixerlatenz.|Traitement par 256 échantillons à 48 kHz. Hors matériel et mixage.|Procesamiento por 256 muestras a 48 kHz. Se excluye el retardo del dispositivo y del mezclador.
+Detailed pitch|Präzise Tonhöhe|Hauteur détaillée|Tono detallado
+Keeps short endings and high consonants in the recording. Apply live uses the fast pitch effect.|Erhält kurze Enden und hohe Zischlaute in der Aufnahme. Live anwenden nutzt den schnellen Effekt.|Préserve les fins brèves et les consonnes aiguës du clip. Le direct utilise le réglage rapide.|Conserva los finales breves y las consonantes agudas en la grabación. En directo se usa el efecto rápido.
+Matches the live pitch effect. Short endings may be cut off.|Wie beim Live-Effekt. Kurze Enden können abgeschnitten werden.|Reproduit l’effet du direct. Les fins brèves peuvent être coupées.|Usa el mismo efecto que en directo. Los finales breves pueden cortarse.
 Use CUDA offline|CUDA offline nutzen|Utiliser CUDA hors ligne|Usar CUDA sin conexión
 My timbre packages|Meine Stimmpakete|Packs de mon timbre|Paquetes de mi timbre
 A .relayvoice file carries one personal model and its controls. No recordings or executable code are included.|Eine .relayvoice-Datei enthält ein persönliches Modell samt Einstellungen. Aufnahmen und Programmcode bleiben außen vor.|Un fichier .relayvoice contient un modèle personnel et ses réglages, sans enregistrement ni code exécutable.|Un archivo .relayvoice incluye un modelo personal y sus ajustes, sin grabaciones ni código ejecutable.

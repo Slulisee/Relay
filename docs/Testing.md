@@ -1,6 +1,6 @@
 # Build, tests and remaining work
 
-Relay 0.9.8 is a **Windows x64 preview**. The results below describe individual runs. The default build tests use generated audio. Hardware checks are separate.
+Relay 0.9.9 is a **Windows x64 preview**. The results below describe individual runs. The default build tests use generated audio. Hardware checks are separate.
 
 ## Build from a checkout
 
@@ -34,6 +34,18 @@ Run `.\tests\StorageFaultTests.ps1` from the project root. [CheckTransitions](..
 * Retry successfully and check the original media hash and next pad ID. Changing only the release marker to 0.9.3 and reopening twice must leave the snapshot count unchanged.
 
 For a separate [restore check](Handbook.md#restore-a-library-snapshot), use a disposable library created by the older release. Open it with the newer build, then copy the automatic snapshot and matching media to a fresh test directory. Reopen that copy with the older release and compare the boards, settings and media hashes with the originals. The database integrity check alone cannot verify the audio files.
+
+## 0.9.9 Detailed pitch
+
+Run `tests\VoiceLabTests.ps1` after the native build. Add `-Cuda` to test an available NVIDIA device. The native suite includes 32 terminal bursts around 256-frame boundaries, high and low tones, malformed data, manual bypass and repeatable conversion of three factory voices and a fitted profile. The desktop suite switches renderers in four languages, compares levels and uses a simulated microphone.
+
+An additional Windows CPU comparison used identical synthetic Ember clips. With the previous fast effect, 60 of 90 ending bursts fell more than 20 dB below the input. Detailed pitch kept all 90 above that threshold. At −6 and +6 semitones a noise band centered near 6 kHz measured 4.26 and 8.47 kHz with the fast effect and 6.01 and 6.04 kHz with Detailed pitch. At −12 semitones the 118 Hz vowel’s correlation near the intended period fell from 0.998 to 0.772. These tests measure timing and pitch. Listening preference remains open.
+
+The offline worker uses [Signalsmith Stretch](https://github.com/Signalsmith-Audio/signalsmith-stretch/blob/a670068d9aeb64913331d5cc29337b19a457a7df/README.md) with a custom frequency map. It compensates both input and output latency and drains the processor to the requested sample count. CUDA runs both matrix products. Both modes use the same CPU activation function and separate rounding of products and sums. With a changing harmonic signal that switches to noise at frame 72,000, the previous CUDA and CPU paths produced different phase decisions. The new regression checks Glass at +3 semitones with formant −2.5 and Hollow at −5 with formant +2.5.
+
+On one RTX 5070 Ti under shared load, all 18 detailed CPU and CUDA comparisons and three standard comparisons produced identical samples. The 1.75-second detailed clip took a median 55.8 ms on CPU and 191.2 ms with CUDA, including worker startup. Leave CUDA off for short clips unless your own tests show an advantage. Live audio retains the low-delay CPU path.
+
+The separate [pitch tracker](../native/dsp/Guidance.h) checks strong ambiguous peaks against shorter fractional periods. A paired synthetic comparison over 84,852 hops per version at 44.1, 48 and 96 kHz corrected 1,501 failures and introduced none on that set. On 10,764 held-back weak-fundamental hops, failures fell from 1,064 to 33. At 3 dB signal-to-noise ratio 3,896 of 5,031 hops still failed. The [native regression](../native/tests/VoiceTimingQuality.cpp) covers 1,056 voiced hops. No change to a live mixer is needed to run it.
 
 ## 0.9.8 Direct pad timing and pending loads
 

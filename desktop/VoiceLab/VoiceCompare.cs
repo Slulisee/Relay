@@ -104,20 +104,21 @@ namespace Relay
             cancel.ThrowIfCancellationRequested();
             return mono;
         }
-        internal static CallerResult[] Render(Media media,Pad pad,LabControls controls,bool cuda,CancellationToken cancel,OfflineWork work,string profileRoot=null){
+        internal static CallerResult[] Render(Media media,Pad pad,LabControls controls,bool cuda,CancellationToken cancel,OfflineWork work,string profileRoot=null,bool detailedPitch=false){
             work.Checkpoint(cancel);
             var options=controls.Options();
             var source=Source(media,pad,cancel);
+            bool useDetail=detailedPitch&&Math.Abs(controls.Pitch*controls.Amount)>.015;
             var results=new CallerResult[3];
             double target=-23;
             for(int k=0;k<3;k++){
                 work.Checkpoint(cancel);
                 var mono=k==0?source:(float[])source.Clone();
-                if(k>0)CallerRenderer.Voice(mono,k==1?0:controls.Id,options,cancel,k==2&&cuda,profileRoot);
+                if(k>0)CallerRenderer.Voice(mono,k==1?0:controls.Id,options,cancel,k==2&&cuda,profileRoot,useDetail);
                 string suffix=" · "+(k==0?"Clean":k==1?"Pitch":Controller.Voices[controls.Id]);
                 var p=new Pad{Name=Media.SafeName(pad.Name.Substring(0,Math.Min(128-suffix.Length,pad.Name.Length))+suffix),
                     Duration=mono.Length/48000d,Color=pad.Color,Transcript=pad.Transcript,Board=pad.Board,
-                    FadeInMs=0,FadeOutMs=0,Tags="voice"};
+                    FadeInMs=0,FadeOutMs=0,Tags=k==2&&useDetail?"voice detail":"voice"};
                 var stereo=new float[mono.Length*2];
                 for(int i=0;i<mono.Length;i++)stereo[2*i]=stereo[2*i+1]=mono[i];
                 Media.Analyse(p,stereo);
@@ -137,9 +138,9 @@ namespace Relay
 
     public partial class Controller
     {
-        internal Task<CallerResult[]> CompareVoices(Pad source,LabControls lab,bool cuda,CancellationToken cancel){
+        internal Task<CallerResult[]> CompareVoices(Pad source,LabControls lab,bool cuda,CancellationToken cancel,bool detailedPitch=false){
             var copy=source.Clone();var options=lab.Clone();
-            return Task.Run(()=>VoiceCompare.Render(media,copy,options,cuda,cancel,Offline,Root),cancel);
+            return Task.Run(()=>VoiceCompare.Render(media,copy,options,cuda,cancel,Offline,Root,detailedPitch),cancel);
         }
         static string LabKey(int id,string sha){
             if(id<21||id>24||id==24&&!VoicePackage.ValidDigest(sha))

@@ -102,6 +102,16 @@ The name Clone means chorus doubling. No identity-cloning model or celebrity voi
 5. **Save setup** remembers the controls, studio switch and loss policy for this model. **Load setup** restores them in the lab. Personal presets are keyed by the SHA-256 digest of the active profile. They remain independent when you switch profiles. Regular Voice studio presets still store the four original controls.
 6. To use the result live, confirm the microphone channel and enable the live route on the desktop, then choose **Apply live** and confirm. This applies global live controls and the selected voice. Voice lab never arms a route. Existing microphone and soundboard activity can continue while the panel is open.
 
+### Keep the ending of a word
+
+Try a recording that ends in a short “s” or “t”. When both Pitch and Amount produce a pitch change, **Detailed pitch** appears and starts on. It shifts the low harmonics, gradually reduces the shift through the middle frequencies and leaves frequencies over 4.6 kHz in place. It also accounts for the time the effect needs to start and finish. The saved timbre pad keeps the length of your clip.
+
+![Detailed pitch and the three level-matched recordings in Voice lab](images/detailed-pitch.png)
+
+For a live rehearsal, turn **Detailed pitch** off and render again. Changing the switch clears the previous comparison. The fast effect can lose a very short ending in a recording. Large downward shifts can sound less steady in detailed mode. Try both on your own voice. **Pitch-guided studio** controls the vowel adjustments independently.
+
+**Apply live** always uses the fast effect. This switch lasts for the current comparison panel. Loading a setup opens a new panel. Saving a voice setup or exporting a profile keeps your voice controls. To keep the actual detailed sound, choose **Save timbre pad**.
+
 The [guidance stage](../native/dsp/Guidance.h) estimates fundamental frequency from a short normalized autocorrelation of a reduced-rate analysis signal. It adjusts the spectral envelope with a pitch-dependent smoothing width, then reduces the learned effect on unvoiced passages. Formant shift controls the intended resonance movement in semitones relative to the original voice. The algorithm tries to counteract resonance changes caused by pitch shifting before applying your offset. Amount scales both changes. It does not identify individual vowels or track exact vocal-tract dimensions. Noisy, breathy or very high and low voices can confuse the estimate. Disable studio to compare the original fast spectral path.
 
 ## Train My timbre
@@ -146,7 +156,7 @@ Relay accepts its fixed projection format only. It never unpacks a voice archive
 
 **Use CUDA offline** applies only to the converted branch of the comparison. The [CUDA provider](../native/dsp/CudaColor.h) loads the installed NVIDIA driver from System32 on explicit request. It uses a fixed Relay [PTX](https://docs.nvidia.com/cuda/parallel-thread-execution/index.html) kernel through the [CUDA Driver API](https://docs.nvidia.com/cuda/cuda-driver-api/group__CUDA__EXEC.html). The device needs SM 7.5 or later and PTX 7.0 support. No compiler, CUDA toolkit, Python package or model download is needed at runtime.
 
-Both dense layers and the hidden activation execute on the GPU. Pitch tracking, FFT, envelope shaping, overlap-add and output matching stay on the CPU. The worker allocates tensors once, warms the model and checks 32 input vectors against the CPU reference before processing audio. Prediction error above 0.012 dB, a missing provider or an invalid result stops that render. Turn off the CUDA switch to retry on CPU. The live worker never initializes CUDA.
+Both dense layers run on the GPU. The CPU applies the same activation function between them in both modes. This keeps small rounding differences from turning into different pitch effects at the end of a word. Pitch tracking, FFT, envelope shaping, overlap-add and output matching stay on the CPU. The worker allocates tensors once, warms the model and checks 32 input vectors against the CPU reference before processing audio. Prediction error above 0.012 dB, a missing provider or an invalid result stops that render. Turn off the CUDA switch to retry on CPU. The live worker never initializes CUDA.
 
 ### Example GPU comparison
 

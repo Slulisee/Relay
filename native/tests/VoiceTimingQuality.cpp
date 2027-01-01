@@ -14,6 +14,33 @@ static float marker(int n,int rate) {
     return float(.08*std::cos(t*187)+.032*std::cos(t*1530)+.022*std::cos(t*3110)+.015*std::cos(t*6310));
 }
 static void check(bool valid,const char* why){if(!valid)throw std::runtime_error(why);}
+static void guidanceOctaves(int rate){
+    using namespace relay::neural;
+    Spectral model;
+    model.prepare(rate);
+    std::array<float,maxHop> in{},out{};
+    const int hop=hopFor(rate);
+    int total=0,misses=0;
+    // Both odd and even harmonics identify a weak fundamental. At 413 Hz
+    // its period sits between reduced-rate samples at every supported rate.
+    for(int hz:{80,159,230,303,339,413,435,450})for(double offset:{.13,.77}){
+        model.reset();
+        for(int block=0;block<32;++block){
+            for(int j=0;j<hop;++j){
+                const double t=offset+tau*hz*(block*hop+j)/rate;
+                in[j]=float(.004*std::sin(t)+.035*std::sin(2*t)+.04*std::sin(3*t)+
+                    .14*std::sin(5*t+.3)+.08*std::sin(6*t)+.065*std::sin(7*t-.4));
+            }
+            check(model.run(in.data(),out.data(),1,1,.5f,.3f,nullptr,true,3.f),"guidance render failed");
+            if(block>=10){
+                ++total;
+                if(!(model.voicing()>=.5f&&std::abs(1200.*std::log2(double(model.pitchHz())/hz))<=50.))++misses;
+            }
+        }
+    }
+    std::printf("Studio F0 rate=%d misses=%d/%d within 50 cents\n",rate,misses,total);
+    check(!misses,"studio tracker missed a weak fundamental");
+}
 static void controls(int rate){
     Voice a,b;
     a.prepare(rate);b.prepare(rate);
@@ -125,6 +152,7 @@ static void liveAttacks(int rate,int id,int pitch){
 int main(){
     try{
         for(int rate:{44100,48000,96000}){
+            guidanceOctaves(rate);
             controls(rate);
             for(int id:{7,8,9,11,12})transients(rate,id,0);
             transients(rate,7,-12);
