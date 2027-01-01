@@ -77,6 +77,76 @@ footer{position:fixed;bottom:0;left:0;right:0;background:var(--panel);border-top
 @media(max-width:365px){#pads{gap:7px}#pads button{padding:10px;min-height:120px}.dock button{font-size:14px;padding-inline:4px}.dock{gap:6px}#stop{flex:1.8;gap:5px}.dock svg{display:none}.logo{font-size:22px}.logo svg{width:24px}#status{font-size:12px}}
 @media(max-height:500px) and (orientation:landscape){header{height:50px}#shortcuts{margin-top:0}.voice{min-height:60px;padding:5px 12px}.bar{height:44px}.dock button{min-height:44px}footer{padding-top:6px;padding-bottom:max(6px,env(safe-area-inset-bottom))}}
 @media(forced-colors:active){button,.voice{border:1px solid ButtonText!important}button[aria-pressed=true]{outline:3px solid Highlight;outline-offset:-5px}}
+/* Quick pads are six fixed positions. The setup list never uses playback buttons. */
+.bar{position:relative;min-height:51px;height:auto;flex-wrap:wrap;padding:3px 0}
+.bar h2{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+.bar .tool{margin:0}.bar #find{margin-right:-8px}
+#quick,#allSounds,#apply,#cancel{flex:none;padding:6px 10px;width:auto;min-height:44px;font-size:14px;display:flex;align-items:center;gap:6px}
+#quick,#allSounds{background:none;color:var(--fg);border:1px solid var(--line);border-radius:24px}
+#quick svg,#allSounds svg{width:16px;height:16px}
+#cancel{background:none}#apply{color:var(--bg);background:var(--fg)}
+[data-view=choose] .voice,[data-view=choose] #shortcuts{display:none}
+[data-view=choose] .bar{position:sticky;top:env(safe-area-inset-top);background:var(--bg);z-index:3}
+#chooseHelp{margin:0 0 12px;font-size:14px}
+#slots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-bottom:12px}
+#slots button,#options button{display:flex;align-items:center;gap:7px;min-height:48px;text-align:left;background:transparent;font-size:15px}
+#slots button{border:1px dashed var(--line);border-radius:9px;padding:8px}
+#slots button:disabled{opacity:1;color:var(--sub)}
+#slots button:not(:disabled){border:1px solid transparent}
+#slots .slotName,#options .slotName{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.35}
+.slotIndex{font:600 12px/1 ui-monospace,monospace}
+#slots .remove{font:500 19px/1 system-ui}
+#options{display:grid;gap:0;grid-template-columns:minmax(0,1fr)}
+#options button{padding:9px 5px 9px 0;border-radius:0;border-bottom:1px solid var(--line);gap:12px}
+#options .tile{display:grid;place-items:center;flex:none;width:43px;height:38px;border-radius:7px}
+#options .tile .print{width:32px;height:24px;margin:0}
+#options .check{width:26px;height:26px;flex:none;font:500 21px/1 system-ui;display:grid;place-items:center;border:1px solid var(--line);border-radius:50%}
+#options [aria-pressed=true] .check{background:var(--fg);color:var(--bg);font-size:14px;font-weight:650}
+#selectedCount{display:block;color:var(--sub);font:600 13px/1.35 ui-monospace,monospace;margin:0 0 3px}
+#controls[data-view=quick]{padding-bottom:calc(86px + env(safe-area-inset-bottom));min-height:calc(100svh - 68px - env(safe-area-inset-top));display:flex;flex-direction:column}
+[data-view=quick] #feedback:empty{margin:0}
+[data-view=quick] .bar{margin-top:auto;min-height:58px}
+[data-view=quick] #pads{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+[data-view=quick] #pads button{padding:12px 14px;min-height:104px;height:clamp(104px,calc((100svh - 362px - env(safe-area-inset-bottom) - env(safe-area-inset-top))/3),169px);border-radius:14px}
+[data-view=quick] #pads .print{min-height:0;flex:1;margin:7px 0}
+[data-view=quick] #pads .name{font-size:clamp(17px,4.8vw,22px);max-height:2.44em}
+[data-view=quick] #pads .free{color:var(--sub);border:1px dashed var(--line);background:transparent}
+.free .plus{font:300 35px/1 system-ui;align-self:center;margin:auto}
+@media(min-width:650px){#slots{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:365px){
+ .bar{gap:4px}.bar h2{font-size:19px}#quick,#allSounds,#apply,#cancel{font-size:13px;padding:6px 8px}#quick svg{display:none}
+ [data-view=quick] #pads{gap:6px}
+ [data-view=quick] #pads button{min-height:92px;height:clamp(92px,calc((100svh - 354px)/3),144px);padding:10px}
+ #slots button{gap:4px;font-size:14px;padding:5px}
+}
+@media(max-width:554px){#controls[data-view=quick]{min-height:calc(100svh - 60px - env(safe-area-inset-top))}}
+@media(min-width:555px) and (orientation:portrait){
+ [data-view=quick] #pads button{height:clamp(124px,calc((100svh - 405px - env(safe-area-inset-bottom) - env(safe-area-inset-top))/3),260px);padding:16px 19px}
+ [data-view=quick] #pads .print{margin:12px 0}
+ [data-view=quick] #pads .name{font-size:clamp(20px,3.2vw,29px)}
+}
+@media(min-width:555px) and (orientation:landscape){
+ [data-view=quick] #pads{grid-template-columns:repeat(3,minmax(0,1fr))}
+ [data-view=quick] #pads button{height:clamp(86px,calc((100svh - 300px)/2),165px);min-height:86px;padding:9px 12px}
+ [data-view=quick] #pads .name{font-size:17px}
+ [data-view=quick] #pads .print{margin:3px 0}
+}
+@media(max-height:650px) and (orientation:portrait){
+ [data-view=quick] #shortcuts{display:none}
+ [data-view=quick] .voice{min-height:54px;padding:6px 12px}
+ [data-view=quick] .bar{min-height:48px;padding:1px 0}
+ [data-view=quick] #pads button{height:clamp(84px,calc((100svh - 272px)/3),116px);min-height:84px;padding:9px}
+ [data-view=quick] #pads .print{margin:3px 0}
+}
+@media(max-height:500px) and (orientation:landscape){
+ #controls[data-view=quick]{min-height:0;padding-bottom:calc(62px + env(safe-area-inset-bottom))}
+ [data-view=quick] #shortcuts{display:none}
+ [data-view=quick] .voice{min-height:50px}
+ [data-view=quick] .bar{min-height:46px;padding:1px 0}
+ [data-view=quick] #pads button{height:clamp(72px,calc((100svh - 240px - env(safe-area-inset-bottom) - env(safe-area-inset-top))/2),130px);min-height:72px;padding:8px 11px}
+ [data-view=quick] #pads .print{position:absolute;width:37%;height:28px;right:9px;top:23%;margin:0;opacity:.8}
+ [data-view=quick] #pads .name{white-space:nowrap;text-overflow:ellipsis;display:block}
+}
 </style><script defer src='/controller.js'></script></head><body>
 <header><strong class='logo'><svg viewBox='0 0 32 30' aria-hidden='true'><path d='M0 22L5 8h5L5 22zM8 30L19 0h5L13 30zM22 22l5-14h5l-5 14z'/></svg>Relay</strong>
 <output id='status' role='status'>Remote</output>
@@ -92,8 +162,15 @@ footer{position:fixed;bottom:0;left:0;right:0;background:var(--panel);border-top
 <svg width='20' height='12' viewBox='0 0 20 12' aria-hidden='true'><path d='M2 2l8 8 8-8' fill='none' stroke='currentColor' stroke-width='2.4'/></svg>
 <select id='voice' aria-describedby='voiceStatus'></select></div>
 <div id='shortcuts'></div>
-<div class='row bar'><h2 id='board'>Soundboard</h2><span id='count'></span><button class='tool' id='find' aria-label='Find a sound' aria-controls='filter' aria-expanded='false'><svg viewBox='0 0 24 24' aria-hidden='true'><circle cx='10' cy='10' r='7'/><path d='M15 15l6 6'/></svg></button></div>
-<input type='search' id='filter' hidden maxlength='64' placeholder='Find a sound' aria-label='Find a sound'><div id='pads'></div>
+<div class='row bar'><h2 id='board'>Soundboard</h2><span id='count'></span>
+<button id='quick'><svg viewBox='0 0 20 20' aria-hidden='true'><rect x='2' y='2' width='6' height='6' rx='1.5'/><rect x='12' y='2' width='6' height='6' rx='1.5'/><rect x='2' y='12' width='6' height='6' rx='1.5'/><rect x='12' y='12' width='6' height='6' rx='1.5'/></svg><span id='quickLabel'></span></button>
+<button id='allSounds' hidden><svg viewBox='0 0 20 20' aria-hidden='true'><path d='M8 5h10M8 10h10M8 15h10M2 5h1M2 10h1M2 15h1'/></svg><span id='allLabel'></span></button>
+<button id='editQuick' hidden class='tool'><svg viewBox='0 0 24 24' aria-hidden='true'><path d='M4 20l5-1L21 7l-4-4L5 15zM14 6l4 4'/></svg></button>
+<button id='cancel' hidden></button><button id='apply' hidden></button>
+<button class='tool' id='find' aria-label='Find a sound' aria-controls='filter' aria-expanded='false'><svg viewBox='0 0 24 24' aria-hidden='true'><circle cx='10' cy='10' r='7'/><path d='M15 15l6 6'/></svg></button></div>
+<section id='choose' hidden><output id='selectedCount'></output><p id='chooseHelp'></p><div id='slots'></div></section>
+<input type='search' id='filter' hidden maxlength='64' placeholder='Find a sound' aria-label='Find a sound'>
+<div id='options' hidden></div><div id='pads'></div>
 <div id='pages' class='row' hidden><button id='prev'>Previous</button><span id='page'></span><button id='next'>Next</button></div>
 <div id='feedback' role='status'></div>
 <footer><div class='dock'>
@@ -133,7 +210,137 @@ function art(k,hero=false){
   }
   return s+'</svg>';
 }
+// Quick pads belong to the current connection. Empty slots keep the other
+// positions stable. Editing uses separate, non-playing list buttons.
+const quickLabel=t('Quick pads|Schnellwahl|Raccourcis|Accesos');
+const boardLabel=t('Soundboard|Soundboard|Sons|Sonidos');
+const editLabel=t('Edit quick pads|Schnellwahl bearbeiten|Modifier les raccourcis|Editar accesos');
+const chooseLabel=t('Choose sounds|Auswählen|Choisir|Elegir sonidos');
+const absent=t('Missing|Fehlt|Absent|Falta');
+const removeLabel=t('Remove|Entfernen|Retirer|Quitar');
+const addLabel=t('Add a sound|Sound hinzufügen|Ajouter un son|Añadir sonido');
+let view='all',backTo='all',slots=Array(6).fill(null),draft=[],lastRows=[],free=[],targetSlot=-1;
+const choices=new Map();
+function setupQuick(){
+  by('quickLabel').textContent=quickLabel;
+  by('allLabel').textContent=t('All sounds|Alle Sounds|Tous les sons|Todos');
+  by('cancel').textContent=t('Cancel|Abbrechen|Annuler|Cancelar');
+  by('apply').textContent=t('Done|Fertig|Valider|Listo');
+  by('chooseHelp').textContent=t('Pick up to six sounds. Taps here are silent. Disconnecting clears the list.|Wähle bis zu sechs Sounds ohne Wiedergabe. Beim Trennen wird die Auswahl gelöscht.|Choisissez jusqu’à six sons sans les jouer. La déconnexion efface la liste.|Elige hasta seis sonidos sin reproducirlos. La lista se borra al desconectar.');
+  label(by('editQuick'),editLabel);
+  by('quick').onclick=()=>slots.some(Boolean)?changeView('quick'):chooseSounds();
+  by('editQuick').onclick=()=>chooseSounds();
+  by('allSounds').onclick=()=>changeView('all');
+  by('cancel').onclick=()=>changeView(backTo);
+  by('apply').onclick=()=>{slots=draft.slice();changeView(slots.some(Boolean)?'quick':'all');};
+}
+function syncView(){
+  const picker=view==='choose',quick=view==='quick';
+  by('controls').dataset.view=view;
+  by('board').textContent=picker?chooseLabel:quick?quickLabel:boardLabel;
+  by('quick').hidden=by('count').hidden=by('find').hidden=view!=='all';
+  by('editQuick').hidden=by('allSounds').hidden=!quick;
+  by('choose').hidden=by('options').hidden=by('cancel').hidden=by('apply').hidden=!picker;
+  by('pads').hidden=picker;
+}
+function clearRows(){
+  releaseAll();buttons.clear();choices.clear();lastRows=[];free=[];
+  by('pads').replaceChildren();by('options').replaceChildren();
+}
+function resetQuick(){
+  clearRows();view=backTo='all';slots=Array(6).fill(null);draft=[];
+  by('slots').replaceChildren();by('selectedCount').textContent='';by('feedback').textContent='';
+  syncView();
+}
+function changeView(next){
+  clearRows();revision++;view=next;
+  clearTimeout(debounce);search='';page=0;multiple=false;
+  const f=by('filter');f.hidden=view!=='choose';f.value='';
+  by('find').setAttribute('aria-expanded','false');
+  by('feedback').textContent='';by('pages').hidden=true;
+  if(view!=='choose'){draft=[];by('slots').replaceChildren();}
+  syncView();window.scrollTo?.(0,0);
+  (view==='choose'?by('cancel'):view==='quick'?by('allSounds'):by('quick')).focus?.({preventScroll:true});
+  refresh();
+}
+function chooseSounds(slot=-1){
+  targetSlot=slot;backTo=view;draft=slots.slice();changeView('choose');drawChoices();
+}
+function span(b,kind,text){
+  const el=document.createElement('span');el.className=kind;el.textContent=text;b.appendChild(el);return el;
+}
+function tileColor(b,p){
+  const color=/^#[0-9a-f]{6}$/i.test(p.color)?p.color:colors[p.art&7];
+  const c=[1,3,5].map(i=>parseInt(color.slice(i,i+2),16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);
+  b.style.color=.2126*c[0]+.7152*c[1]+.0722*c[2]>.21?'#191a17':'#fff';
+  b.style.backgroundColor=color;
+}
+function drawChoices(){
+  const count=draft.filter(Boolean).length;
+  by('apply').disabled=!count&&!slots.some(Boolean);
+  by('selectedCount').textContent=count+' / 6';
+  by('slots').replaceChildren();
+  draft.forEach((p,i)=>{
+    const b=document.createElement('button');b.disabled=!p;
+    span(b,'slotIndex','0'+(i+1));span(b,'slotName',p?p.name:'—');
+    if(p){
+      tileColor(b,p);span(b,'remove','×');label(b,removeLabel+' '+p.name);
+      b.onclick=()=>{
+        draft[i]=null;targetSlot=i;drawChoices();
+        (choices.get(p.id)||by('cancel')).focus();
+      };
+    }
+    by('slots').appendChild(b);
+  });
+  updateOptions();
+}
+function updateOptions(){
+  const ids=new Set();
+  for(const p of lastRows){
+    ids.add(p.id);
+    let b=choices.get(p.id);
+    if(!b){
+      b=document.createElement('button');choices.set(p.id,b);by('options').appendChild(b);
+      b.onclick=()=>{
+        const at=draft.findIndex(v=>v?.id===p.id);
+        const row=lastRows.find(v=>v.id===p.id);
+        if(at>=0){draft[at]=null;targetSlot=at;}
+        else if(row&&!row.missing&&draft.includes(null)){
+          draft[targetSlot>=0&&!draft[targetSlot]?targetSlot:draft.indexOf(null)]=row;
+          targetSlot=-1;
+        }
+        drawChoices();
+      };
+    }
+    const selected=draft.findIndex(v=>v?.id===p.id);
+    const stamp=JSON.stringify([selected,p.name,p.missing,p.art,p.color,draft.includes(null)]);
+    if(b.stamp===stamp)continue;
+    b.stamp=stamp;b.replaceChildren();
+    const tile=span(b,'tile','');tileColor(tile,p);tile.innerHTML=art(p.art&7);
+    const name=p.missing?p.name+' · '+absent:p.name;
+    span(b,'slotName',name);span(b,'check',selected>=0?String(selected+1):'+');
+    b.padName=p.name;label(b,name);
+    b.setAttribute('aria-pressed',String(selected>=0));
+    b.disabled=selected<0&&(!!p.missing||!draft.includes(null));
+  }
+  for(const [id,b] of choices)if(!ids.has(id)){b.remove();choices.delete(id);}
+}
+function quickRows(rows){
+  const found=new Map(rows.map(p=>[p.id,p]));
+  return slots.map((saved,i)=>{
+    if(!saved)return null;
+    const p=found.get(saved.id)||{...saved,missing:true,playing:false};
+    slots[i]=p;return p;
+  });
+}
+function emptySlot(i){
+  if(free[i])return;
+  const b=document.createElement('button');b.className='free';
+  span(b,'slotIndex','0'+(i+1));span(b,'plus','+');label(b,addLabel+' · '+(i+1));
+  b.onclick=()=>chooseSounds(i);by('pads').appendChild(b);free[i]=b;
+}
 function init(){
+  setupQuick();
   by('status').textContent=remote;
   by('title').textContent=t('Pair with Relay|Mit Relay koppeln|Associer à Relay|Vincula con Relay');
   by('credential').textContent=phone?t('Pairing code|Kopplungscode|Code de jumelage|Código de vinculación'):t('Session token|Sitzungstoken|Jeton de session|Token de sesión');
@@ -173,6 +380,7 @@ async function request(path,post=false,auth=token,code=''){
   else headers.Authorization='Bearer '+auth;
   if(!post){
     headers['X-Relay-Held']=Array.from(keys.values(),v=>v.source).join(',');
+    if(view==='quick')headers['X-Relay-Pads']=slots.filter(Boolean).map(p=>p.id).join(',');
     headers['X-Relay-Page']=String(page);
     headers['X-Relay-Search']=encodeURIComponent(search);
   }
@@ -206,11 +414,43 @@ function action(path){
   return request(path,true).then(()=>{if(g===generation)soon();},e=>{if(g===generation)problem(e);});
 }
 function soon(delay=100){clearTimeout(timer);timer=setTimeout(refresh,Math.max(delay,pauseUntil-Date.now()));}
+// A second finger can land on Stop while the first is holding a pad.
+// Some touch browsers dispatch pointerup but omit click for that finger.
+const secondary=new Map();
+function bindAction(b,fn){
+  let fallback=-1,last=0;
+  b.onclick=e=>{
+    if(e&&e.detail>0&&Date.now()-last<550&&
+       (e.pointerId===fallback||e.pointerId==null||e.pointerId===-1))return;
+    if(!b.disabled)fn();
+  };
+  if(!document.documentElement)return;
+  b.addEventListener('pointerdown',e=>{
+    if(e.pointerType!=='touch'||e.isPrimary||e.button!==0||b.disabled)return;
+    e.preventDefault();b.setPointerCapture(e.pointerId);
+    secondary.set(e.pointerId,{x:e.clientX,y:e.clientY,b});
+  });
+  b.addEventListener('pointermove',e=>{
+    const v=secondary.get(e.pointerId);
+    if(v&&Math.hypot(e.clientX-v.x,e.clientY-v.y)>9)secondary.delete(e.pointerId);
+  });
+  b.addEventListener('pointerup',e=>{
+    const v=secondary.get(e.pointerId);secondary.delete(e.pointerId);
+    if(v?.b!==b||b.disabled||!b.contains(document.elementFromPoint(e.clientX,e.clientY)))return;
+    fallback=e.pointerId;last=Date.now();fn();
+  });
+  for(const name of ['pointercancel','lostpointercapture'])b.addEventListener(name,e=>secondary.delete(e.pointerId));
+}
+function forgetPad(id){
+  for(const [k,v] of touches)if(v.id===id)finishTouch(k,false);
+  for(const [k,v] of keys)if(v.id===id)release(k);
+}
 function press(id,k){
-  if(keys.has(k)||!live)return;
+  const button=buttons.get(id);
+  if(keys.has(k)||!live||view==='choose'||!button||button.hidden||button.disabled)return;
   const source='touch.'+(++serial), auth=token;
   const down=action('down?id='+encodeURIComponent(id)+'&source='+source);
-  keys.set(k,{source,up:()=>down.then(()=>request('up?source='+source,true,auth)).catch(e=>{if(auth===token)problem(e);})});
+  keys.set(k,{id,source,up:()=>down.then(()=>request('up?source='+source,true,auth)).catch(e=>{if(auth===token)problem(e);})});
 }
 function release(k){const press=keys.get(k);keys.delete(k);if(press)press.up();}
 function finishTouch(k,tap){
@@ -218,13 +458,13 @@ function finishTouch(k,tap){
   if(t){clearTimeout(t.timer);touches.delete(k);if(tap)press(t.id,k);}
   release(k);
 }
-function releaseAll(){for(const k of [...touches.keys()])finishTouch(k,false);for(const k of [...keys.keys()])release(k);}
+function releaseAll(){secondary.clear();for(const k of [...touches.keys()])finishTouch(k,false);for(const k of [...keys.keys()])release(k);}
 function disconnect(){
   const old=token;generation++;clearTimeout(timer);clearTimeout(debounce);releaseAll();token='';live=false;pending=false;
   if(phone&&old)request('leave',true,old).catch(()=>{});
   by('disconnect').hidden=true;by('filter').hidden=true;by('find').setAttribute('aria-expanded','false');
   page=0;search='';retry=0;pauseUntil=0;revision++;pins='';by('shortcuts').replaceChildren();by('error').textContent='';
-  buttons.clear();by('pads').replaceChildren();by('voice').replaceChildren();by('filter').value='';
+  resetQuick();by('voice').replaceChildren();by('filter').value='';
   by('controls').hidden=true;by('pair').hidden=false;by('status').textContent=remote;by('status').dataset.live='false';
 }
 function createPad(p){
@@ -233,7 +473,8 @@ function createPad(p){
     if(e.button!==0)return;
     const k=e.pointerId;b.setPointerCapture(k);
     if(e.pointerType!=='touch'){press(p.id,k);return;}
-    const timer=setTimeout(()=>{touches.delete(k);press(p.id,k);},150);
+    // One-shots wait for release. A slow swipe must never start a pad.
+    const timer=b.hold?setTimeout(()=>{touches.delete(k);press(p.id,k);},150):null;
     touches.set(k,{timer,id:p.id,x:e.clientX,y:e.clientY});
   });
   b.addEventListener('pointermove',e=>{
@@ -258,9 +499,7 @@ function paint(b,p,i){
   const stamp=JSON.stringify([p.name,n,k,color,note]);
   if(b.stamp===stamp)return;
   b.stamp=stamp;
-  const c=[1,3,5].map(i=>parseInt(color.slice(i,i+2),16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);
-  b.style.color=.2126*c[0]+.7152*c[1]+.0722*c[2]>.21?'#191a17':'#fff';
-  b.style.backgroundColor=color;
+  tileColor(b,p);
   // Only fixed templates and numeric geometry enter markup. Library names are text.
   b.innerHTML='<span class=""meta""><span></span><span></span></span>'+art(k)+'<span class=""name""></span>';
   const meta=b.firstElementChild;
@@ -271,8 +510,9 @@ function paint(b,p,i){
 function filter(){
   const q=by('filter').value.toLowerCase();
   let n=0;
-  for(const b of buttons.values()){
+  for(const b of (view==='choose'?choices:buttons).values()){
     const show=b.padName.toLowerCase().includes(q);
+    if(!show&&b.padId)forgetPad(b.padId);
     b.hidden=!show;if(show)n++;
   }
   by('count').textContent=String(n);
@@ -312,23 +552,29 @@ function display(s){
     pins=order.join(',');by('shortcuts').replaceChildren();
     for(const id of order){
       const b=document.createElement('button');b.textContent=s.voices[id].name;
-      b.onclick=()=>voiceChange(id);by('shortcuts').appendChild(b);
+      bindAction(b,()=>voiceChange(id));by('shortcuts').appendChild(b);
     }
   }
   for(const [i,b] of Array.from(by('shortcuts').children).entries()){
     b.disabled=voice.disabled;b.setAttribute('aria-pressed',String(!interrupted&&order[i]===s.voice));
   }
   const ids=new Set();
-  for(const [i,p] of s.pads.entries()){
-    ids.add(p.id);const b=buttons.get(p.id)||createPad(p);
-    b.padName=p.name;paint(b,p,i);
+  lastRows=view==='quick'?quickRows(s.pads):s.pads;
+  if(view==='choose')updateOptions();
+  for(const [i,p] of lastRows.entries()){
+    if(!p){emptySlot(i);continue;}
+    ids.add(p.id);
+    if(view==='choose')continue;
+    const b=buttons.get(p.id)||createPad(p);
+    if(p.missing||b.hold!==undefined&&b.hold!==!!p.hold)forgetPad(p.id);
+    b.padId=p.id;b.hold=!!p.hold;b.padName=p.name;paint(b,p,i);
     b.setAttribute('aria-pressed',String(p.playing));b.disabled=!live||!!p.missing;
   }
-  for(const [id,b] of buttons)if(!ids.has(id)){b.remove();buttons.delete(id);}
+  for(const [id,b] of buttons)if(!ids.has(id)){forgetPad(id);b.remove();buttons.delete(id);}
   multiple=page!==0||!!s.more||!!search;
   by('pages').hidden=page===0&&!s.more;by('prev').disabled=page===0;by('next').disabled=!s.more;
   by('page').textContent=String(page+1);
-  by('feedback').textContent=!live?t('Enable live output on the PC to play.|Aktiviere die Live-Ausgabe am PC.|Activez la sortie sur le PC.|Activa la salida desde el PC.'):
+  by('feedback').textContent=!live&&view!=='choose'?t('Enable live output on the PC to play.|Aktiviere die Live-Ausgabe am PC.|Activez la sortie sur le PC.|Activa la salida desde el PC.'):
     !ids.size?t('No sounds found.|Keine Sounds gefunden.|Aucun son trouvé.|No hay sonidos.'):
     '';
   filter();by('pair').hidden=true;by('controls').hidden=false;by('disconnect').hidden=false;
@@ -380,15 +626,14 @@ async function connect(){
   finally{by('join').disabled=false;}
 }
 function navigate(n){
-  releaseAll();page=n;revision++;
-  buttons.clear();by('pads').replaceChildren();
+  clearRows();clearTimeout(debounce);search=by('filter').value;page=n;revision++;
   by('board').scrollIntoView?.({block:'start'});refresh();
 }
 init();
 by('join').onclick=connect;by('token').onkeydown=e=>{if(e.key==='Enter')connect();};
 by('disconnect').onclick=disconnect;
 by('filter').oninput=()=>{
-  filter();clearTimeout(debounce);
+  releaseAll();filter();clearTimeout(debounce);
   if(!multiple)return;
   debounce=setTimeout(()=>{search=by('filter').value;page=0;revision++;refresh();},200);
 };
@@ -398,8 +643,13 @@ by('find').onclick=()=>{
   if(f.hidden){f.value='';f.oninput();}else f.focus();
 };
 by('prev').onclick=()=>navigate(page-1);by('next').onclick=()=>navigate(page+1);
-by('stop').onclick=()=>{releaseAll();action('stop');};by('mute').onclick=()=>{releaseAll();action('mute');};
-by('clean').onclick=()=>voiceChange(0);
+bindAction(by('stop'),()=>{releaseAll();action('stop');});
+bindAction(by('mute'),()=>{releaseAll();action('mute');});
+bindAction(by('clean'),()=>voiceChange(0));
+// Pointer capture can disappear when a refreshed element leaves the DOM.
+for(const name of ['pointerup','pointercancel'])document.addEventListener(name,e=>{
+  secondary.delete(e.pointerId);finishTouch(e.pointerId,false);
+});
 by('voice').onchange=e=>{
   voiceChange(e.target.value);
   if(by('voiceStatus').dataset.interrupted==='true')e.target.value='';

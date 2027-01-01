@@ -2,12 +2,12 @@
 
 Start with headphones and a low monitor level. Pick **one** route below. If other people are listening, wait until you can test privately before enabling a send. Even with Relay disarmed, your existing mixer may still carry your microphone.
 
-[Download the Windows build](https://github.com/Slulisee/Relay/releases/tag/v0.9.9) · [Installation](#installation) · [Headphones only](#headphones-only) · [Voicemeeter Potato](#voicemeeter-potato) · [Windows with a virtual cable](#windows-with-a-virtual-cable) · [Soundcheck](#soundcheck) · [Keyboard and controllers](#keyboard-and-controllers) · [My timbres](#my-timbres) · [Phone remote](#phone-remote) · [App replay](#app-replay) · [Crash recovery](#recover-after-a-desktop-crash) · [Troubleshooting](#troubleshooting)
+[Download the Windows build](https://github.com/Slulisee/Relay/releases/tag/v0.10.0) · [Installation](#installation) · [Headphones only](#headphones-only) · [Voicemeeter Potato](#voicemeeter-potato) · [Windows with a virtual cable](#windows-with-a-virtual-cable) · [Soundcheck](#soundcheck) · [Keyboard and controllers](#keyboard-and-controllers) · [My timbres](#my-timbres) · [Phone remote](#phone-remote) · [App replay](#app-replay) · [Crash recovery](#recover-after-a-desktop-crash) · [Troubleshooting](#troubleshooting)
 
 ## Installation
 
 1. Use a Windows 11 x64 PC with desktop audio and .NET Framework 4.8 or later. Windows 10, Windows on ARM, macOS and Linux have no validated release. Windows N users may need the [Media Feature Pack](https://support.microsoft.com/en-us/windows/media-feature-pack-for-windows-n-8622b390-4ce6-43c9-9b42-549e5328e407).
-2. On the [release page](https://github.com/Slulisee/Relay/releases/tag/v0.9.9), expand **Assets** and get **RelaySetup.exe**. The GitHub source archives are for developers. The preview installer is unsigned. If Windows reports an unknown publisher, check the source and verify the download against **SHA256SUMS.txt**. Keep security controls in place.
+2. On the [release page](https://github.com/Slulisee/Relay/releases/tag/v0.10.0), expand **Assets** and get **RelaySetup.exe**. The GitHub source archives are for developers. The preview installer is unsigned. If Windows reports an unknown publisher, check the source and verify the download against **SHA256SUMS.txt**. Keep security controls in place.
 3. Double-click **RelaySetup.exe**. Choose whether to add a desktop shortcut, then **Install Relay**. It installs in `%LOCALAPPDATA%\Programs\Relay` for the current account and adds a Start menu entry. No mixer or driver is installed or reconfigured. To leave setup before starting, choose **Cancel** or press **Escape**.
 4. For a portable copy, extract **Relay-Windows-x64.zip** to a writable folder and run **Relay.exe**. Keep the helper programs next to it. Both editions normally use the same local library.
 5. The first launch builds eight starter sounds locally. Press **F1** for the guide. The program opens disarmed. The upper **Connect** button opens **Audio setup**. The panel has a second **Connect** button to apply your route.
@@ -164,7 +164,7 @@ For rolling microphone history choose **Mic → Instant replay → 5 s**, **15 s
 
 ### App replay
 
-Use Relay 0.9.9 on Windows 11 x64 with the matching `RelayCapture.exe` next to `Relay.exe`. [Windows process capture](Testing.md#090-app-replay) requires build 20348 or later and access to the selected app. Relay never falls back to recording the whole desktop. App capture is unavailable in **Simulation**.
+Use Relay 0.10.0 on Windows 11 x64 with the matching `RelayCapture.exe` next to `Relay.exe`. [Windows process capture](Testing.md#090-app-replay) requires build 20348 or later and access to the selected app. Relay never falls back to recording the whole desktop. App capture is unavailable in **Simulation**.
 
 1. Connect **Windows audio** or **Voicemeeter Potato** in **Audio setup**. A [headphones-only connection](#headphones-only) works. Leave live output off for a private test. Potato may still pass your ordinary mic to B1. Relay mute and a muted Potato mic strip block app replay. Finish any recording or mix check and save or discard a pending review.
 2. Open **Capture → Mic → Instant replay** and select **Off** if needed. Wait for the change to finish. Choose **App replay → Choose an app…**. Check the process name and number (PID). The app and its children are included together. A browser can include more than the tab you want.
@@ -312,6 +312,12 @@ You can use one phone as a controller on a **trusted private network**. Relay ru
 
 ![Desktop phone pairing panel with address, countdown, certificate fingerprint and code control](images/phone-pair.png)
 
+### Set up Quick pads
+
+After **Phone connected** appears on the PC, tap **Quick pads** on your phone. Choose up to six sounds, then tap **Done**. You can search across the library with live output off. Picking sounds here is silent. The pencil lets you change the selection later.
+
+Tap **All sounds** to return to the library. Your six positions last until you disconnect or reload the controller. Removing a sound leaves the other positions in place. To fill a particular opening, tap its **+** and choose a sound. [Illustrated guide](Remote.md#quick-pads).
+
 ### Check the controls and end access
 
 Wait for **Phone connected** on the PC. On the phone, try **Find a sound** while disarmed. A page shows up to 24 pads. For a first playback test, use the [headphones-only route](#headphones-only) and enable local playback on the PC.
@@ -320,7 +326,7 @@ Wait for **Phone connected** on the PC. On the phone, try **Find a sound** while
 
 | On the phone | What to expect |
 |---|---|
-| Tap a pad or hold a Hold pad | Playback requires an enabled, unmuted route. Release a held pad to end that press. |
+| Tap a pad or hold a Hold pad | Playback requires an enabled, unmuted route. A regular touch plays on lift. A sustained Hold starts after 150 ms. Lift your finger to end that press. |
 | **Mic voice** or **Clean** | Change the voice on an enabled route with a confirmed mic channel. The voice selector is unavailable with a muted mic strip or in Pads only mode. |
 | **Stop sounds** | Stop sounds and previews. Your mic may still be audible. |
 | **Mute** | Mute Relay’s connected output. Only the PC can enable output or unmute it. |
@@ -387,7 +393,7 @@ If an upgrade was interrupted, try opening Relay again first. SQLite rolls back 
 
 **Mute the microphone at the hardware first.** Leave calls and stop streaming before testing. If Relay’s audio engine also stops, Potato restarts or the audio connection fails, your original microphone may reach B1 again. A missing window or a silent meter alone cannot confirm privacy.
 
-| What was running when the desktop exited? | What to expect in Relay 0.9.9 |
+| What was running when the desktop exited? | What to expect in Relay 0.10.0 |
 |---|---|
 | Potato with **B1 active**, **Pads only** enabled or **App mute** on | The surviving engine stops playback, disarms the board and keeps B1 muted while it receives valid audio from Potato. Use the recovery steps below. |
 | Potato with output disarmed and App mute off | The engine disconnects. Potato can continue carrying your original mic. Reopen Relay and connect normally. |

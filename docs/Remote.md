@@ -75,11 +75,31 @@ Poll state about once per second while holding controls. Phone clients must incl
 
 A successful POST returns `{"ok":true}` when the desktop accepts the request. Actual playback still follows cooldowns, loading deadlines and device availability. Watch state for live feedback. Expect 400 for malformed inputs, 401 for a missing or invalid token, 403 for a rejected host or origin, 404 for an unknown action or pad, 405 for a wrong method and 409 for conflicting state. Avoid automatically retrying play requests.
 
+## Quick pads
+
+Pick up to six sounds from any part of the library. Your phone remembers their positions until you disconnect or reload the page. These picks leave the desktop library, favorites and shortcuts unchanged.
+
+| Choose quietly | Play |
+| --- | --- |
+| ![Six selected sounds above a searchable list](images/quick-choose.png) | ![Quick pads with the fixed emergency controls](images/quick-pads.png) |
+
+1. Tap **Quick pads**. Leave output off while choosing sounds. Use **Find a sound** or **Next** to browse the library. Tap the rows in the order you want. The numbers show the positions on the grid.
+2. Tap **Done**. For a first test, choose headphones only on the PC and enable local playback. To leave without applying edits, tap **Cancel**.
+3. Tap **All sounds** to return to the full library. Tap **Quick pads** again to restore your grid. On short screens, use **Mic voice** to access the voices when the shortcut row is hidden.
+4. To change one position, tap the pencil, remove the old sound with **×**, choose its replacement and tap **Done**. You can leave a gap. Tapping **+** in a gap opens the chooser for that position. If the desktop removes a pad, its old position becomes unavailable. The others stay put.
+5. To clear the grid, remove every pick with the pencil and tap **Done**. **Disconnect** or reloading also clears the picks. No browser storage is needed.
+
+### Touch and hold
+
+Ordinary touch pads start on lift. Dragging to scroll cancels a pending tap. A stationary finger starts a **Hold** pad after 150 ms. A brief tap on a Hold pad sends a press and release together. While holding, you can use another finger on **Stop sounds**, **Mute** or a voice shortcut. A shortcut changes the voice without releasing your pad. Stop and Mute release held and pending presses. If a pressed pad disappears, the controller releases its press.
+
 ## Phone transport
 
 The [listener](../desktop/Remote/Phone.cs) accepts clients on the selected private subnet only. The HTTPS server uses TLS 1.2 with a session-specific RSA certificate. The phone posts its code in an `X-Relay-Code` header and its random client identifier to `/v1/pair`. Success returns a one-session bearer token. Later requests need the same client and peer address. In each one-second window Relay accepts 40 authenticated requests and reserves eight more for releasing a hold, stopping, muting or leaving. A 429 response means the client should slow down. Wait before refreshing state and never replay a pad press automatically. The phone stays paired. The authorization check runs again when dispatching on the desktop. `POST /v1/leave` revokes the phone. The loopback bridge remains independent.
 
 The browser requests 24 pads at a time with zero-based `X-Relay-Page`. The optional `X-Relay-Search` header contains a URL-encoded name fragment up to 64 decoded characters. The result includes a Boolean `more`. Existing local integrations can omit both headers to keep the original full state.
+
+For Quick pads, an authenticated `GET /v1/state` may include `X-Relay-Pads` with one to six unique positive decimal pad IDs separated by commas, such as `17,4,91`. Omit leading zeros, spaces and signs. Omit the page or set it to zero. Leave search empty. The response includes the requested pads in order, omits deleted IDs and sets `more` to false. The browser maps IDs back to their original slots. This request never starts playback.
 
 ## Verify
 

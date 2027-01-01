@@ -104,7 +104,7 @@ namespace Relay
         static bool Number(string s,out int n){
             return int.TryParse(s,NumberStyles.None,CultureInfo.InvariantCulture,out n)&&n.ToString(CultureInfo.InvariantCulture)==s;
         }
-        Response Command(string path,string client,Dictionary<string,string> query,string[] heartbeat,int page,string filter){
+        Response Command(string path,string client,Dictionary<string,string> query,string[] heartbeat,int page,string filter,Dictionary<int,int> slots){
             if(closed)return Unavailable;
             string source,id;
             query.TryGetValue("source",out source);query.TryGetValue("id",out id);
@@ -125,7 +125,7 @@ namespace Relay
                     if(h.Client==client&&(heartbeat==null?Phone==null:heartbeat.Contains(entry.Key.Substring(client.Length+1))))
                         h.Time=clock.ElapsedMilliseconds;
                 }
-                return new Response(200,app.RemoteState(page,filter));
+                return new Response(200,app.RemoteState(page,filter,slots));
             case "/v1/down":
                 if(query.Count!=2||!ValidKey(source)||!Number(id,out number))return Bad;
                 if(!app.RemoteReady)return Conflict;
@@ -169,10 +169,19 @@ namespace Relay
             var first=lines[0].Split(' ');
             if(first.Length!=3||first[2]!="HTTP/1.1"||first[1].Length>512)return Bad;
             var headers=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+            string selection=null;
             foreach(string line in lines.Skip(1)){
                 int split=line.IndexOf(':');
                 if(split<=0)return Bad;
                 var header=line.Substring(0,split);
+                if(header.Equals("X-Relay-Pads",StringComparison.OrdinalIgnoreCase)){
+                    // Allow one HTTP separator space. Defer malformed lists (including
+                    // duplicate headers) until an authenticated key-up can release holds.
+                    int start=split+1;
+                    if(start<line.Length&&line[start]==' ')start++;
+                    selection=selection==null?line.Substring(start):"";
+                    continue;
+                }
                 if(!ValidKey(header)||headers.ContainsKey(header))return Bad;
                 headers[header]=line.Substring(split+1).Trim(' ');
             }
@@ -183,6 +192,7 @@ namespace Relay
             if(headers.ContainsKey("Transfer-Encoding")||headers.ContainsKey("Expect")||
                headers.TryGetValue("Content-Length",out length)&&length!="0")return Bad;
             var target=first[1];
+            if(selection!=null&&(target=="/"||target=="/controller.js"||target=="/v1/pair"))return Bad;
             if(first[0]=="GET"&&target=="/")return new Response(200,RemotePage.Html,"text/html");
             if(first[0]=="GET"&&target=="/controller.js")return new Response(200,RemotePage.Script,"text/javascript");
             if(!headers.TryGetValue("X-Relay-Client",out client))client="default";
@@ -198,7 +208,7 @@ namespace Relay
             if(Phone!=null&&!Phone.Check(from,client,true,out bool limited,release))return limited?Limited:new Response(401);
             var parts=target.Split('?');
             var path=parts[0];
-            if(first[0]!=(path=="/v1/state"?"GET":"POST"))return new Response(405);
+            if(first[0]!=(path=="/v1/state"?"GET":"POST"))return selection!=null?Bad:new Response(405);
             var query=new Dictionary<string,string>();
             // Even a malformed release must retire stale holds. Run this only after
             // authenticating, on the dispatcher and scoped to the requesting client.
@@ -208,8 +218,17 @@ namespace Relay
                 return Dispatch();
             }
             string[] heartbeat=null;
-            int page=Phone==null?-1:0;
+            Dictionary<int,int> slots=null;
+            int page=Phone==null&&selection==null?-1:0;
             string filter="",index,encoded;
+            if(selection!=null){
+                if(first[0]!="GET"||target!="/v1/state"||selection.Length==0||selection.Length>65)return Invalid();
+                slots=new Dictionary<int,int>(6);
+                foreach(var field in selection.Split(',')){
+                    if(slots.Count==6||!Number(field,out int padId)||padId<1||slots.ContainsKey(padId))return Invalid();
+                    slots.Add(padId,slots.Count);
+                }
+            }
             if(parts.Length>2)return Invalid();
             if(parts.Length==2){
                 foreach(string pair in parts[1].Split('&')){
@@ -231,11 +250,12 @@ namespace Relay
                 filter=Uri.UnescapeDataString(encoded);
                 if(filter.Length>64||filter.Any(char.IsControl))return Invalid();
             }
+            if(slots!=null&&(page!=0||filter.Length!=0))return Bad;
             return Dispatch();
             Response Dispatch(){
                 long start=clock.ElapsedMilliseconds;
                 if(closed||ui.HasShutdownStarted)return Unavailable;
-                var job=ui.InvokeAsync(()=>clock.ElapsedMilliseconds-start>1000||Phone!=null&&!Phone.Check(from,client,false)?Unavailable:Command(path,client,query,heartbeat,page,filter),DispatcherPriority.Normal);
+                var job=ui.InvokeAsync(()=>clock.ElapsedMilliseconds-start>1000||Phone!=null&&!Phone.Check(from,client,false)?Unavailable:Command(path,client,query,heartbeat,page,filter,slots),DispatcherPriority.Normal);
                 if(!job.Task.Wait(1200)){job.Abort();return Unavailable;}
                 return job.Result;
             }
@@ -295,14 +315,26 @@ namespace Relay
     public partial class Controller
     {
         internal bool RemoteReady {get{return !closing&&!connecting&&State.Attached&&State.Armed&&!State.Muted&&RouteKey()==connectedRoute;}}
-        internal object RemoteState(int page=-1,string filter=""){
+        internal object RemoteState(int page=-1,string filter="",Dictionary<int,int> slots=null){
             const int size=24;
             IEnumerable<Pad> rows=Pads;
-            if(!string.IsNullOrEmpty(filter))rows=rows.Where(p=>p.Name.IndexOf(filter,StringComparison.OrdinalIgnoreCase)>=0);
             bool more=false;
-            if(page>=0){
-                var slice=rows.Skip(page*size).Take(size+1).ToList();
-                more=slice.Count>size;rows=slice.Take(size);
+            if(slots!=null){
+                // One scan, up to six references. Deleted pads leave no stale entry.
+                var ordered=new Pad[slots.Count];
+                int found=0;
+                foreach(var pad in Pads){
+                    if(!slots.TryGetValue(pad.Id,out int slot)||ordered[slot]!=null)continue;
+                    ordered[slot]=pad;
+                    if(++found==ordered.Length)break;
+                }
+                rows=ordered.Where(p=>p!=null);
+            }else{
+                if(!string.IsNullOrEmpty(filter))rows=rows.Where(p=>p.Name.IndexOf(filter,StringComparison.OrdinalIgnoreCase)>=0);
+                if(page>=0){
+                    var slice=rows.Skip(page*size).Take(size+1).ToList();
+                    more=slice.Count>size;rows=slice.Take(size);
+                }
             }
             var playing=new HashSet<int>(entries.Values.Where(v=>!v.Preview).Select(v=>v.Pad.Id));
             return new{armed=RemoteReady,muted=State.Muted,stripMuted=State.StripMuted,padsOnly=State.PadsOnly,voice=State.Voice,

@@ -1,6 +1,6 @@
 # Build, tests and remaining work
 
-Relay 0.9.9 is a **Windows x64 preview**. The results below describe individual runs. The default build tests use generated audio. Hardware checks are separate.
+Relay 0.10.0 is a **Windows x64 preview**. The results below describe individual runs. The default build tests use generated audio. Hardware checks are separate.
 
 ## Build from a checkout
 
@@ -34,6 +34,14 @@ Run `.\tests\StorageFaultTests.ps1` from the project root. [CheckTransitions](..
 * Retry successfully and check the original media hash and next pad ID. Changing only the release marker to 0.9.3 and reopening twice must leave the snapshot count unchanged.
 
 For a separate [restore check](Handbook.md#restore-a-library-snapshot), use a disposable library created by the older release. Open it with the newer build, then copy the automatic snapshot and matching media to a fresh test directory. Reopen that copy with the older release and compare the boards, settings and media hashes with the originals. The database integrity check alone cannot verify the audio files.
+
+## 0.10.0 Quick pads and multiple touches
+
+Run `tests\PhoneTests.ps1` for the local bridge and phone tests. To include [browser checks](../tests/PhoneWeb.cjs), install Playwright and its Chromium in your developer environment and run `& .\tests\PhoneTests.ps1 -BrowserScript tests/PhoneWeb.cjs`. The test uses a loopback-only certificate, a disposable library and simulated audio. It does not expose a server on Wi-Fi. Run `tests\RemoteTests.ps1 -RequireWeb` for the older local browser and Stream Deck clients.
+
+Both servers returned six chosen sounds in order from a generated 50,008-pad library. The suite also checks deleted IDs, malformed headers, held sources and normal paging. Chromium tested silent selection, cross-page search, cancellation, filling an empty slot, a held pad and session clearing. Tests cover English, German, French and Spanish. The six positions cleared the fixed controls at 320 × 568, 844 × 390 and 810 × 1080.
+
+Two touch failures reproduced on 0.9.9. A second finger could lift on Stop or Mute without a click. A refreshed page could remove a pad while its press timer or held source remained active. Eleven gesture trials now check that the correct commands and releases arrive, including a voice change while a pad stays held. A separate set of tests uses synthetic controller responses. Physical phones, browser-specific certificate displays, Wi-Fi interruptions and a real audio receiver remain separate field checks.
 
 ## 0.9.9 Detailed pitch
 

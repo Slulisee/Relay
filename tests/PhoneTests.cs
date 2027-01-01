@@ -2,6 +2,7 @@
 using System;
 using System.IO;
 using System.Net;
+using System.Linq;
 using System.Net.Security;
 using System.Net.Sockets;
 using System.Security.Authentication;
@@ -38,26 +39,73 @@ namespace Relay
             while(!ready()&&watch.ElapsedMilliseconds<5000)await Task.Delay(20);
             Check(ready(),name);
         }
-        static Task<string> Call(string path,int status=200,string auth=null,string code=null,string client="fixture",string origin=null,string extra=""){
+        static Task<string> Call(string path,int status=200,string auth=null,string code=null,string client="fixture",string origin=null,string extra="",bool plain=false,string method=null){
             var session=phone.Phone;
-            var req=(path=="/"||path=="/v1/state"?"GET ":"POST ")+path+" HTTP/1.1\r\nHost: "+session.Host+"\r\nOrigin: "+(origin??session.Address)+
+            var req=(method??(path=="/"||path=="/v1/state"?"GET":"POST"))+" "+path+" HTTP/1.1\r\nHost: "+
+                (plain?RemoteBridge.Host:session.Host)+"\r\nOrigin: "+(origin??(plain?RemoteBridge.Address:session.Address))+
                 "\r\nX-Relay-Client: "+client+"\r\n"+(auth==null?"":"Authorization: Bearer "+auth+"\r\n")+
                 (code==null?"":"X-Relay-Code: "+code+"\r\n")+extra+"\r\n";
             return Task.Run(()=>{
-                using(var conn=new TcpClient("127.0.0.1",PhoneSession.Port))
-                using(var tls=new SslStream(conn.GetStream(),false,(s,c,ch,e)=>{
+                using(var conn=new TcpClient("127.0.0.1",plain?RemoteBridge.Port:PhoneSession.Port))
+                using(var tls=plain?null:new SslStream(conn.GetStream(),false,(s,c,ch,e)=>{
                     using(var sha=SHA256.Create())return BitConverter.ToString(sha.ComputeHash(c.GetRawCertData())).Replace("-","")==session.Fingerprint;
                 })){
                     conn.ReceiveTimeout=conn.SendTimeout=4500;
-                    tls.AuthenticateAsClient("127.0.0.1",null,SslProtocols.Tls12,false);
-                    var bytes=Encoding.ASCII.GetBytes(req);tls.Write(bytes,0,bytes.Length);
-                    using(var reader=new StreamReader(tls)){
+                    tls?.AuthenticateAsClient("127.0.0.1",null,SslProtocols.Tls12,false);
+                    Stream stream=(Stream)tls??conn.GetStream();
+                    var bytes=Encoding.ASCII.GetBytes(req);stream.Write(bytes,0,bytes.Length);
+                    using(var reader=new StreamReader(stream)){
                         string raw=reader.ReadToEnd();
                         if(!raw.StartsWith("HTTP/1.1 "+status+" "))throw new Exception(path+" expected "+status+" got "+raw.Split('\r')[0]);
                         return raw.Substring(raw.IndexOf("\r\n\r\n",StringComparison.Ordinal)+4);
                     }
                 }
             });
+        }
+        sealed class QuickPad {
+            public string id {get;set;}
+            public string name {get;set;}
+            public bool missing {get;set;}
+            public bool playing {get;set;}
+        }
+        sealed class Snapshot {
+            public int page {get;set;}
+            public bool more {get;set;}
+            public QuickPad[] pads {get;set;}
+            public object[] voices {get;set;}
+        }
+        static async Task QuickPads(RemoteBridge local,string auth,int firstFixture){
+            const string state="/v1/state",header="X-Relay-Pads: ";
+            const string selection="99999,50011,75000,50001,50000,50009";
+            string list=header+selection+"\r\n";
+            var last=app.Pads.Last();
+            last.File=@"C:\private-quick-file\fixture.wav";last.Source="private-quick-source";
+            app.Pads[firstFixture].Missing=true;
+            foreach(bool plain in new[]{false,true}){
+                string key=plain?local.Token:auth;
+                string body=await Call(state,auth:key,extra:list+"X-Relay-Search: \r\n",plain:plain);
+                var view=Wire.Read<Snapshot>(body);
+                Check(view.page==0&&!view.more&&view.voices.Length==Controller.Voices.Length&&body.Length<10000&&
+                    view.pads.Select(p=>p.id).SequenceEqual(selection.Split(','))&&view.pads[0].name=="Écho été"&&
+                    view.pads[4].missing&&!body.Contains("private-quick")&&!body.Contains("Fixture 16"),
+                    (plain?"Local":"Phone")+" ordered six from 50,008, with ordinary metadata and no paths");
+                await Call(state,401,extra:list,plain:plain);
+                await Call(state,400,key,extra:list+"X-Relay-Page: 1\r\n",plain:plain);
+                await Call(state,400,key,extra:list+"X-Relay-Search: Fixture\r\n",plain:plain);
+                await Call(state,400,key,extra:list,method:"POST",plain:plain);
+                await Call("/v1/down?id=1&source=fixture",400,key,extra:list,plain:plain);
+            }
+            app.Pads.RemoveAt(app.Pads.Count-1);
+            var remaining=Wire.Read<Snapshot>(await Call(state,auth:auth,extra:list+"X-Relay-Page: 0\r\n"));
+            var empty=Wire.Read<Snapshot>(await Call(state,auth:auth,extra:"x-relay-pads:99999,2147483647\r\n"));
+            Check(!remaining.more&&remaining.pads.Select(p=>p.id).SequenceEqual(selection.Split(',').Skip(1))&&
+                !empty.more&&empty.pads.Length==0,"Deleted and unknown IDs disappear without reordering or page fallback");
+            foreach(string value in new[]{"","0","-1","+1","01","2147483648","1,,2","1,2,1","1,2,3,4,5,6,7",
+                                          "1, 2"," 1","1 ","1,","%31",",1","2.1","1\r\nx-relay-pads: 2"})
+                await Call(state,400,local.Token,extra:header+value+"\r\n",plain:true);
+            await Call(state,400,auth,extra:header+"1,1\r\n");
+            await Call("/",400,extra:list);
+            Check(phone.Phone.Paired,"Malformed selections rejected without losing pairing");
         }
         static async Task Run(string[] args){
             var root=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"fixture-"+Guid.NewGuid().ToString("N"));
@@ -81,6 +129,7 @@ namespace Relay
                 Check(phone.Phone.Fingerprint!=original,"New key for new session");
                 code=phone.Phone.Code;
                 string auth=phone.Token;
+                await Call("/v1/pair",400,code:code,extra:"X-Relay-Pads: 1\r\n");
                 Check((await Call("/v1/pair",code:code)).Contains(auth)&&phone.Phone.Paired&&phone.Phone.Code=="","Pair once and clear code");
                 await Call("/v1/pair",401,code:code);
                 await Call("/v1/state",401,local.Token);
@@ -96,6 +145,12 @@ namespace Relay
                         !hit.Contains("Fixture 0")&&hit.Contains("\"more\":false"),"50,008 pads, bounded pages and Unicode search across pages");
                     await Call("/v1/state",400,auth,extra:"X-Relay-Page: -1\r\n");
                     await Call("/v1/state",400,auth,extra:"X-Relay-Search: %0A\r\n");
+                    await QuickPads(local,auth,count);
+                    app.Pads.RemoveRange(count+24,app.Pads.Count-count-24);
+                    var legacy=Wire.Read<Snapshot>(await Call("/v1/state",auth:local.Token,plain:true));
+                    var regular=Wire.Read<Snapshot>(await Call("/v1/state",auth:auth));
+                    Check(legacy.page==-1&&!legacy.more&&legacy.pads.Length==count+24&&
+                        regular.page==0&&regular.more&&regular.pads.Length==24,"Legacy local full list and phone paging preserved");
                 }finally{app.Pads.RemoveRange(count,app.Pads.Count-count);}
                 await Call("/v1/arm",404,auth);await Call("/v1/unmute",404,auth);
                 await Call("/v1/voice?id=2",409,auth);
@@ -108,10 +163,18 @@ namespace Relay
                 await Wait(()=>app.State.Voice==3,"Phone sets voice");
                 await Call("/v1/down?id="+pad.Id+"&source=pressed",200,auth);
                 await Wait(()=>app.IsPlaying(pad)&&app.State.Voice==1,"Hold starts sound and its scene voice");
+                string quick="X-Relay-Pads: "+pad.Id+"\r\n";
+                var active=Wire.Read<Snapshot>(await Call("/v1/state",auth:auth,extra:quick+"X-Relay-Held: pressed\r\n"));
+                Check(active.pads.Single().playing&&phone.HeldCount==1,"Quick pad reports live hold");
+                await Call("/v1/up?source=pressed",400,auth,extra:quick,method:"GET");
                 await Call("/v1/up?source=%2F",401,auth,client:"other");
                 Check(phone.HeldCount==1&&app.IsPlaying(pad),"Malformed release from a different client cannot cut the hold");
                 await Call("/v1/up?source=%2F",400,auth);
                 await Wait(()=>phone.HeldCount==0&&!app.IsPlaying(pad)&&app.State.Voice==3,"Malformed authenticated release ends this client's hold");
+                await Call("/v1/down?id="+pad.Id+"&source=pressed",200,auth);
+                await Wait(()=>app.IsPlaying(pad)&&app.State.Voice==1,"Hold before invalid Quick header");
+                await Call("/v1/up?source=pressed",400,auth,extra:quick);
+                await Wait(()=>phone.HeldCount==0&&!app.IsPlaying(pad)&&app.State.Voice==3,"Invalid Quick header still retires authenticated hold");
                 await Call("/v1/down?id="+pad.Id+"&source=pressed",200,auth);
                 await Wait(()=>app.IsPlaying(pad)&&app.State.Voice==1,"Hold before request burst");
                 await Task.Delay(1050);
@@ -119,7 +182,8 @@ namespace Relay
                 for(int i=0;i<40;i++)if(!phone.Phone.Check("127.0.0.1","fixture",true))throw new Exception("Unexpected rate limit");
                 await Call("/v1/state",429,auth);
                 await Call("/v1/up?source=pressed",200,auth);
-                for(int i=0;i<7;i++)if(!phone.Phone.Check("127.0.0.1","fixture",true,out _,true))throw new Exception("Missing release reserve");
+                await Call("/v1/up?source=pressed",400,auth,extra:quick);
+                for(int i=0;i<6;i++)if(!phone.Phone.Check("127.0.0.1","fixture",true,out _,true))throw new Exception("Missing release reserve");
                 Check(!phone.Phone.Check("127.0.0.1","fixture",true,out bool limited,true)&&limited&&phone.Phone.Paired,"Reserve bounded and 429 does not unpair");
                 await Wait(()=>phone.HeldCount==0&&!app.IsPlaying(pad)&&app.State.Voice==3,"Release remains available at normal request limit");
                 await Task.Delay(1050);

@@ -55,6 +55,212 @@ async function interruptedVoice(test,muted,radio){
   assert.equal(await test.locator('#shortcuts [aria-pressed=true]').textContent(),'Giant');
   assert.deepEqual(calls,['0','1','1'].map(id=>['POST','/v1/voice?id='+id]));
 }
+// Use the same served client in a separate tab. All API traffic in this tab is synthetic.
+async function touchLifecycle(authenticated){
+  const ctx=authenticated.context(),base=new URL(authenticated.url()).origin;
+  assert.equal(base,'https://127.0.0.1:47633');
+  const p=await ctx.newPage(),cdp=await ctx.newCDPSession(p);
+  const failures=[],posts=[],held=[];
+  p.setDefaultTimeout(4000);
+  p.on('pageerror',e=>failures.push(e.message));
+  const check=(ok,name)=>{if(!ok)failures.push(name);};
+  let state;
+  await p.route(base+'/v1/**',r=>{
+    const req=r.request(),url=new URL(req.url());
+    if(url.pathname==='/v1/state'){
+      held.push(req.headers()['x-relay-held']||'');
+      return r.fulfill({json:state});
+    }
+    if(url.pathname==='/v1/pair')return r.fulfill({json:{token:'fixture'}});
+    posts.push(url.pathname.slice(4)+url.search);
+    return r.fulfill({json:{ok:true}});
+  });
+  const point=async(selector,id)=>{
+    const b=await p.locator(selector).first().boundingBox();
+    assert(b,'No target '+selector);
+    return {x:Math.round(b.x+b.width/2),y:Math.round(b.y+b.height/2),id};
+  };
+  const send=(type,...touchPoints)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints});
+  const down=()=>posts.filter(x=>x.startsWith('down?'));
+  const up=()=>posts.filter(x=>x.startsWith('up?'));
+  const shortcuts='#shortcuts button:nth-child(2)';
+  try{
+    await p.setViewportSize({width:393,height:852});
+    for(const trial of ['stop','mute','voice','remove','disable','removeEarly','disableEarly','dragEarly','dragHeld','cancel','blur']){
+      state={armed:true,muted:false,simulated:true,channel:1,voice:0,pins:[0,1],
+        voices:[{id:0,name:'Clean'},{id:1,name:'Giant'}],
+        pads:[{id:'7',name:'Bell',seconds:2,art:2,hold:true,playing:false}]};
+      await p.goto(base);
+      await p.fill('#token','12345678');
+      await p.tap('#join');
+      await p.waitForSelector('#pads button');
+      posts.length=held.length=0;
+      const selector=trial==='voice'?shortcuts:'#'+trial;
+      const second=['stop','mute','voice'].includes(trial);
+      const early=trial.endsWith('Early');
+      if(second)await p.evaluate(sel=>{
+        window.secondEvents=[];
+        for(const name of ['pointerdown','pointerup'])document.addEventListener(name,e=>{
+          if(e.isTrusted&&!e.isPrimary&&e.pointerType==='touch'&&e.target.closest(sel))secondEvents.push(name);
+        },true);
+      },selector);
+      const first=await point('#pads button',1);
+      const start=early?null:p.waitForRequest(r=>r.url().startsWith(base+'/v1/down?'));
+      await send('touchStart',first);
+      if(start)await start;
+      if(second){
+        const other=await point(selector,2);
+        await send('touchStart',first,other);
+        // CDP touchEnd lists the points being lifted. Leave the pad finger in place.
+        await send('touchEnd',other);
+        await p.waitForTimeout(100);
+        const action=trial==='voice'?'voice?id=1':trial;
+        check((await p.evaluate(()=>secondEvents.join()))==='pointerdown,pointerup',trial+' trusted second touch');
+        check(posts.filter(x=>x===action).length===1,trial+' fires while first finger stays down');
+        check(up().length===(trial==='voice'?0:1),trial+' release policy before first finger lifts');
+      }else if(trial.startsWith('remove')||trial.startsWith('disable')){
+        if(trial.startsWith('remove'))state.pads=[];else state.pads[0].missing=true;
+        await p.evaluate(s=>display(s),state);
+        await p.waitForTimeout(175);
+        check(early?down().length===0:up().length===1,trial+' clears timer or held source on refresh');
+      }else if(trial.startsWith('drag')){
+        await send('touchMove',{...first,x:Math.min(390,first.x+220)});
+      }else if(trial==='blur'){
+        await p.evaluate(()=>window.dispatchEvent(new Event('blur')));
+        await p.waitForTimeout(80);
+        check(up().length===1,'blur releases before finger lifts');
+      }
+      await send(trial==='cancel'?'touchCancel':'touchEnd');
+      await p.waitForTimeout(180);
+      await p.evaluate(()=>request('state'));
+      const starts=down(),ends=up();
+      check(held.length>0&&held[held.length-1]==='',trial+' heartbeat still renews a released source');
+      if(early)check(starts.length===0&&ends.length===0,trial+' stale pad press');
+      else{
+        const source=starts.length===1&&new URLSearchParams(starts[0].split('?')[1]).get('source');
+        check(source&&ends.length===1&&ends[0]==='up?source='+source&&posts.indexOf(starts[0])<posts.indexOf(ends[0]),
+          trial+' requires exactly one ordered matched down/up pair');
+      }
+      if(second)check(posts.filter(x=>x===(trial==='voice'?'voice?id=1':trial)).length===1,trial+' duplicate or missing action');
+      await p.evaluate(()=>disconnect());
+    }
+    assert.deepEqual(failures,[]);
+    console.log('PASS Second-finger stop, mute and voice, stale pad retirement, drag, blur, cancellation and held headers');
+  }finally{await cdp.detach();await p.close();}
+}
+async function quickPads(p,capture){
+  const issued=[],requests=[];
+  function observe(r){
+    const u=new URL(r.url());
+    if(r.method()==='POST')issued.push(u.pathname);
+    if(u.pathname==='/v1/state'&&r.headers()['x-relay-pads'])requests.push(r.headers()['x-relay-pads']);
+  }
+  p.on('request',observe);
+  const names=await p.locator('#pads .name').allTextContents();
+  assert.equal(names.length,8);
+  const ids=await p.evaluate(()=>Array.from(buttons.keys()));
+  const chosen=[4,0,3,7,5,2];
+  const order=chosen.map(i=>names[i]);
+  await p.tap('#quick');await p.waitForSelector('#options button');
+  assert(await p.locator('#apply').isDisabled());
+  await p.fill('#filter',order[0]);
+  assert.equal(await p.locator('#options button:visible').count(),1);
+  await p.tap('#options button:visible');await p.fill('#filter','');
+  for(const n of chosen.slice(1))await p.locator('#options button').nth(n).tap();
+  assert.equal(await p.textContent('#selectedCount'),'6 / 6');
+  assert(await p.locator('#options button').nth(1).isDisabled());
+  await p.evaluate(()=>window.scrollTo(0,0));await capture('choose');
+  await p.tap('#apply');await p.waitForSelector('#pads .name');
+  assert.equal(requests.at(-1),chosen.map(i=>ids[i]).join(','));
+  assert.deepEqual(await p.locator('#pads .name').allTextContents(),order);
+  await capture('quick');
+  await p.tap('#theme');await capture('quick-dark');await p.tap('#theme');
+  for(const [width,height] of [[320,568],[844,390],[810,1080]]){
+    await p.setViewportSize({width,height});await capture('quick-'+width);
+    const stop=await p.locator('#stop').boundingBox();
+    assert(stop.y+stop.height<=height,'Stop remains reachable');
+    assert(await p.evaluate(()=>document.querySelector('#pads').getBoundingClientRect().bottom<=
+      document.querySelector('footer').getBoundingClientRect().top),'Six pads clear the fixed controls at '+width);
+    assert(await p.locator('#pads button').evaluateAll(bs=>bs.every(b=>b.getBoundingClientRect().height>=44)));
+  }
+  await p.setViewportSize({width:393,height:852});
+  await p.tap('#editQuick');await p.waitForSelector('#options button');
+  await p.locator('#slots button').nth(1).tap();await p.tap('#cancel');
+  await p.waitForSelector('#pads .name');
+  assert.deepEqual(await p.locator('#pads .name').allTextContents(),order);
+  await p.tap('#editQuick');await p.waitForSelector('#options button');
+  await p.locator('#slots button').nth(2).tap();await p.tap('#apply');
+  await p.waitForSelector('#pads .free');
+  assert.equal(await p.locator('#pads button').count(),6);
+  assert.equal(await p.locator('#pads button').nth(3).locator('.name').textContent(),order[3]);
+  await p.tap('#pads .free');await p.waitForSelector('#options button');
+  await p.locator('#options button').nth(1).tap();await p.tap('#apply');
+  await p.waitForSelector('#pads .name');order[2]=names[1];
+  assert.deepEqual(await p.locator('#pads .name').allTextContents(),order);
+  assert.deepEqual(issued,[],'choosing, scrolling and cancelling never play audio');
+  const pad=p.locator('#pads button').nth(1),box=await pad.boundingBox();
+  const cdp=await p.context().newCDPSession(p);
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:box.x+38,y:box.y+55}]});
+  await p.waitForSelector('#pads [aria-pressed=true]');
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  await p.waitForSelector('#pads [aria-pressed=true]',{state:'detached'});
+  await cdp.detach();
+  assert.deepEqual(issued,['/v1/down','/v1/up']);
+  await p.tap('#allSounds');await p.waitForSelector('#pads .name');
+  assert.deepEqual(await p.locator('#pads .name').allTextContents(),names);
+  await p.tap('#quick');await p.waitForSelector('#pads .name');
+  assert.deepEqual(await p.locator('#pads .name').allTextContents(),order);
+  assert(await p.evaluate(()=>!localStorage.length&&!sessionStorage.length));
+  p.off('request',observe);
+  console.log('PASS Quick pads ordered selection, search, silence while editing, cancel, gap, refill, hold, layout and session memory');
+}
+// A synthetic library supplies names and removed slots independently of the desktop fixture.
+async function quickPages(test,lang){
+  const words={en:'Quick pads',de:'Schnellwahl',fr:'Raccourcis',es:'Accesos'};
+  const fixture=Array.from({length:42},(_,i)=>({id:String(i+1),name:i===40?'Été / 音':i===39?'<b>Rain</b>':'Kit '+(i+1),art:i%8,seconds:1}));
+  const posts=[];
+  await test.unroute(base+'/v1/**');
+  await test.unroute(base+'/v1/pair');
+  await test.route(base+'/v1/**',r=>{
+    const url=new URL(r.request().url()),headers=r.request().headers();
+    if(url.pathname==='/v1/pair')return r.fulfill({json:{token:'fixture'}});
+    if(url.pathname!=='/v1/state'){posts.push(url.pathname);return r.fulfill({json:{ok:true}});}
+    const ids=headers['x-relay-pads'],query=decodeURIComponent(headers['x-relay-search']||'');
+    const page=Number(headers['x-relay-page']||0);
+    const match=ids?ids.split(',').map(id=>fixture.find(p=>p.id===id)).filter(Boolean):
+      fixture.filter(p=>p.name.toLowerCase().includes(query.toLowerCase()));
+    return r.fulfill({json:{armed:false,muted:false,channel:1,voice:0,pins:[0],voices:[{id:0,name:'Clean'}],
+      pads:match.slice(page*24,page*24+24),more:match.length>(page+1)*24}});
+  });
+  await test.reload();
+  await test.fill('#token','12345678');await test.tap('#join');
+  await test.waitForSelector('#pads button');
+  assert.equal(await test.textContent('#quickLabel'),words[lang]);
+  assert(await test.locator('#pads button').first().isDisabled());
+  await test.tap('#quick');await test.waitForSelector('#options button');
+  await test.locator('#options button').first().tap();
+  await test.tap('#next');
+  await test.waitForSelector('#options button:has-text("Kit 25")');
+  await test.locator('#options button').nth(15).tap();
+  await test.fill('#filter','été');
+  await test.waitForFunction(()=>document.querySelectorAll('#options button').length===1);
+  await test.locator('#options button').first().tap();
+  assert.equal(await test.textContent('#selectedCount'),'3 / 6');
+  await test.tap('#apply');await test.waitForSelector('#pads .name');
+  assert.deepEqual(await test.locator('#pads .name').allTextContents(),['Kit 1','<b>Rain</b>','Été / 音']);
+  assert.equal(await test.locator('#pads b').count(),0);
+  fixture.splice(39,1);
+  await test.evaluate(()=>refresh());
+  await test.waitForFunction(()=>document.querySelector('#pads').children[1].title.includes('Rain')&&slots[1].missing);
+  assert.equal(await test.locator('#pads button').nth(2).locator('.name').textContent(),'Été / 音');
+  await test.locator('#pads button').nth(5).tap();await test.waitForSelector('#options button');
+  await test.locator('#options button').nth(1).tap();await test.tap('#apply');
+  await test.waitForSelector('#pads .name');
+  assert.equal(await test.locator('#pads button').nth(5).locator('.name').textContent(),'Kit 2');
+  assert(await test.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  assert.deepEqual(posts,[]);
+  console.log('PASS Disarmed Quick pads, cross-page picks, plain text, accent search, removed ID and fixed slot at 320px in '+lang);
+}
 async function run(){
   const browser=await chromium.launch({executablePath:process.env.RELAY_TEST_BROWSER,headless:true,
     args:['--disable-background-networking','--disable-sync','--disable-component-update','--no-default-browser-check']});
@@ -86,6 +292,7 @@ async function run(){
       await test.fill('#token','12345678');await test.tap('#join');
       await test.waitForFunction(text=>document.querySelector('#error').textContent.startsWith(text),prefix);
       await interruptedVoice(test,muted,radio);
+      await quickPages(test,lang);
       await test.close();
     }
     console.log('PASS Four locales at 320px, legacy voice, waiting, paused, radio fallback, focus, retry and recovery');
@@ -142,12 +349,16 @@ async function run(){
     await touch('touchEnd');
     await p.waitForSelector('#pads [aria-pressed=true]',{state:'detached'});
     await p.waitForFunction(()=>document.querySelector('#current').textContent==='Clean');
+    await quickPads(p,capture);
+    await touchLifecycle(p);
     await p.tap('#stop');
     await p.tap('#mute');
     await p.waitForFunction(()=>document.querySelector('#status').textContent==='Muted');
     assert(await p.locator('#voice').isDisabled());assert(await pad.isDisabled());
     await p.tap('#disconnect');await p.waitForSelector('#pair');
     assert.equal(await p.locator('#pads button').count(),0);
+    assert(await p.evaluate(()=>!slots.some(Boolean)&&!draft.length&&!lastRows.length&&
+      !localStorage.length&&!sessionStorage.length&&document.querySelector('#slots').childElementCount===0));
     console.log('PASS Pinned and selected voices, clean, search, real touch press and release, stop, mute, disconnect');
     assert.deepEqual(errors,[]);
   }finally{await browser.close();}
