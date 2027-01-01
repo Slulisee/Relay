@@ -78,19 +78,31 @@ namespace Relay
             var issue=ResolveSetlist(draft,false);
             if(issue!=null){Message(issue);return false;}
             draft.Name=draft.Name.Trim();
-            var lists=Settings.Setlists??(Settings.Setlists=new List<Setlist>());
+            var lists=Settings.Setlists?.ToList()??new List<Setlist>();
             if(lists.Any(x=>x.Name!=previous&&String.Equals(x.Name,draft.Name,StringComparison.OrdinalIgnoreCase)))
             {Message("That setlist name is taken.");return false;}
             int i=lists.FindIndex(x=>x.Name==previous);
             if(i<0)lists.Add(draft.Copy());else lists[i]=draft.Copy();
-            Settings.SelectedSetlist=draft.Name;SaveSettings();Refresh();return true;
+            if(!CommitSetlists(lists,draft.Name))return false;
+            Refresh();return true;
+        }
+        bool CommitSetlists(List<Setlist> lists,string selected)
+        {
+            var original=Settings.Setlists;
+            var previous=Settings.SelectedSetlist;
+            Settings.Setlists=lists;Settings.SelectedSetlist=selected;
+            try{SaveSettings(true);return true;}
+            catch(Exception e){
+                Settings.Setlists=original;Settings.SelectedSetlist=previous;
+                Message(e.Message);return false;
+            }
         }
         internal void RemoveSetlist(string name)
         {
+            var lists=Settings.Setlists.Where(x=>x.Name!=name).ToList();
+            if(!CommitSetlists(lists,lists.FirstOrDefault()?.Name??""))return;
             if(ActiveSetlist?.Name==name)CancelSetlist();
-            Settings.Setlists.RemoveAll(x=>x.Name==name);
-            Settings.SelectedSetlist=Settings.Setlists.FirstOrDefault()?.Name??"";
-            SaveSettings();Refresh();
+            Refresh();
         }
         bool SetRoute(bool preview)
         {

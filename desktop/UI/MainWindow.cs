@@ -46,7 +46,7 @@ namespace Relay
         bool compact=false, dirtyBoard, wasArmed, wasMuted, wasAttached, wasRecording, wasBusy, wasStandalone, wasMonitor, wasListen, wasSimulation;
         bool wasStripMuted,wasPadsOnly,wasAllowed,wasFault;
         int previousVoice=-1;
-        bool wasWaiting;
+        bool wasWaiting,wasVoicePaused,wasVoiceLocked;
         string previousBoard="",previousNote="";
         int previousRate=-1,previousFrames=-1;
         string previousStatus="";
@@ -77,7 +77,7 @@ namespace Relay
             Title=Loc.Text("Relay  ·  Soundboard & voice changer");
             ApplyTheme(S,this);Chrome(this);
             Width=Math.Min(1168,SystemParameters.WorkArea.Width);Height=Math.Min(816,SystemParameters.WorkArea.Height);
-            MinWidth=612;MinHeight=482;WindowStartupLocation=WindowStartupLocation.CenterScreen;Topmost=S.Topmost;AllowDrop=true;
+            MinWidth=612;MinHeight=390;WindowStartupLocation=WindowStartupLocation.CenterScreen;Topmost=S.Topmost;AllowDrop=true;
             chrome.Background=B(Bg);
             Ui.Scrollbars(chrome);
             Content=chrome;
@@ -269,6 +269,15 @@ namespace Relay
             NameActivity();
         }
         static string VoiceName(int i){return i>=0&&i<Controller.Voices.Length?Controller.Voices[i]:"Clean";}
+        void DescribeVoice(Button control,int index)
+        {
+            // Keep the accessible name stable when a live worker pauses.
+            string state=index!=Live.Voice?"Not selected":
+                !app.CanUseMic||Live.Muted?"Muted":
+                Live.VoiceWaiting?"Speech muted":
+                Live.VoicePaused?(S.VoiceLock?"Voice paused":"Radio fallback"):"Selected";
+            AutomationProperties.SetItemStatus(control,Loc.Text(state));
+        }
         void UpdateStatus(bool force)
         {
             CheckVoiceButton();
@@ -277,7 +286,8 @@ namespace Relay
             bool stripChange=wasStripMuted!=StripMuted||wasPadsOnly!=s.PadsOnly||wasAllowed!=S.PadsWhileMuted||wasFault!=RouteFault;
             bool recording=s.Recording||s.Loopback||app.AppReplayActive;
             bool reportRoute=stripChange||wasArmed!=s.Armed||wasMuted!=s.Muted||wasAttached!=s.Attached||
-                previousVoice!=s.Voice||wasWaiting!=s.VoiceWaiting||wasRecording!=recording;
+                previousVoice!=s.Voice||wasWaiting!=s.VoiceWaiting||wasRecording!=recording||
+                wasVoicePaused!=s.VoicePaused||(s.VoicePaused&&wasVoiceLocked!=S.VoiceLock);
             if(force||reportRoute||wasStandalone!=S.Standalone||wasSimulation!=s.Simulated)
             {
                 bool wasLive=wasArmed;
@@ -302,13 +312,14 @@ namespace Relay
                 mute.IsEnabled=recovery||s.Attached||s.Muted;
                 mute.Width=compact&&!recovery?40:Double.NaN;
                 Look(setup,s.Simulated?"Simulation":S.Standalone?"Windows audio":"Potato", "link",Sheet,s.Attached?Mint:Ink);
-                previousVoice=s.Voice;wasWaiting=s.VoiceWaiting;
+                previousVoice=s.Voice;wasWaiting=s.VoiceWaiting;wasVoicePaused=s.VoicePaused;wasVoiceLocked=S.VoiceLock;
                 foreach(var b in favorites)
                 {
                     bool current=!s.VoiceWaiting&&(int)b.Tag==s.Voice;
                     b.Background=B(current?Bright:Clear);b.Foreground=B(current?Rail:Bright);
                     b.BorderBrush=B(Clear);
                     int idx=(int)b.Tag;
+                    DescribeVoice(b,idx);
                     b.IsEnabled=app.CanUseMic;
                     if(!b.IsEnabled){Loc.Tip(b,Controller.MutedStripNotice);ToolTipService.SetShowOnDisabled(b,true);continue;}
                     Loc.Tip(b,Loc.Text(VoiceName(idx))+(idx<S.VoiceKeys.Length&&!String.IsNullOrEmpty(S.VoiceKeys[idx])?"   "+S.VoiceKeys[idx]:"")+
@@ -463,7 +474,7 @@ namespace Relay
             }
             else
             {
-                MinWidth=612;MinHeight=482;Width=beforeCompact.Width;Height=beforeCompact.Height;
+                MinWidth=612;MinHeight=390;Width=beforeCompact.Width;Height=beforeCompact.Height;
                 Left=beforeCompact.Left;Top=beforeCompact.Top;Topmost=S.Topmost;
                 if(previousMax)WindowState=WindowState.Maximized;
             }
@@ -497,10 +508,11 @@ namespace Relay
             // At minimum window height the frame can leave only 27 DIP in
             // Audio setup. Reclaim vertical padding so a full row can focus.
             bool shortWindow=!compact&&chrome.ActualHeight>0&&chrome.ActualHeight<530;
-            header.Padding=compact?new Thickness(11,7,11,6):shortWindow?new Thickness(25,7,23,6):new Thickness(25,18,23,14);
-            tools.Padding=shortWindow?new Thickness(25,7,25,6):new Thickness(25,16,25,14);
+            bool tiny=shortWindow&&chrome.ActualHeight<420;
+            header.Padding=compact?new Thickness(11,7,11,6):tiny?new Thickness(25,4,23,4):shortWindow?new Thickness(25,7,23,6):new Thickness(25,18,23,14);
+            tools.Padding=tiny?new Thickness(25,4,25,4):shortWindow?new Thickness(25,7,25,6):new Thickness(25,16,25,14);
             arm.MinWidth=compact?136:40;
-            transport.Padding=compact?new Thickness(12,5,12,5):shortWindow?new Thickness(25,5,25,6):new Thickness(25,11,25,13);
+            transport.Padding=compact?new Thickness(12,5,12,5):tiny?new Thickness(25,3,25,4):shortWindow?new Thickness(25,5,25,6):new Thickness(25,11,25,13);
             status.FontSize=compact?13:14;
             stop.Padding=new Thickness(compact?5:13,0,compact?5:13,0);
             Ui.Show(nowPlaying,!compact||w>=540);Ui.Show(detail,!compact&&status.Text.IndexOf('\n')<0);

@@ -6,7 +6,7 @@ namespace Relay
     {
         internal static IEnumerable<string> SetlistTables()
         {
-            yield return @"Setlists|Setlisten|Listes de lecture|Listas de reproducción
+            yield return @"Setlists|Setlisten|Listes de lecture|Listas de audio
 Setlist|Setliste|Liste de lecture|Lista
 New setlist|Neue Setliste|Nouvelle liste|Nueva lista
 From selection|Aus Auswahl|Par sélection|De selección

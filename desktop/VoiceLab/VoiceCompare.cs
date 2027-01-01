@@ -149,9 +149,8 @@ namespace Relay
         }
         internal void RememberLab(LabControls lab,string sha){
             if(!lab.Valid())throw new InvalidDataException("Check the voice controls.");
-            if(Settings.LabPresets==null)Settings.LabPresets=new Dictionary<string,double[]>();
-            Settings.LabPresets[LabKey(lab.Id,sha)]=new[]{lab.Amount,lab.Pitch,lab.Tone,lab.Room,lab.Formant,lab.Studio?1d:0,lab.Lock?1d:0};
-            SaveSettings();
+            PersistPreset(ref Settings.LabPresets,LabKey(lab.Id,sha),
+                new[]{lab.Amount,lab.Pitch,lab.Tone,lab.Room,lab.Formant,lab.Studio?1d:0,lab.Lock?1d:0});
         }
         internal LabControls RecallLab(int id,string sha){
             double[] v;

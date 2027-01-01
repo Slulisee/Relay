@@ -235,6 +235,10 @@ namespace Relay
             columns=compact?2:Math.Max(2,Math.Min(8,(int)(width/density)));
             cellWidth=width/columns;
             cellHeight=compact?Math.Max(83,Math.Floor(viewport.ViewportHeight/2)):S.PadDensity==0?124:S.PadDensity==2?216:Math.Max(155,Math.Min(220,Math.Floor(viewport.ViewportHeight/Math.Max(2,Math.Min(Math.Ceiling(hits.Count/(double)columns),Math.Floor(viewport.ViewportHeight/155))))));
+            // The large pad style can exceed a short usable area. Keep the
+            // label and top actions in view by reducing artwork first.
+            if(!compact&&viewport.ViewportHeight>0)
+                cellHeight=Math.Min(cellHeight,Math.Max(104,Math.Floor(viewport.ViewportHeight)));
             int count=CardCount();
             int rows=Math.Max(1,(count+columns-1)/columns);
             grid.Height=rows*cellHeight;
@@ -281,7 +285,7 @@ namespace Relay
                     Canvas.SetLeft(c.Root,(i%columns)*cellWidth+gap);
                     Canvas.SetTop(c.Root,(i/columns)*cellHeight+gap);
                     if(c.Surface!=null){
-                        double h=compact?14:S.PadDensity==0?36:S.PadDensity==2?92:Math.Min(103,cellHeight-93);
+                        double h=compact?14:Math.Min(S.PadDensity==0?36:S.PadDensity==2?92:103,cellHeight-93);
                         c.Surface.Height=h;
                         if(c.Surface.Children[0] is Print) ((Print)c.Surface.Children[0]).Width=Math.Max(0,Math.Min(c.Root.Width-36,h*1.65));
                         if(c.Surface.Children[0] is Waveform) ((Waveform)c.Surface.Children[0]).Height=compact?14:h*.75;
@@ -543,17 +547,77 @@ namespace Relay
             else if(p.Missing)Relink(p);
             else app.Play(p,true);
         }
-        void FocusIndex(int i)
+        enum PadPart { Body, Cue, Edit }
+        static PadPart FocusedPart(Card c)=>c.Cue.IsKeyboardFocused?PadPart.Cue:
+            c.Edit.IsKeyboardFocused?PadPart.Edit:PadPart.Body;
+        void ClearBoardSearch()
+        {
+            // Search spans every board. Retain the focused sound and its exact
+            // action if that sound also belongs to the underlying board.
+            var card=cells.Values.FirstOrDefault(c=>c.Pad!=null&&c.Root.IsKeyboardFocusWithin);
+            bool onClear=clear.IsKeyboardFocusWithin;
+            if(card==null){find.Clear();if(onClear)find.Focus();return;}
+            int id=card.Pad.Id;
+            var part=FocusedPart(card);
+            find.Focus();
+            find.Clear();filtering.Stop();RefreshBoard(true);
+            // Returning from a single result can add a scrollbar and change
+            // the column count. Compute the target row after that layout.
+            int version=panelGeneration,revision=searchRevision;
+            Dispatcher.BeginInvoke(DispatcherPriority.Loaded,(Action)(()=>{
+                if(version!=panelGeneration||revision!=searchRevision||searchClosed||!find.IsKeyboardFocused)return;
+                int next=hits.FindIndex(p=>p.Id==id);
+                if(next>=0)FocusIndex(next,part);
+            }));
+        }
+        bool RevealHiddenAction(Key key)
+        {
+            // A wheel scroll can leave keyboard focus in an overscan row.
+            // Reveal that button on the first press without performing it.
+            if(key!=Key.Enter&&key!=Key.Space)return false;
+            foreach(var pair in cells){
+                var c=pair.Value;
+                if(c.Pad==null||!c.Root.IsKeyboardFocusWithin)continue;
+                var action=Keyboard.FocusedElement as Button;
+                if(action==null||!viewport.IsAncestorOf(action))return false;
+                double y=action.TranslatePoint(new Point(),viewport).Y;
+                if(y<viewport.ViewportHeight&&y+action.ActualHeight>0)return false;
+                FocusIndex(pair.Key,FocusedPart(c));
+                return true;
+            }
+            return false;
+        }
+        bool JumpOnBoard(Key key)
+        {
+            if(key!=Key.Home&&key!=Key.End&&key!=Key.PageUp&&key!=Key.PageDown)return false;
+            // Tab can reach a cue or menu without the body receiving focus.
+            foreach(var pair in cells){
+                var c=pair.Value;
+                if(c.Pad==null||!c.Root.IsKeyboardFocusWithin)continue;
+                int page=Math.Max(1,(int)Math.Floor(viewport.ViewportHeight/cellHeight))*columns;
+                int target=key==Key.Home?0:key==Key.End?hits.Count-1:pair.Key+(key==Key.PageUp?-page:page);
+                FocusIndex(target,FocusedPart(c),pair.Key);
+                return true;
+            }
+            return false;
+        }
+        void FocusIndex(int i,PadPart part=PadPart.Body,int from=-1)
         {
             if(hits.Count==0)return;
             i=Math.Max(0,Math.Min(hits.Count-1,i));selected=i;
-            var start=i/columns*cellHeight;
-            if(start<viewport.VerticalOffset)viewport.ScrollToVerticalOffset(start);
-            else if(start+cellHeight>viewport.VerticalOffset+viewport.ViewportHeight)viewport.ScrollToVerticalOffset(start+cellHeight-viewport.ViewportHeight);
-            int version=panelGeneration;
+            double start=i/columns*cellHeight;
+            double top=viewport.VerticalOffset;
+            if(from>=0)top+=(i/columns-from/columns)*cellHeight;
+            // Keep the new row at the same screen position for page jumps.
+            // A very small viewport should at least expose the top controls.
+            top=Math.Min(start,Math.Max(top,start+cellHeight-viewport.ViewportHeight));
+            if(top!=viewport.VerticalOffset||from>=0)viewport.ScrollToVerticalOffset(top);
+            int version=panelGeneration,revision=searchRevision,id=hits[i].Id;
             Dispatcher.BeginInvoke(DispatcherPriority.Loaded,(Action)(()=>{
-                if(version!=panelGeneration)return;
-                Card c;if(cells.TryGetValue(i,out c))c.Body.Focus();
+                if(version!=panelGeneration||revision!=searchRevision||searchClosed||selected!=i)return;
+                if(!cells.TryGetValue(i,out var c)||c.Pad?.Id!=id)return;
+                var control=part==PadPart.Cue?c.Cue:part==PadPart.Edit?c.Edit:c.Body;
+                if(control.IsVisible)control.Focus();
             }));
         }
         void KeyPressed(object sender,KeyEventArgs e)
@@ -561,7 +625,7 @@ namespace Relay
             if(e.Handled||keyGrab)return;
             if(e.Key==Key.Escape)
             {
-                if(openPanel!=null)ClosePanel();else if(selecting)SelectionMode(false);else if(Live.Preview)app.StopPreview();else if(find.Text.Length>0)find.Clear();
+                if(openPanel!=null)ClosePanel();else if(selecting)SelectionMode(false);else if(Live.Preview)app.StopPreview();else if(find.Text.Length>0)ClearBoardSearch();
                 e.Handled=true;return;
             }
             if(Keyboard.FocusedElement is PasswordBox)return;
@@ -597,6 +661,7 @@ namespace Relay
                 if(e.Key==Key.O){ImportFiles();e.Handled=true;return;}
             }
             if(!viewport.IsKeyboardFocusWithin)return;
+            if(JumpOnBoard(e.Key)||RevealHiddenAction(e.Key)){e.Handled=true;return;}
             Card c;
             if(!cells.TryGetValue(selected,out c)||c.Pad==null||!c.Body.IsKeyboardFocusWithin)return;
             if((e.Key==Key.F10||e.Key==Key.System&&e.SystemKey==Key.F10)&&Keyboard.Modifiers==ModifierKeys.Shift){

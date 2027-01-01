@@ -92,6 +92,7 @@ namespace Relay
         void LayoutPanel()
         {
             if(viewport==null)return;
+            if(selectionBar!=null)Ui.Show(selectionBar,selecting&&(openPanel==null||chrome.ActualHeight>=530));
             bool small=WindowWidth()<1000;
             Ui.Show(viewport,openPanel==null||!small);
             if(openPanel==null){body.ColumnDefinitions[1].Width=new GridLength(0);return;}
@@ -165,7 +166,7 @@ namespace Relay
             var close=Btn("",ClosePanel,"close",Clear,Muted,"Close panel  ·  Escape");
             Ui.Dock(panelFrame,Space(Split(panelTitle,close),16,6,6,6));
             var content=Space(Col(),16,0,16,14);
-            panelScroll=new ScrollViewer{Content=content,Focusable=false,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};
+            panelScroll=new ScrollViewer{Content=Col(content),Focusable=false,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};
             // The initial focus is on a fixed heading outside the scroll viewer.
             // Let readers page through help without first tabbing to an action.
             panelTitle.KeyDown+=(sender,e)=>{
@@ -196,7 +197,25 @@ namespace Relay
         {
             var box=Box(controls,Sheet,0,13);box.Padding=new Thickness(15,9,15,12);
             DockPanel.SetDock(box,System.Windows.Controls.Dock.Bottom);
-            panelFrame.Children.Insert(1,box);
+            // Keep short action rows fixed. If the editor, voice lab or other
+            // multi-line actions crowd out the form, scroll them with it.
+            // Their host stays separate from content that a panel may rebuild.
+            var frame=panelFrame;
+            var flow=(StackPanel)panelScroll.Content;
+            var heading=(FrameworkElement)frame.Children[0];
+            bool scrolling=false;
+            SizeChangedEventHandler fit=(sender,e)=>{
+                if(frame!=panelFrame||frame.ActualHeight<=0||box.ActualHeight<=0)return;
+                double available=frame.ActualHeight-heading.DesiredSize.Height-box.ActualHeight;
+                if(scrolling?available<56:available>=46)return;
+                var focused=box.IsKeyboardFocusWithin?Keyboard.FocusedElement as UIElement:null;
+                if(scrolling){flow.Children.Remove(box);frame.Children.Insert(1,box);}
+                else{frame.Children.Remove(box);flow.Children.Add(box);}
+                scrolling=!scrolling;
+                if(focused!=null&&IsActive)focused.Focus();
+            };
+            frame.SizeChanged+=fit;box.SizeChanged+=fit;
+            frame.Children.Insert(1,box);
         }
         void Add(StackPanel panel,FrameworkElement child,double before=10)
         {

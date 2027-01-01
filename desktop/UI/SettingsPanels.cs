@@ -385,7 +385,7 @@ namespace Relay
             Add(panel,Switch("Voice lock",S.VoiceLock,v=>{S.VoiceLock=v;app.ApplySettings();}));
             Add(panel,Note("Voice lock silences missed neural audio. Turn it off for a radio effect during worker stalls. Disconnecting Relay can restore the original microphone."));
             int voice=-1,lastWorker=-1,previousFrames=-1,previousRate=-1;
-            bool wasReady=false,wasPitched=false,waiting=false,paused=false,locked=false;
+            bool wasReady=false,wasPitched=false,waiting=false,paused=false,locked=false,wasSilent=false;
             panelTick=()=>{
                 var offered=app.VoiceRetry();
                 if(offered.Id!=retryTarget.Id&&offered.Id!=0)
@@ -393,9 +393,9 @@ namespace Relay
                 retryTarget=offered;
                 Ui.Show(retry,offered.Id!=0);
                 if(voice!=Live.Voice||wasReady!=Live.Armed||phrase.IsEnabled!=app.CanUseMic||
-                   waiting!=Live.VoiceWaiting||paused!=Live.VoicePaused||locked!=S.VoiceLock)
+                   waiting!=Live.VoiceWaiting||paused!=Live.VoicePaused||locked!=S.VoiceLock||wasSilent!=Live.Muted)
                 {
-                    voice=Live.Voice;wasReady=Live.Armed;
+                    voice=Live.Voice;wasReady=Live.Armed;wasSilent=Live.Muted;
                     waiting=Live.VoiceWaiting;paused=Live.VoicePaused;locked=S.VoiceLock;
                     Ui.Show(macros,voice!=25);
                     phrase.IsEnabled=bank.IsEnabled=neural.IsEnabled=macros.IsEnabled=app.CanUseMic;
@@ -405,7 +405,11 @@ namespace Relay
                         waiting?Loc.Text("Speech muted")+" · "+Loc.Text("Voice lock"):
                         paused?Loc.Text(locked?"Voice paused":"Radio fallback")+" · "+Loc.Text(VoiceName(voice)):
                         Live.Armed?Loc.Text("Live voice")+" · "+Loc.Text(VoiceName(voice)):"Select a mic channel and enable "+Send+" to perform.";
-                    for(int i=0;i<all.Count;i++){all[i].Background=B(!waiting&&i==voice?MintDim:Tile);all[i].Foreground=B(!waiting&&i==voice?Mint:Ink);}
+                    for(int i=0;i<all.Count;i++){
+                        DescribeVoice(all[i],i);
+                        all[i].Background=B(!waiting&&i==voice?MintDim:Tile);
+                        all[i].Foreground=B(!waiting&&i==voice?Mint:Ink);
+                    }
                 }
                 bool pitched=Math.Abs(S.Amount*S.Pitch)>.015;
                 if(lastWorker!=Live.Neural||previousFrames!=Live.Frames||previousRate!=Live.Rate||wasPitched!=pitched){

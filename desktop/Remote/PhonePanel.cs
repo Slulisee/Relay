@@ -29,7 +29,9 @@ namespace Relay
         void LayoutPhone(double width){
             // Short windows need the whole symbol visible above the fixed revoke action.
             bool shortPanel=phonePanelOpen&&(chrome.ActualHeight>0?chrome.ActualHeight:Height)<660;
-            Ui.Show(voiceArea,!compact&&S.QuickVoices&&!shortPanel);
+            // Make room for a full pad row and the fixed panel actions.
+            // Voice studio is still available from the board menu.
+            Ui.Show(voiceArea,!compact&&S.QuickVoices&&!shortPanel&&(chrome.ActualHeight<=0||chrome.ActualHeight>=420));
             Ui.Show(tools,!compact&&!shortPanel);
             bool indicator=phoneBridge!=null&&(!compact||!app.HasRetainedMute||width>=480);
             Ui.Show(phoneButton,indicator||!compact&&width>815);

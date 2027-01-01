@@ -51,6 +51,7 @@ namespace Relay
                                 Left=0,Top=0,Width=width,Height=width==612?482:810,Topmost=false
                             };
                             window.Show();window.AccessKeyboard(code+" "+width);
+                            if(width==612)window.CheckSmallWindow(code);
                             window.Close();window=null;
                         }
                         foreach(var size in new[]{new Size(612,482),new Size(960,540),new Size(1000,620),new Size(1150,810)}){
@@ -217,6 +218,41 @@ namespace Relay
             S.Standalone=false;
             Check(app.Disconnected()&&S.QuietMotion,tag+" keyboard checks remain offline");
         }
+        internal void CheckSmallWindow(string tag){
+            // The window size includes Windows chrome. Use the actual client
+            // viewport for assertions and send no commands to an audio device.
+            Width=640;Height=390;Settle();
+            var card=cells[0];
+            bool focused=card.Body.Focus();Settle();
+            var pad=BoundsIn(card.Root,viewport);
+            Check(ActualHeight<420&&focused&&card.Body.IsKeyboardFocused&&pad.Top>=-1&&pad.Bottom<=viewport.ActualHeight+1,
+                tag+" small window shows the whole focused first pad");
+            SelectionMode(true);OpenRoutes();Settle();
+            Check(panelScroll.ViewportHeight>=40,tag+" selection leaves room for route controls");
+            ClosePanel();Settle();
+            Check(selectionBar.IsVisible,tag+" selection returns on closing setup");
+            SelectionMode(false);
+            OpenPad(hits[0]);Settle();
+            var save=AccessButton("Save");
+            bool active=save!=null&&save.Focus();Settle();
+            Check(active&&InViewport(save)&&panelScroll.ViewportHeight>=40,tag+" small editor exposes Save and its form");
+            Height=780;Settle();
+            Check(save?.IsKeyboardFocused==true&&InViewport(save)&&!panelScroll.IsAncestorOf(save),tag+" Save keeps focus when docked");
+            Height=390;Settle();
+            Check(save?.IsKeyboardFocused==true&&InViewport(save)&&panelScroll.IsAncestorOf(save),tag+" Save follows focus into the form");
+            ClosePanel();Settle();
+            Check(find.IsVisible&&stop.IsVisible&&mute.IsVisible&&app.Disconnected(),tag+" search and emergency controls remain visible");
+        }
+        void CheckActionLabel(string tag,FrameworkElement region,string key){
+            var action=Descend<Button>(region).FirstOrDefault(b=>Shown(b)&&ReadName(b)==Loc.Text(key));
+            var text=action==null?null:Descend<TextBlock>(action).FirstOrDefault(t=>Shown(t)&&t.Text==Loc.Text(key));
+            if(text==null){Check(false,tag+" missing "+key);return;}
+            var r=BoundsIn(text,action);
+            var line=new FormattedText(text.Text,CultureInfo.CurrentUICulture,text.FlowDirection,
+                new Typeface(text.FontFamily,text.FontStyle,text.FontWeight,text.FontStretch),text.FontSize,text.Foreground,
+                VisualTreeHelper.GetDpi(text).PixelsPerDip);
+            Check(r.Left>=-1&&r.Right<=action.ActualWidth+1&&line.Width<=text.ActualWidth+2,tag+" readable "+text.Text);
+        }
         void AccessLayout(Size size){
             for(int i=0;i<4;i++){
                 chrome.Measure(size);chrome.Arrange(new Rect(size));chrome.UpdateLayout();
@@ -276,6 +312,13 @@ namespace Relay
             VisualTreeHelper.SetRootDpi(chrome,new DpiScale(2,2));
             string tag=code+"-"+size.Width+"-";
             Layout();UpdateStatus(true);RefreshBoard(true);AccessLayout(size);
+            if(size.Width==1150){
+                CheckActionLabel(tag,sidebar,"Setlists");
+                OpenStudio();AccessLayout(size);
+                CheckActionLabel(tag,openPanel,"Pin favorite voices");ClosePanel();
+                OpenSettings();AccessLayout(size);
+                CheckActionLabel(tag,openPanel,"Setlists");ClosePanel();
+            }
             OpenGuide();AccessPanel(tag+"guide",size);
             var initial=Live;
             try{

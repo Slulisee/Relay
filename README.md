@@ -4,13 +4,13 @@
 
 A free Windows soundboard and live voice changer. Preview a clip in your headphones, perform it through your chat mic, and get back to a clean voice with one key. No account, subscription or cloud processing.
 
-**[Download the Windows x64 preview](https://github.com/Slulisee/Relay/releases/tag/v0.10.0)** · [Installation and handbook](docs/Handbook.md) · [What's been tested](docs/Testing.md) · [MIT license](LICENSE)
+**[Download the Windows x64 preview](https://github.com/Slulisee/Relay/releases/tag/v0.10.1)** · [Installation and handbook](docs/Handbook.md) · [What's been tested](docs/Testing.md) · [MIT license](LICENSE)
 
 ![Relay's eight starter pads in the Paper theme, rendered in the offline test harness](docs/images/board.png)
 
 ## First sound in headphones
 
-1. Get **RelaySetup.exe** from [Releases](https://github.com/Slulisee/Relay/releases/tag/v0.10.0) and choose **Install Relay**. The installer follows Windows and has a four-language selector. The preview is unsigned. Checksums and a portable ZIP are included with the release.
+1. Get **RelaySetup.exe** from [Releases](https://github.com/Slulisee/Relay/releases/tag/v0.10.1) and choose **Install Relay**. The installer follows Windows and has a four-language selector. The preview is unsigned. Checksums and a portable ZIP are included with the release.
 2. Open **Audio setup → Windows audio**. Choose headphones for the monitor and leave the broadcast output empty. Click **Connect** in the panel.
 3. Click the **headphones** on Glass ping. You should hear a short cue locally. Use **Enable Local** to play the board without a broadcast device.
 
@@ -26,9 +26,15 @@ A free Windows soundboard and live voice changer. Preview a clip in your headpho
 
 Press **F1 → Soundcheck** and run **Check microphone**. If the correct side appears, confirm it. Enable the output only when ready. An ordinary pad press now sends audio. The headphones button remains local. **Stop sounds** stops clips, **Clean** removes voice processing. Use a hardware or mixer master mute for privacy because the original Potato mic can return on disconnect.
 
-## New in 0.10.0
+## New in 0.10.1
 
-**Put six sounds under your thumb.** Open [Phone remote](https://github.com/Slulisee/Relay/blob/v0.10.0/docs/Handbook.md#phone-remote) on the PC. After pairing, tap [Quick pads](https://github.com/Slulisee/Relay/blob/v0.10.0/docs/Remote.md#quick-pads) on your phone. Choose sounds from across the library without playing them. Stop and Mute stay within reach, even while you hold a sound with another finger.
+**Find the right pad by keyboard.** Press **Ctrl+K**, type a few letters and press **Down**. **Home** and **End** jump to the first or last sound. **Page Up** and **Page Down** keep you on the same kind of button, including private preview. If a button has scrolled completely out of sight, the first Enter or Space brings it back silently.
+
+The editor now fits shorter windows, and voice buttons report their state to Windows accessibility tools. If a library write fails, Relay keeps the saved version of your scenes, bindings, setlists and voice presets. [Keyboard guide](docs/Handbook.md#keyboard-and-controllers) · [Test details](docs/Testing.md#0101-keyboard-navigation-and-save-recovery)
+
+## 0.10.0
+
+**Put six sounds under your thumb.** Open [Phone remote](https://github.com/Slulisee/Relay/blob/v0.10.1/docs/Handbook.md#phone-remote) on the PC. After pairing, tap [Quick pads](https://github.com/Slulisee/Relay/blob/v0.10.1/docs/Remote.md#quick-pads) on your phone. Choose sounds from across the library without playing them. Stop and Mute stay within reach, even while you hold a sound with another finger.
 
 ![Six Quick pads in landscape with the microphone voice, Clean, Mute and Stop sounds](docs/images/quick-landscape.png)
 

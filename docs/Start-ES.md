@@ -2,7 +2,7 @@
 
 Relay permite reproducir sonidos y cambiar tu voz. Para probarlo a solas basta con unos auriculares. Para enviar la mezcla al chat necesitas Voicemeeter Potato o un cable de audio virtual.
 
-[Descarga para Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.10.0) · [Manual en inglés](Handbook.md) · [Inicio](../README.md)
+[Descarga para Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.10.1) · [Manual en inglés](Handbook.md) · [Inicio](../README.md)
 
 ## Instalación
 
@@ -31,7 +31,13 @@ Si ambos canales llevan la misma señal de micrófono, elige el canal izquierdo.
 
 **Parar sonidos** detiene los clips. El micrófono puede seguir abierto. Para tener privacidad, silencia el micrófono físico o la salida principal B1 de Potato. Si grabas el audio del escritorio, la grabación puede incluir las escuchas privadas.
 
-## Relay 0.10.0
+## Teclado en Relay 0.10.1
+
+Pulsa **Ctrl+K**, escribe unas letras y pulsa **↓**. Con **Inicio** y **Fin** llegas al primer y al último pad. **RePág** y **AvPág** cambian de página. Si empiezas en el botón de auriculares, mantienes la escucha privada. Si el botón queda totalmente fuera de la vista, la primera pulsación de **Intro** o **Espacio** vuelve a mostrarlo en silencio.
+
+Si la ventana es baja, desplázate hasta **Guardar** al final del editor. Abre el **Estudio de voz** con **…** junto al nombre del panel. Si falla el guardado, se conserva la última versión guardada de las escenas, las listas de audio y los ajustes de voz.
+
+## Accesos en el móvil
 
 Después de vincular el móvil, toca **Accesos**, elige hasta seis sonidos y pulsa **Listo**. Puedes elegirlos con la salida desactivada. No sonarán mientras los eliges. Usa el lápiz para cambiar un sonido o pulsa **Todos** para volver a la biblioteca. Al desconectar o recargar se borra la selección.
 

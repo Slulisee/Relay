@@ -534,6 +534,10 @@ Down|Ab|Bas|Abajo
 Focus the first search result|Ersten Treffer fokussieren|Cibler le premier résultat|Ir al primer resultado
 Arrow keys|Pfeiltasten|Flèches|Flechas
 Move between pads|Zwischen Pads wechseln|Naviguer entre les pads|Navegar por los pads
+Home / End|Pos1 / Ende|Début / Fin|Inicio / Fin
+PgUp / PgDn|Bild ↑ / Bild ↓|Page ↑ / ↓|RePág / AvPág
+First or last pad|Erstes oder letztes Pad|Premier ou dernier pad|Primer o último pad
+Move one page of pads|Eine Seite weiter oder zurück|Changer de page de pads|Avanzar o retroceder una página
 Space|Leertaste|Espace|Espacio
 Preview the focused pad|Aktives Pad vorhören|Écouter le pad ciblé|Escuchar el pad enfocado
 Enter|Enter|Entrée|Intro
@@ -782,6 +786,9 @@ Select a mic channel and enable {0} to perform.|Wähle einen Mikrofonkanal und a
 Enable {0} before switching voices. Nothing is queued.|Aktiviere {0} vor dem Stimmwechsel. Nichts wurde vorgemerkt.|Activez {0} avant de changer de voix. Rien en attente.|Activa {0} antes de cambiar de voz. Nada en cola.
 Output muted. Unmute and enable {0} to perform.|Ausgabe stumm. Hebe die Stummschaltung auf und aktiviere {0}.|Sortie coupée. Réactivez le son et activez {0}.|Salida silenciada. Quita el silencio y activa {0}.
 Enable {0} first. Nothing has been queued.|Aktiviere zuerst {0}. Nichts wurde vorgemerkt.|Activez d’abord {0}. Rien en attente.|Activa {0} primero. Nada en cola.
+Pads send to B1. Use the headphones button for a private A1 preview.|Pads gehen an B1. Mit der Kopfhörertaste hörst du nur auf A1 vor.|Les pads vont vers B1. Utilisez le casque pour préécouter sur A1.|Los pads se envían a B1. Pulsa los auriculares para oírlos solo en A1.
+Pads send to output. Use the headphones button for a private monitor preview.|Pads gehen an den Ausgang. Mit der Kopfhörertaste hörst du privat vor.|Les pads vont vers la sortie. Utilisez le casque pour préécouter en privé.|Los pads van a la salida. Pulsa los auriculares para escucharlos en privado.
+Pads send to local playback. Use the headphones button for a private monitor preview.|Die Pads spielen nur lokal. Mit der Kopfhörertaste hörst du vor.|Les pads jouent en local. Utilisez le casque pour préécouter.|Los pads suenan en local. Pulsa los auriculares para la escucha previa.
 Original mic passes through. Enable {0} to perform.|Mikrofon wird durchgeleitet. Aktiviere {0} für die Wiedergabe.|Micro d’origine transmis. Activez {0} pour diffuser.|Micrófono original activo. Activa {0} para emitir.
 Relay could not start.|Relay konnte nicht starten.|Impossible de démarrer Relay.|No se pudo iniciar Relay.
 Choose a test, then render. No audio plays automatically.|Wähle einen Test und rendere. Keine automatische Wiedergabe.|Choisissez un test et générez-le. Aucune lecture automatique.|Elige una prueba y procesa. No hay reproducción automática.

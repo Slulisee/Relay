@@ -32,7 +32,7 @@ namespace Relay
             if(compact&&on)return;
             selecting=on;anchor=-1;marked.Clear();
             if(on)ReleaseHeld();
-            Ui.Show(selectionBar,on);Look(selectPads,"","check",on?GoldDim:Tile,on?Gold:Muted);
+            LayoutPanel();Look(selectPads,"","check",on?GoldDim:Tile,on?Gold:Muted);
             SelectionStatus();
         }
         void SelectionStatus()
@@ -141,6 +141,7 @@ namespace Relay
             Section(panel,"Keyboard");
             string[,] shortcuts={
                 {"Ctrl+K","Search all boards"},{"Down","Focus the first search result"},{"Arrow keys","Move between pads"},
+                {"Home / End","First or last pad"},{"PgUp / PgDn","Move one page of pads"},
                 {"Space","Preview the focused pad"},{"Enter","Perform or select the focused pad"},{"F2","Edit the focused pad"},
                 {"Shift+F10","Open pad menu"},
                 {"Ctrl+O / Ctrl+V","Import files / paste copied files"},{"Ctrl+click","Select multiple pads"},

@@ -132,23 +132,42 @@ namespace Relay
             {Message("A scene already has that name.");return false;}
             if(Settings.Scenes.Exists(s=>s.Id!=plan.Id&&!String.IsNullOrWhiteSpace(s.Key)&&String.Equals(s.Key,plan.Key,StringComparison.OrdinalIgnoreCase)))
             {Message("That shortcut belongs to another scene.");return false;}
-            if(plan.Id==0)
-            {
-                Settings.NextSceneId=Math.Max(Settings.NextSceneId,Settings.Scenes.Select(x=>x.Id).DefaultIfEmpty(0).Max()+1);
-                plan.Id=Settings.NextSceneId++;
+            var next=plan.Copy();
+            int nextId=Settings.NextSceneId;
+            if(next.Id==0){
+                next.Id=Math.Max(nextId,Settings.Scenes.Select(x=>x.Id).DefaultIfEmpty(0).Max()+1);
+                nextId=next.Id+1;
             }
-            else CancelScene(plan.Id);
-            int i=Settings.Scenes.FindIndex(s=>s.Id==plan.Id);
-            if(i<0)Settings.Scenes.Add(plan.Copy());else Settings.Scenes[i]=plan.Copy();
-            SaveSettings();Refresh();return true;
+            var scenes=Settings.Scenes.ToList();
+            int i=scenes.FindIndex(s=>s.Id==next.Id);
+            if(i<0)scenes.Add(next);else scenes[i]=next;
+            if(!CommitScenes(scenes,nextId,Settings.ControlMap))return false;
+            if(plan.Id!=0)CancelScene(plan.Id);
+            plan.Id=next.Id;
+            Refresh();return true;
+        }
+        // Save the scene list, ID allocator and controller bindings together.
+        // Leave running cues and the editor draft alone if SQLite rejects it.
+        bool CommitScenes(List<Scene> scenes,int nextId,Dictionary<string,string> bindings)
+        {
+            var oldScenes=Settings.Scenes;
+            int oldNext=Settings.NextSceneId;
+            var oldBindings=Settings.ControlMap;
+            Settings.Scenes=scenes;Settings.NextSceneId=nextId;Settings.ControlMap=bindings;
+            try{SaveSettings(true);return true;}
+            catch(Exception e){
+                Settings.Scenes=oldScenes;Settings.NextSceneId=oldNext;Settings.ControlMap=oldBindings;
+                Message(e.Message);return false;
+            }
         }
         internal void DeleteScene(int id)
         {
+            var bindings=new Dictionary<string,string>(Settings.ControlMap,Settings.ControlMap.Comparer);
+            foreach(string k in bindings.Where(x=>x.Value=="scene/"+id).Select(x=>x.Key).ToList())bindings.Remove(k);
+            if(!CommitScenes(Settings.Scenes.Where(s=>s.Id!=id).ToList(),Settings.NextSceneId,bindings))return;
             CancelScene(id);
             sceneDraws.Remove(id);
-            Settings.Scenes.RemoveAll(x=>x.Id==id);
-            foreach(string k in Settings.ControlMap.Where(x=>x.Value=="scene/"+id).Select(x=>x.Key).ToList())Settings.ControlMap.Remove(k);
-            SaveSettings();Refresh();
+            Refresh();
         }
         internal void LaunchScene(int id,bool preview=false)
         {

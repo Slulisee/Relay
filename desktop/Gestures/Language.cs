@@ -7,7 +7,7 @@ namespace Relay
         static IEnumerable<string> GestureTables(){
             yield return @"Search handbook|Handbuch durchsuchen|Rechercher dans le guide|Buscar en el manual
 Relay handbook|Relay einrichten|Prendre en main Relay|Primeros pasos con Relay
-Pin favorite voices|Lieblingsstimmen anheften|Épingler vos voix|Fijar voces favoritas
+Pin favorite voices|Stimmen pinnen|Épingler vos voix|Fijar voces favoritas
 Clean always comes first. Narrow windows show your first picks. Selecting a pinned voice swaps its position.|Clean bleibt vorn. Kleine Fenster zeigen die ersten Stimmen. Bereits angeheftete Stimmen tauschen den Platz.|Clean reste en tête. Les petites fenêtres affichent vos premiers choix. Une voix déjà épinglée échange sa place.|Clean queda primero. Las ventanas pequeñas muestran tus primeras opciones. Elegir una voz fijada intercambia las posiciones.
 Reset order|Reihenfolge zurücksetzen|Rétablir l’ordre|Restablecer orden
 Save favorites|Favoriten speichern|Enregistrer les favoris|Guardar favoritos

@@ -347,6 +347,70 @@ namespace Relay
                 Check(Launch()&&Launch()&&Copies().Length==count,"same-format update and ordinary reopen take no extra snapshot");
             }
         }
+        static void CheckPresetFailures(string home){
+            var folder=Path.Combine(home,"ExplicitSaves");
+            var app=new Controller();
+            try{
+                app.Initialize(folder,true);
+                var field=typeof(Controller).GetField("db",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic);
+                var db=(Storage)field.GetValue(app);
+                string notice="";
+                app.Notify+=s=>notice=s;
+                app.SavePreset("Original");
+                var controls=new LabControls{Id=21,Pitch=2};
+                app.RememberLab(controls,null);
+                var show=new Setlist{Name="Original",Tracks={new SetTrack{Pad=app.Pads[0].Id}}};
+                Check(app.SaveSetlist(show),"seed setlist for storage failure");
+                var scene=new Scene{Name="Keep",Cues={new SceneCue{Id=app.Pads[0].Id}}};
+                Check(app.SaveScene(scene),"seed scene for failed edit");
+                string binding="scene/"+scene.Id;
+                app.Settings.ControlMap["test-key"]=binding;
+                app.SavePreset("Original");
+                string before=db.Read("settings");
+                var prior=Wire.Read<Settings>(before);
+                Sql(db,"PRAGMA query_only=ON");
+                app.Settings.Pitch=7;
+                app.SavePreset("Original");app.DeletePreset("Original");app.SavePreset("Unexpected");
+                Check(notice.Length!=0&&Wire.Json(app.Settings.Presets)==Wire.Json(prior.Presets),
+                    "failed voice preset creation, overwrite and deletion retain original list");
+                controls.Pitch=6;
+                bool rejected=false;
+                try{app.RememberLab(controls,null);}catch(IOException){rejected=true;}
+                Check(rejected&&app.RecallLab(21,null).Pitch==2,"failed lab setup throws before success report and restores prior controls");
+                var revised=show.Copy();revised.Name="Revised";
+                Check(!app.SaveSetlist(revised,"Original")&&!app.SaveSetlist(revised),"setlist save returns failure");
+                app.RemoveSetlist("Original");
+                Check(app.Settings.SelectedSetlist=="Original"&&app.Settings.Setlists.Single().Name=="Original"&&db.Read("settings")==before,
+                    "failed setlist rename, creation and removal retain original and selection");
+                var edit=scene.Copy();edit.Name="Rejected";
+                var added=scene.Copy();added.Name="New";added.Id=0;
+                bool edited=app.SaveScene(edit),created=app.SaveScene(added);
+                app.DeleteScene(scene.Id);
+                Check(!edited&&!created&&added.Id==0&&app.Settings.NextSceneId==prior.NextSceneId&&
+                    Wire.Json(app.Settings.Scenes)==Wire.Json(prior.Scenes)&&app.Settings.ControlMap["test-key"]==binding&&
+                    db.Read("settings")==before,"failed scene edits keep the original cues, bindings and next ID");
+                Sql(db,"PRAGMA query_only=OFF");
+                Sql(db,"PRAGMA max_page_count="+Sql(db,"PRAGMA page_count").Single());
+                string failed=null;
+                for(int i=1;i<=200&&failed==null;i++){
+                    string key="Preset "+i+new string('p',108);notice="";
+                    app.SavePreset(key);
+                    if(notice.Contains("full"))failed=key;
+                }
+                Check(failed!=null&&!app.Settings.Presets.ContainsKey(failed),"a full database cannot leave a rejected preset in memory");
+                Sql(db,"PRAGMA max_page_count=1000000");
+                app.SaveBoard("Recovered");app.Shutdown();
+                app=new Controller();app.Initialize(folder,true);
+                Check(!app.Settings.Presets.ContainsKey(failed)&&app.Settings.Presets["Original"].SequenceEqual(prior.Presets["Original"])&&
+                    app.RecallLab(21,null).Pitch==2&&app.Settings.Setlists.Single().Name=="Original"&&app.Settings.SelectedSetlist=="Original",
+                    "later unrelated save and reopen cannot commit rejected preset, setup or setlist edits");
+                Check(app.Settings.Scenes.Single().Name=="Keep"&&app.Settings.ControlMap["test-key"]==binding&&
+                    app.SaveScene(added)&&added.Id==prior.NextSceneId,"scene retry keeps shortcut and allocates its original ID");
+                app.DeleteScene(scene.Id);
+                Check(app.Settings.Scenes.Single().Name=="New"&&!app.Settings.ControlMap.ContainsKey("test-key"),
+                    "successful scene deletion releases its binding");
+            }finally{app.Shutdown();}
+        }
         static async Task Run(){
             string home=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"fixture-"+Guid.NewGuid().ToString("N"));
             string folder=Path.Combine(home,"Profile"),backup=Path.Combine(home,"known-good.zip");
@@ -369,6 +433,7 @@ namespace Relay
             CheckOptionalIndex(home);
             CheckBadDigests(home);
             CheckTransitions(home);
+            CheckPresetFailures(home);
             await c.BackupLibrary(backup);
             string hash=Media.Digest(backup);
             var field=typeof(Controller).GetField("db",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic);

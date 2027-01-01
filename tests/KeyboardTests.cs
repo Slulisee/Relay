@@ -293,6 +293,99 @@ namespace Relay
             Check(!menu.IsOpen&&app.Disconnected(),"Menu action closes without playback · "+action);
             if(menu.IsOpen){menu.IsOpen=false;Settle();}
         }
+        void CheckBoardJumps(){
+            var originals=app.Pads.ToArray();
+            int rows=0;
+            void At(int index,string reason){
+                Card c;
+                bool focused=selected==index&&cells.TryGetValue(index,out c)&&c.Body.IsKeyboardFocused&&c.Pad==hits[index];
+                double top=index/columns*cellHeight-viewport.VerticalOffset;
+                Check(focused&&top>=-1&&top+cellHeight<=viewport.ViewportHeight+1,reason+" · "+index);
+            }
+            try{
+                var template=originals[0];
+                // A virtual grid, including a partial final row. Never start the host.
+                for(int n=originals.Length;n<50000;n++){
+                    var p=template.Clone();p.Id=n+500;p.Name="Jump "+n;
+                    app.Pads.Add(p);
+                }
+                find.Focus();RefreshBoard(true);Settle();
+                if(hits.Count!=50000)throw new Exception("Jump fixture did not load");
+                rows=Math.Max(1,(int)Math.Floor(viewport.ViewportHeight/cellHeight));
+                int page=rows*columns;
+                FocusIndex(1);Settle();
+                Press(Key.PageDown);At(1+page,"Page Down retains column and visible focus");
+                if(cells.ContainsKey(1+page)&&cells[1+page].Body.IsKeyboardFocused){
+                    Press(Key.PageUp);At(1,"Page Up returns to the first visible row");
+                }
+                FocusIndex(0);Settle();
+                Press(Key.End);At(hits.Count-1,"End reaches last virtualized pad");
+                FocusIndex(hits.Count-1);Settle();
+                Press(Key.Home);At(0,"Home returns to first pad");
+                FocusIndex(0);Settle();Press(Key.PageUp);At(0,"Page Up clamps to first pad");
+                FocusIndex(hits.Count-1);Settle();Press(Key.PageDown);At(hits.Count-1,"Page Down clamps to last pad");
+                FocusIndex(0);Settle();
+                WithKeyboardState(true,()=>Press(Key.PageDown));
+                At(page,"Shift+Page Down keeps visible focus");
+                // Keep one full overscan row in the tree. Enter must reveal
+                // the invisible action without even attempting a send.
+                FocusIndex(0);Settle();
+                viewport.ScrollToVerticalOffset(cellHeight+1);Settle();
+                int before=messages.Count;
+                Check(cells.ContainsKey(0)&&cells[0].Body.IsKeyboardFocused&&viewport.VerticalOffset>=cellHeight-1,
+                    "Overscan retains a fully hidden focused card");
+                if(cells.ContainsKey(0)&&cells[0].Body.IsKeyboardFocused){
+                    Press(Key.Enter);At(0,"Enter brings the hidden pad back into view");
+                    Check(messages.Count==before&&app.Disconnected(),"First Enter on hidden card is silent");
+                }
+                Check(cells.Count<=64&&app.Disconnected(),"Jumping keeps a bounded grid and never starts audio");
+            }finally{
+                find.Focus();
+                app.Pads.RemoveRange(originals.Length,app.Pads.Count-originals.Length);
+                RefreshBoard(true);Settle();
+            }
+            foreach(string role in new[]{"body","cue","menu"}){
+                find.Focus();find.Text="Airlock";Settle();Press(Key.Down);
+                var first=cells[0];int id=first.Pad.Id;
+                if(role=="cue")first.Cue.Focus();
+                if(role=="menu")first.Edit.Focus();
+                Press(Key.Escape);
+                Check(find.Text==""&&cells.Values.Any(c=>c.Pad?.Id==id&&
+                    (role=="body"?c.Body:role=="cue"?c.Cue:c.Edit).IsKeyboardFocused),
+                    "Escape retains the "+role+" of the same sound after clearing search");
+            }
+            find.Focus();find.Text="Airlock";Settle();Press(Key.Escape);
+            Check(find.IsKeyboardFocused&&find.Text==""&&app.Disconnected(),"Escape in the search box keeps text focus");
+        }
+        void CheckVoiceStatus(){
+            OpenStudio();Settle();
+            var voices=Descend<Button>(openPanel).Where(b=>b.Parent is System.Windows.Controls.Primitives.UniformGrid).ToArray();
+            int id=(int)favorites.First(b=>(int)b.Tag!=0).Tag;
+            var pinned=favorites.First(b=>(int)b.Tag==id);
+            var active=voices.Single(b=>ReadName(b).Split('·')[0].TrimEnd()==VoiceName(id));
+            string name=ReadName(active);
+            bool original=S.VoiceLock;
+            try{
+                void Status(string expected){
+                    UpdateStatus(false);panelTick?.Invoke();Settle();
+                    Check(Peer(active).GetItemStatus()==expected&&Peer(pinned).GetItemStatus()==expected&&
+                        Peer(voices[0]).GetItemStatus()=="Not selected"&&ReadName(active)==name,
+                        "Studio and favorite expose "+expected+" with stable names");
+                }
+                Live.Voice=id;Status("Selected");
+                Live.Muted=true;Status("Muted");Live.Muted=false;
+                Live.VoiceWaiting=true;Status("Speech muted");Live.VoiceWaiting=false;
+                Live.Attached=Live.Armed=true; // Fixture state only. The controller was never started.
+                Live.Voice=21;Live.Neural=2;S.VoiceLock=true;UpdateStatus(false);panelTick?.Invoke();
+                var worker=voices.Single(b=>ReadName(b).Split('·')[0].TrimEnd()==VoiceName(21));
+                Check(Peer(worker).GetItemStatus()=="Voice paused","Paused studio worker reports voice lock");
+                S.VoiceLock=false;UpdateStatus(false);panelTick?.Invoke();
+                Check(Peer(worker).GetItemStatus()=="Radio fallback","Unlock without voice change refreshes status");
+            }finally{
+                Live.Voice=Live.Neural=0;Live.Attached=Live.Armed=Live.VoiceWaiting=Live.Muted=false;S.VoiceLock=original;
+                ClosePanel();UpdateStatus(true);Settle();
+            }
+        }
         void CheckResults(){
             var findValue=(IValueProvider)Peer(find).GetPattern(PatternInterface.Value);
             find.Focus();findValue.SetValue("Airlock");Settle();
@@ -504,7 +597,7 @@ namespace Relay
             Settle();
             Log("Board size "+chrome.ActualWidth+" x "+chrome.ActualHeight);
             Check(app.Disconnected()&&hits.Count==8,"Starter library, no audio links or processes");
-            CheckTraversal();CheckResults();CheckTransitions();CheckAccessibleBoard();CheckLocalizedActions();CheckMonitoring();CheckQuiet();
+            CheckTraversal();CheckBoardJumps();CheckVoiceStatus();CheckResults();CheckTransitions();CheckAccessibleBoard();CheckLocalizedActions();CheckMonitoring();CheckQuiet();
             Check(app.Disconnected()&&!S.GlobalKeys,"No connections, hotkeys or queued playback");
         }
     }

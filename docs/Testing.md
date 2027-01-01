@@ -1,6 +1,6 @@
 # Build, tests and remaining work
 
-Relay 0.10.0 is a **Windows x64 preview**. The results below describe individual runs. The default build tests use generated audio. Hardware checks are separate.
+Relay 0.10.1 is a **Windows x64 preview**. The results below describe individual runs. The default build tests use generated audio. Hardware checks are separate.
 
 ## Build from a checkout
 
@@ -34,6 +34,20 @@ Run `.\tests\StorageFaultTests.ps1` from the project root. [CheckTransitions](..
 * Retry successfully and check the original media hash and next pad ID. Changing only the release marker to 0.9.3 and reopening twice must leave the snapshot count unchanged.
 
 For a separate [restore check](Handbook.md#restore-a-library-snapshot), use a disposable library created by the older release. Open it with the newer build, then copy the automatic snapshot and matching media to a fresh test directory. Reopen that copy with the older release and compare the boards, settings and media hashes with the originals. The database integrity check alone cannot verify the audio files.
+
+## 0.10.1 Keyboard navigation and save recovery
+
+Use these commands from the checkout. The first two run on a private Windows desktop. They create their own libraries and use WPF events. The storage suite uses disposable data.
+
+```powershell
+.\tests\KeyboardTests.ps1
+.\tests\AccessLayoutTests.ps1
+.\tests\StorageFaultTests.ps1
+```
+
+- [Board navigation](../tests/KeyboardTests.cs) places focus on the last of 50,000 generated pads, returns home, pages in both directions and checks that the first press on a scrolled-away pad reaches no playback command. It also checks focus after clearing search and reads selected, muted, waiting, paused and fallback states through Windows UI Automation peers.
+- [Small windows](../tests/AccessLayoutTests.cs) checks a 640 × 390 window, keyboard focus during resize, editor scrolling, selection and the visibility of Stop and Mute. The layout tests use four languages and separate offscreen renders at 192 DPI. These tests do not exercise a physical high-DPI monitor or a screen reader.
+- [Rejected saves](../tests/StorageFaultTests.cs) uses SQLite's read-only mode and a page limit to force a real database-full error. After an unrelated save and restart, edited and deleted presets, scene cues, controller bindings, the scene ID counter, Voice lab controls and setlists must match the last successful save. The tests do not fill the Windows volume.
 
 ## 0.10.0 Quick pads and multiple touches
 

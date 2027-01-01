@@ -14,7 +14,7 @@ namespace Relay
 {
     public partial class Controller
     {
-        internal const string ReleaseVersion="0.10.0";
+        internal const string ReleaseVersion="0.10.1";
         public static string[] Effects=Media.Names;
         internal string Root;
         Media media;
@@ -631,12 +631,24 @@ namespace Relay
                         var p=Pads.FirstOrDefault(x=>x.Id==id);if(p!=null)db.Put(p);
                     }
                 });
-                recentChanges.Clear();HotkeysChanged?.Invoke();
-            }catch(Exception e){if(strict)throw;Message(e.Message);}
+                recentChanges.Clear();
+            }catch(Exception e){if(strict)throw;Message(e.Message);return;}
+            // A notification failure cannot reverse a committed SQLite transaction.
+            try{HotkeysChanged?.Invoke();}catch(Exception e){Message(e.Message);}
+        }
+        // Keep failed changes out of both the visible list and the next settings save.
+        void PersistPreset(ref Dictionary<string,double[]> presets,string key,double[] value){
+            var original=presets;
+            var next=original==null?new Dictionary<string,double[]>():new Dictionary<string,double[]>(original,original.Comparer);
+            if(value==null)next.Remove(key);else next[key]=value;
+            presets=next;
+            try{SaveSettings(true);}catch{presets=original;throw;}
         }
         public void SavePreset(string name){
-            Settings.Presets[Media.SafeName(name)]=new[]{(double)Settings.Voice,Settings.Amount,Settings.Pitch,Settings.Tone,Settings.Room,Settings.VoiceStudio?1.0:0,Settings.VoiceFormant};
-            SaveSettings();Refresh();
+            var value=new[]{(double)Settings.Voice,Settings.Amount,Settings.Pitch,Settings.Tone,Settings.Room,Settings.VoiceStudio?1.0:0,Settings.VoiceFormant};
+            try{PersistPreset(ref Settings.Presets,Media.SafeName(name),value);}
+            catch(Exception e){Message(e.Message);return;}
+            Refresh();
         }
         public void LoadPreset(string name){
             double[] v;
@@ -645,7 +657,11 @@ namespace Relay
                 Settings.Amount=v[1];Settings.Pitch=v[2];Settings.Tone=v[3];Settings.Room=v[4];Voice((int)v[0]);ApplySettings();
             }
         }
-        public void DeletePreset(string name){Settings.Presets.Remove(name);SaveSettings();Refresh();}
+        public void DeletePreset(string name){
+            try{PersistPreset(ref Settings.Presets,name,null);}
+            catch(Exception e){Message(e.Message);return;}
+            Refresh();
+        }
         public void Shutdown(){Shutdown(false);}
         internal void Shutdown(bool releaseConfirmed){
             if(closing)return;
