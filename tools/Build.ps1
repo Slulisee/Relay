@@ -2,6 +2,13 @@
 param([switch]$DesktopOnly,[switch]$SkipTest,[switch]$Harness,[string]$OutDir='build\Relay')
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
+# Keep the desktop's library marker, installer and offline manual on the same release.
+$releaseMatch=[regex]::Match([IO.File]::ReadAllText("$root\desktop\Controller.cs"),'const\s+string\s+ReleaseVersion\s*=\s*"(\d+\.\d+\.\d+)"')
+$installerMatch=[regex]::Match([IO.File]::ReadAllText("$root\installer\Setup.cs"),'const\s+string\s+Version\s*=\s*"(\d+\.\d+\.\d+)"')
+$release=$releaseMatch.Groups[1].Value
+if(!$releaseMatch.Success -or !$installerMatch.Success -or $installerMatch.Groups[1].Value -ne $release){
+    throw 'Relay desktop and installer versions must match.'
+}
 $vswhere=Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Microsoft Visual Studio\Installer\vswhere.exe'
 $vs=& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
 if (!$vs) {throw 'Install Visual Studio 2022 Build Tools with Desktop development with C++ and MSBuild.'}
@@ -35,9 +42,9 @@ $manual=foreach($chapter in $chapters){
     $path=Join-Path $root "docs\$chapter.md"
     if(Test-Path -LiteralPath $path){
         $body=[IO.File]::ReadAllText($path).Trim()
-        $body=$body -replace '\]\(\.\./','](https://github.com/Slulisee/Relay/blob/v0.10.1/'
-        $body=$body -replace '\]\((?=images/)','](https://github.com/Slulisee/Relay/blob/v0.10.1/docs/'
-        $body=$body -replace '\]\((?=[A-Za-z0-9-]+\.md)','](https://github.com/Slulisee/Relay/blob/v0.10.1/docs/'
+        $body=$body -replace '\]\(\.\./',"](https://github.com/Slulisee/Relay/blob/v$release/"
+        $body=$body -replace '\]\((?=images/)',"](https://github.com/Slulisee/Relay/blob/v$release/docs/"
+        $body=$body -replace '\]\((?=[A-Za-z0-9-]+\.md)',"](https://github.com/Slulisee/Relay/blob/v$release/docs/"
         $body
     }elseif(!$DesktopOnly){throw "Missing offline chapter $chapter"}
 }

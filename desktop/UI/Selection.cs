@@ -30,10 +30,14 @@ namespace Relay
         void SelectionMode(bool on)
         {
             if(compact&&on)return;
+            // Done and Escape can hide the control that currently owns focus.
+            // Leave the active pad alone when selection ends from the board.
+            bool returnFocus=!on&&selectionBar.IsKeyboardFocusWithin;
             selecting=on;anchor=-1;marked.Clear();
             if(on)ReleaseHeld();
             LayoutPanel();Look(selectPads,"","check",on?GoldDim:Tile,on?Gold:Muted);
             SelectionStatus();
+            if(returnFocus&&!selectPads.Focus())find.Focus();
         }
         void SelectionStatus()
         {

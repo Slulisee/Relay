@@ -14,7 +14,7 @@ namespace Relay
 {
     public partial class Controller
     {
-        internal const string ReleaseVersion="0.10.1";
+        internal const string ReleaseVersion="0.10.2";
         public static string[] Effects=Media.Names;
         internal string Root;
         Media media;
@@ -637,9 +637,10 @@ namespace Relay
             try{HotkeysChanged?.Invoke();}catch(Exception e){Message(e.Message);}
         }
         // Keep failed changes out of both the visible list and the next settings save.
-        void PersistPreset(ref Dictionary<string,double[]> presets,string key,double[] value){
+        void PersistPreset<T>(ref Dictionary<string,T> presets,string key,T value,string previous=null) where T:class{
             var original=presets;
-            var next=original==null?new Dictionary<string,double[]>():new Dictionary<string,double[]>(original,original.Comparer);
+            var next=original==null?new Dictionary<string,T>():new Dictionary<string,T>(original,original.Comparer);
+            if(previous!=null)next.Remove(previous);
             if(value==null)next.Remove(key);else next[key]=value;
             presets=next;
             try{SaveSettings(true);}catch{presets=original;throw;}

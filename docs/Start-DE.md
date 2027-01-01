@@ -2,7 +2,7 @@
 
 Mit Relay kannst du Sounds über dein Mikrofon abspielen und deine Stimme verändern. Zum Ausprobieren reichen Kopfhörer. Für den Sprachchat brauchst du Voicemeeter Potato oder ein virtuelles Audiokabel.
 
-[Download für Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.10.1) · [Handbuch auf Englisch](Handbook.md) · [Zurück zur Übersicht](../README.md)
+[Download für Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.10.2) · [Handbuch auf Englisch](Handbook.md) · [Zurück zur Übersicht](../README.md)
 
 ## Installation
 
@@ -31,11 +31,13 @@ Zeigen beide Kanäle dasselbe Mikrofonsignal, wähle **Mikro links**. Bei einer 
 
 **Alles stoppen** beendet die Sounds. Das Mikrofon kann weiterhin zu hören sein. Für eine sichere Stummschaltung nutze den Schalter am Mikrofon oder den B1-Master in Potato. Eine Aufnahme des Desktops kann auch die Vorschau erfassen.
 
-## Tastatur in Relay 0.10.1
+## Tastatur in Relay 0.10.2
 
 Drücke **Strg+K**, tippe einen Suchbegriff ein und drücke **↓**. Mit **Pos1** und **Ende** erreichst du das erste und letzte Pad. **Bild ↑** und **Bild ↓** blättern seitenweise. Wenn du auf der Kopfhörertaste startest, bleibst du beim Vorhören. Ist die Taste ganz aus dem Blick gerollt, holt der erste Druck auf die Eingabe- oder Leertaste sie lautlos zurück.
 
 In niedrigen Fenstern findest du **Speichern** am Ende des Editors und das **Stimmstudio** über **…** neben dem Boardnamen. Schlägt das Speichern fehl, bleibt die zuletzt gespeicherte Version deiner Szene, Setliste oder Stimme erhalten.
+
+Ist die Bibliothek gesperrt, warte kurz und speichere erneut. Schlägt das Speichern einer Aussprache fehl, bleiben beide Eingaben im geöffneten Fenster erhalten. Ein fehlgeschlagener Versuch, die Ordnerüberwachung zu beenden, ändert die Überwachung auch beim nächsten Speichern nicht.
 
 ## Schnellwahl auf dem Handy
 

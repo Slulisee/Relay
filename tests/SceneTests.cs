@@ -58,9 +58,8 @@ namespace Relay
             Check(app.PrivateScene&&app.State.Preview&&!app.State.Armed&&app.State.Playing==0,"Clean keeps a disarmed rehearsal private and playing");
             app.StopPreview();
             await Wait(()=>app.RunningScene==null&&!app.State.Preview,"stop private sequence");
-            app.Settings.Pronunciations["FX"]="effects";
-            app.Settings.SpeechTemplates["Test"]=new SpeechTemplate{Text="Hello {name}",Rate=1};
-            app.SaveSpeechOptions();
+            Check(app.SavePronunciation("FX","effects")&&app.SaveSpeechTemplate("Test",new SpeechTemplate{Text="Hello {name}",Rate=1}),
+                "save pronunciation and template");
             if(app.SpeechVoices.Count>0)
             {
                 var speech=await app.RenderSpeech("Hello. {pause:450} Relay FX.",app.SpeechVoices[0],1,CancellationToken.None);

@@ -161,9 +161,9 @@ namespace Relay
             available|=app.SpeechVoices.Count!=0;
             if(available)await SceneSpeechTests.Wait(()=>app.SpeechVoices.Count!=0,"installed speech voice discovered");
             string text="Welcome, {name}! Your match starts in {seconds} seconds.";
-            templates["Z last"]=new SpeechTemplate{Text="Wrong template."};
-            templates["Match countdown"]=new SpeechTemplate{Text=text,Voice=available?app.SpeechVoices[0]:"",Rate=0};
-            app.SaveSpeechOptions();
+            check(app.SaveSpeechTemplate("Z last",new SpeechTemplate{Text="Wrong template."})&&
+                app.SaveSpeechTemplate("Match countdown",new SpeechTemplate{Text=text,Voice=available?app.SpeechVoices[0]:"",Rate=0}),
+                "save both templates");
             Action fill=()=>{
                 SpeechField("name").Text="Nova";
                 SpeechField("seconds").Text="10";
@@ -246,7 +246,7 @@ namespace Relay
             }finally{app.ProfileActive=false;}
             await Task.Delay(250);
             check(!Live.Preview&&Live.Playing==0&&app.Pads.Count==count+2,"no late preview or pad after disposal");
-            templates.Clear();app.SaveSpeechOptions();
+            foreach(string name in S.SpeechTemplates.Keys.ToList())check(app.SaveSpeechTemplate(name,null),"delete template "+name);
             return saved.Id;
         }
     }

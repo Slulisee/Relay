@@ -62,6 +62,10 @@ namespace Relay
         }
         public static void Name(DependencyObject el, string label)
         {
+            // Scroll viewers keep extra rows realized outside the visible area.
+            // Report the clipped geometry to external accessibility clients too.
+            if(AutomationProperties.GetIsOffscreenBehavior(el)==IsOffscreenBehavior.Default)
+                AutomationProperties.SetIsOffscreenBehavior(el,IsOffscreenBehavior.FromClip);
             if(!String.IsNullOrEmpty(label)) Loc.Set(el,AutomationProperties.NameProperty,label);
         }
         public static void LiveRegion(UIElement target)

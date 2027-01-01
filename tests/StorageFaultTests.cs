@@ -411,6 +411,71 @@ namespace Relay
                     "successful scene deletion releases its binding");
             }finally{app.Shutdown();}
         }
+        static void CheckContendedSettings(string home){
+            string folder=Path.Combine(home,"Contended");
+            string first=Directory.CreateDirectory(Path.Combine(home,"FirstWatch")).FullName;
+            string second=Directory.CreateDirectory(Path.Combine(home,"SecondWatch")).FullName;
+            string original=RackPatch.Recipe(0).Encode(),next=RackPatch.Recipe(1).Encode();
+            string Snapshot(Settings s)=>Wire.Json(new {s.RackSets,s.SpeechTemplates,s.Pronunciations,s.WatchedFolders,s.PauseDuringGames});
+            var app=new Controller();
+            try{
+                app.Initialize(folder,true);
+                app.RememberRack("Keep",original);
+                var template=new SpeechTemplate{Text="Hello {name}",Rate=1};
+                var edited=new SpeechTemplate{Text="Edited {name}",Rate=-1};
+                Check(app.SaveSpeechTemplate("Greeting",template)&&app.SavePronunciation("Écho","Eko")&&
+                    app.Watch(first,app.Board,true)&&app.Watch(second,app.Board,false),"seed templates, rules, rack and ordered watch list");
+                var watch=app.Settings.WatchedFolders[0];
+                var before=Snapshot(app.Settings);
+                var field=typeof(Controller).GetField("db",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic);
+                var writer=(Storage)field.GetValue(app);
+                app.ProfileActive=true;
+                using(var other=new Storage(Path.Combine(folder,"Relay.db"))){
+                    // Force a real competing writer without a one-second wait per operation.
+                    Sql(writer,"PRAGMA busy_timeout=20");
+                    string stored=other.Read("settings");
+                    Sql(other,"BEGIN IMMEDIATE");
+                    try{
+                        bool Reject(string key,string value){
+                            try{app.RememberRack(key,value);return false;}catch(IOException e){return e.Message==Storage.LibraryError(5);}
+                        }
+                        Check(Reject("Keep",next)&&Reject("Extra",next)&&Reject("Keep",null)&&Snapshot(app.Settings)==before,
+                            "locked rack create, overwrite and deletion leave the saved bank unchanged");
+                        Check(!app.SaveSpeechTemplate("New",edited)&&!app.SaveSpeechTemplate("Greeting",edited)&&
+                            !app.SaveSpeechTemplate("Greeting",null)&&Snapshot(app.Settings)==before,
+                            "locked speech template edits retain original text and rate");
+                        Check(!app.SavePronunciation("Added","New")&&!app.SavePronunciation("ÉCHO","Other")&&
+                            !app.SavePronunciation("Écho",null)&&Snapshot(app.Settings)==before,
+                            "locked pronunciation edits keep the prior spelling and replacement");
+                        Check(!app.UpdateWatch(watch,true)&&!app.UpdateWatch(watch,null)&&
+                            app.Settings.WatchedFolders[0]==watch&&Snapshot(app.Settings)==before,
+                            "locked pause and unwatch preserve subscription order and the retry target");
+                        Check(!app.SetProfilePause(false)&&app.Offline.Paused&&Snapshot(app.Settings)==before&&other.Read("settings")==stored,
+                            "locked policy change keeps background work paused and all stored settings intact");
+                    }finally{Sql(other,"ROLLBACK");}
+                }
+                app.ProfileActive=false;
+                app.SaveBoard("Recovered");app.Shutdown();
+                app=new Controller();app.Initialize(folder,true);
+                Check(app.Board=="Recovered"&&Snapshot(app.Settings)==before,"unrelated save and reopen cannot publish rejected changes");
+                app.RememberRack("Keep",next);
+                watch=app.Settings.WatchedFolders[0];
+                Check(app.SaveSpeechTemplate("Greeting",edited)&&app.SavePronunciation("ÉCHO","Other")&&
+                    app.UpdateWatch(watch,true)&&watch.Paused&&app.UpdateWatch(watch,false)&&!watch.Paused&&
+                    app.UpdateWatch(watch,null)&&app.SetProfilePause(false),"retry changes after the other writer releases its lock");
+                app.Shutdown();app=new Controller();app.Initialize(folder,true);
+                var s=app.Settings;
+                Check(s.RackSets["Keep"]==next&&s.SpeechTemplates["Greeting"].Text==edited.Text&&s.SpeechTemplates["Greeting"].Rate==-1&&
+                    s.Pronunciations.Count==1&&s.Pronunciations["ÉCHO"]=="Other"&&s.WatchedFolders.Single().Folder==second&&!s.PauseDuringGames,
+                    "reopen contains only the intended updates, including case-only spelling changes");
+                for(int i=1;i<128;i++)s.Pronunciations.Add("word"+i,"sample");
+                Check(!app.SavePronunciation("Extra","Overflow")&&app.SavePronunciation("écho","Updated")&&
+                    s.Pronunciations.Count==128&&s.Pronunciations["écho"]=="Updated","full rule list permits an existing spelling change only");
+                app.RememberRack("Keep",null);
+                Check(app.SaveSpeechTemplate("Greeting",null)&&app.SavePronunciation("écho",null)&&s.RackSets.Count==0&&
+                    s.SpeechTemplates.Count==0&&s.Pronunciations.Count==127,"successful rack, template and pronunciation removal");
+            }finally{app.Shutdown();}
+        }
         static async Task Run(){
             string home=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"fixture-"+Guid.NewGuid().ToString("N"));
             string folder=Path.Combine(home,"Profile"),backup=Path.Combine(home,"known-good.zip");
@@ -434,6 +499,10 @@ namespace Relay
             CheckBadDigests(home);
             CheckTransitions(home);
             CheckPresetFailures(home);
+            CheckContendedSettings(home);
+            Check(Storage.LibraryError(5)==Storage.LibraryError(6)&&Storage.LibraryError(5)==Storage.LibraryError(517)&&
+                Storage.LibraryError(8)==Storage.LibraryError(1032)&&Storage.LibraryError(10)==null,
+                "extended SQLite errors use the primary code and keep unknown details");
             await c.BackupLibrary(backup);
             string hash=Media.Digest(backup);
             var field=typeof(Controller).GetField("db",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic);
@@ -446,11 +515,11 @@ namespace Relay
             c.Notify+=msg=>notice=msg;
             var tooBig=c.Pads[0].Clone();tooBig.Transcript=new string('x',65535);tooBig.Name="Never committed";
             Check(!c.TrySavePad(tooBig),"full database reports a failed pad save to the editor");
-            Check(c.Pads[0].Name==old&&notice.Contains("full"),"simulated SQLite full-volume failure rolls back pad, index and in-memory edit");
+            Check(c.Pads[0].Name==old&&notice=="Library unchanged · "+Storage.LibraryError(13),"simulated SQLite full-volume failure rolls back pad, index and in-memory edit");
             run("PRAGMA max_page_count=1000000");
             run("PRAGMA query_only=ON");
             bool stopped=false;
-            try{await c.BackupLibrary(backup);}catch(IOException){stopped=true;}
+            try{await c.BackupLibrary(backup);}catch(IOException e){stopped=e.Message==Storage.LibraryError(8);}
             Check(stopped&&Media.Digest(backup)==hash,"read-only DB cannot report a successful backup or overwrite a known-good archive");
             var watch=Directory.CreateDirectory(Path.Combine(home,"Import")).FullName;
             Check(!c.Watch(watch,c.Board,false)&&!c.Settings.WatchedFolders.Any(),"failed watch save cannot leave an invisible subscription");

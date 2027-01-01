@@ -148,14 +148,13 @@ namespace Relay
             return Task.Run(()=>CallerRenderer.Render(media,draft,0,-45,RackPatch.RackOnly,config,cancel),cancel);
         }
         internal void RememberRack(string name,string data){
-            if(Settings.RackSets==null)Settings.RackSets=new Dictionary<string,string>();
-            if(data==null)Settings.RackSets.Remove(name);
-            else{
-                if(String.IsNullOrWhiteSpace(name)||name.Length>48||(!Settings.RackSets.ContainsKey(name)&&Settings.RackSets.Count>=128))
+            if(data!=null){
+                var sets=Settings.RackSets;
+                if(String.IsNullOrWhiteSpace(name)||name.Length>48||(sets!=null&&sets.Count>=128&&!sets.ContainsKey(name)))
                     throw new InvalidDataException("Use a short name. Up to 128 racks can be saved.");
-                Settings.RackSets[name]=RackPatch.Decode(data).Encode();
+                data=RackPatch.Decode(data).Encode();
             }
-            SaveSettings(true);
+            PersistPreset(ref Settings.RackSets,name,data);
         }
     }
 }

@@ -36,7 +36,19 @@ namespace Relay
         bool upgrading;
         public bool Fts {get; private set;}
         bool indexComplete=true;
-        void Check(int code){if(code!=0) throw new IOException("Relay library · "+Marshal.PtrToStringUni(sqlite3_errmsg16(db)));}
+        // Use the primary SQLite result even if extended result codes are enabled.
+        // Leave the wire text in English until it reaches the translated UI.
+        internal static string LibraryError(int code){
+            switch(code & 255){
+                case 5: case 6: return "The library is locked. Wait a moment and try again.";
+                case 8: return "The library is read-only. Check write access to its folder.";
+                case 13: return "The database or disk is full. Check free space before retrying.";
+                default: return null;
+            }
+        }
+        void Check(int code){
+            if(code!=0) throw new IOException(LibraryError(code)??("Relay library · "+Marshal.PtrToStringUni(sqlite3_errmsg16(db))));
+        }
         List<string> Sql(string sql,params string[] values)
         {
             // A failed optional cache write can roll back the entire upgrade

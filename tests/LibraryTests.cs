@@ -139,7 +139,8 @@ namespace Relay
                 int added=await c.ScanFolders()+await c.ScanFolders();
                 Check(added==1,"locked batch does not starve a later valid WAV");
             }finally{foreach(var f in locked)f.Dispose();}
-            c.Undo();c.Settings.WatchedFolders.RemoveAll(rule=>rule.Folder==backlog);c.SaveWatchers();
+            c.Undo();
+            Check(c.UpdateWatch(c.Settings.WatchedFolders.Single(rule=>rule.Folder==backlog),null),"unwatch backlog");
             string[] clips=c.RenderBatch(new[]{p,p},Directory.CreateDirectory(Path.Combine(home,"Export")).FullName);
             Check(clips.Length==2&&clips[0]!=clips[1]&&Media.Digest(clips[0])==Media.Digest(clips[1]),"ordered batch WAV render keeps same-named variants");
             bool blocked=false;

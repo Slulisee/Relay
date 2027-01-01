@@ -7,7 +7,10 @@ namespace Relay
         // Each row is English | German | French | Spanish. {0} marks one dynamic value.
         static IEnumerable<string> Tables()
         {
-            yield return @"Listen as caller|Anruf simulieren|Simuler un appel|Simular llamada
+            yield return @"The library is locked. Wait a moment and try again.|Die Bibliothek ist gesperrt. Warte kurz und versuche es erneut.|La bibliothèque est verrouillée. Patientez un instant et réessayez.|La biblioteca está bloqueada. Espera un momento y vuelve a intentarlo.
+The library is read-only. Check write access to its folder.|Die Bibliothek ist schreibgeschützt. Prüfe die Schreibrechte für den Ordner.|La bibliothèque est en lecture seule. Vérifiez les droits d’écriture du dossier.|La biblioteca es de solo lectura. Comprueba los permisos de escritura de la carpeta.
+The database or disk is full. Check free space before retrying.|Datenbank oder Laufwerk voll. Prüfe den freien Speicherplatz und versuche es erneut.|La base de données ou le disque est plein. Vérifiez l’espace libre avant de réessayer.|La base de datos o el disco están llenos. Comprueba el espacio libre antes de volver a intentarlo.
+Listen as caller|Anruf simulieren|Simuler un appel|Simular llamada
 Original|Original|Original|Original
 Caller|Anruf|Appel|Llamada
 Save as new pad|Als neues Pad speichern|Créer un pad|Guardar otro pad

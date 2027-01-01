@@ -1,6 +1,6 @@
 # Build, tests and remaining work
 
-Relay 0.10.1 is a **Windows x64 preview**. The results below describe individual runs. The default build tests use generated audio. Hardware checks are separate.
+Relay 0.10.2 is a **Windows x64 preview**. The results below describe individual runs. The default build tests use generated audio. Hardware checks are separate.
 
 ## Build from a checkout
 
@@ -34,6 +34,13 @@ Run `.\tests\StorageFaultTests.ps1` from the project root. [CheckTransitions](..
 * Retry successfully and check the original media hash and next pad ID. Changing only the release marker to 0.9.3 and reopening twice must leave the snapshot count unchanged.
 
 For a separate [restore check](Handbook.md#restore-a-library-snapshot), use a disposable library created by the older release. Open it with the newer build, then copy the automatic snapshot and matching media to a fresh test directory. Reopen that copy with the older release and compare the boards, settings and media hashes with the originals. The database integrity check alone cannot verify the audio files.
+
+## 0.10.2 Save errors and accessible controls
+
+- [Two writers](../tests/StorageFaultTests.cs) opens a second connection to a disposable library. While it holds a write transaction, attempts to change a voice effects rack, a speech template, a pronunciation, a watched folder or the background pause setting must leave the saved values intact. After releasing the lock, the test saves an unrelated board and reopens the library. It also checks deliberate retries. Separate cases cover a read-only database and a database page limit.
+- [Keyboard and accessibility](../tests/KeyboardTests.cs) checks what Windows reports for controls that scroll in and out of Voice studio, focus after **Done** or **Escape**, and notices for locked, full or read-only libraries in four languages. The checks use Windows automation peers. A screen reader and a user listening to its spoken feedback are separate tests.
+
+Run the commands in [the keyboard test section](#0101-keyboard-navigation-and-save-recovery) with the current checkout. The tests use isolated data. They do not fill a physical drive or send audio into a call.
 
 ## 0.10.1 Keyboard navigation and save recovery
 

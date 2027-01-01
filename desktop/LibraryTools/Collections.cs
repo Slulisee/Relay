@@ -106,7 +106,24 @@ namespace Relay
                 StartWatching();Refresh();return true;
             }catch(Exception e){Message(e.Message);return false;}
         }
-        public void SaveWatchers(){SaveSettings();StartWatching();Refresh();}
+        // A null pause request removes a watch. Keep existing filesystem
+        // subscriptions and pending scans intact until the write commits.
+        internal bool UpdateWatch(FolderImport binding,bool? paused){
+            var folders=Settings.WatchedFolders;
+            int index=folders.FindIndex(f=>f.Folder==binding.Folder&&f.Board==binding.Board&&f.Subfolders==binding.Subfolders);
+            if(index<0)return false;
+            var entry=folders[index];
+            bool original=entry.Paused;
+            if(paused.HasValue)entry.Paused=paused.Value;
+            else folders.RemoveAt(index);
+            try{SaveSettings(true);}
+            catch(Exception e){
+                if(paused.HasValue)entry.Paused=original;
+                else folders.Insert(index,entry);
+                Message(e.Message);return false;
+            }
+            StartWatching();Refresh();return true;
+        }
         void SignalScan(){Interlocked.Exchange(ref wakeAt,time.ElapsedMilliseconds+1700);}
         public void ScanSoon(){Interlocked.Exchange(ref wakeAt,time.ElapsedMilliseconds+1);}
         void CloseWatchers(){

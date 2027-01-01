@@ -256,7 +256,7 @@ namespace Relay
             };
             draw();b.Click+=(s,e)=>{
                 if(allow!=null&&!allow(!on))return;
-                on=!on;draw();apply(on);
+                on=!on;draw();apply?.Invoke(on);
             };return b;
         }
         StackPanel Tune(string name,double min,double max,double value,double step,Func<double,string> format,Action<double> set,string color=Mint)

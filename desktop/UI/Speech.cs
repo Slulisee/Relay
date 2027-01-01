@@ -115,7 +115,20 @@ namespace Relay
             string board=Destination();
             return Task.Run(()=>Offline.Speech(cancel,()=>SpeechText.Synthesize(text,voice,rate,words,board,cancel,Offline)),cancel);
         }
-        internal void SaveSpeechOptions(){SaveSettings();}
+        internal bool SaveSpeechTemplate(string name,SpeechTemplate template){
+            try{PersistPreset(ref Settings.SpeechTemplates,name,template);return true;}
+            catch(Exception e){Message(e.Message);return false;}
+        }
+        internal bool SavePronunciation(string word,string replacement){
+            var rules=Settings.Pronunciations;
+            string previous=null;
+            if(replacement!=null){
+                previous=rules?.Keys.FirstOrDefault(x=>String.Equals(x,word,StringComparison.OrdinalIgnoreCase));
+                if(previous==null&&rules!=null&&rules.Count>=128){Message("Remove a rule before adding another.");return false;}
+            }
+            try{PersistPreset(ref Settings.Pronunciations,word,replacement,previous);return true;}
+            catch(Exception e){Message(e.Message);return false;}
+        }
     }
 
     public sealed partial class MainWindow
@@ -167,7 +180,7 @@ namespace Relay
             Action redrawTemplates=null;
             var remove=Btn("Delete template",()=>{
                 if(current==null||!Confirm("Remove "+current+"?"))return;
-                S.SpeechTemplates.Remove(current);current=null;app.SaveSpeechOptions();redrawTemplates();
+                if(app.SaveSpeechTemplate(current,null)){current=null;redrawTemplates();}
             },null,RedDim,Red);
             redrawTemplates=()=>{
                 templateBar.Children.Clear();remove.IsEnabled=current!=null;
@@ -200,8 +213,8 @@ namespace Relay
                 if(String.IsNullOrWhiteSpace(text.Text)){Message("Enter text to synthesize.");return;}
                 Prompt("Save template","Template name",current??"",name=>{
                     if(S.SpeechTemplates.ContainsKey(name)&&!Confirm("Replace template “"+name+"”?"))return;
-                    current=name;S.SpeechTemplates[name]=new SpeechTemplate{Text=text.Text,Voice=voice,Rate=rate};
-                    app.SaveSpeechOptions();redrawTemplates();
+                    if(!app.SaveSpeechTemplate(name,new SpeechTemplate{Text=text.Text,Voice=voice,Rate=rate}))return;
+                    current=name;redrawTemplates();
                 });
             }),remove));
             Section(panel,"Pronunciation");
@@ -215,7 +228,7 @@ namespace Relay
                 foreach(var k in S.Pronunciations.Keys.OrderBy(x=>x))
                 {
                     string key=k;
-                    var wipe=Btn("",()=>{S.Pronunciations.Remove(key);app.SaveSpeechOptions();drawRules();},"close",Clear,Muted,"Remove "+key);
+                    var wipe=Btn("",()=>{if(app.SavePronunciation(key,null))drawRules();},"close",Clear,Muted,"Remove "+key);
                     Add(rules,Split(Loc.Raw(key+"   →   "+S.Pronunciations[key],13),wipe),3);
                 }
             };
@@ -223,10 +236,8 @@ namespace Relay
                 string from=word.Text.Trim(),to=read.Text.Trim();
                 if(from==""||to==""||from.IndexOfAny(new[]{'{','}'})>=0||to.IndexOfAny(new[]{'{','}'})>=0)
                 {Message("Enter both spellings without braces.");return;}
-                var prev=S.Pronunciations.Keys.FirstOrDefault(x=>String.Equals(x,from,StringComparison.OrdinalIgnoreCase));
-                if(prev!=null)S.Pronunciations.Remove(prev);
-                if(S.Pronunciations.Count>=128){Message("Remove a rule before adding another.");return;}
-                S.Pronunciations[from]=to;app.SaveSpeechOptions();word.Clear();read.Clear();drawRules();
+                if(!app.SavePronunciation(from,to))return;
+                word.Clear();read.Clear();drawRules();
             },"plus"));Add(panel,rules);drawRules();
             bool busy=false,closed=false,ownsPreview=false;
             long playback=-1;

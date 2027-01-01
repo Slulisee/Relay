@@ -33,12 +33,15 @@ namespace Relay
         // source, including text assigned later by status and progress callbacks.
         internal sealed class Caption:TextBlock
         {
+            internal Caption(){AutomationProperties.SetIsOffscreenBehavior(this,IsOffscreenBehavior.FromClip);}
             static Caption(){TextProperty.OverrideMetadata(typeof(Caption),new FrameworkPropertyMetadata("",null,(o,v)=>Text(v as string)));}
         }
         internal static TextBlock Raw(string s,double size=14,string color=Ui.Ink,bool bold=false)
         {
-            return new TextBlock{Text=s??"",FontSize=size,Foreground=Ui.B(color),FontWeight=bold?FontWeights.SemiBold:FontWeights.Normal,
+            var label=new TextBlock{Text=s??"",FontSize=size,Foreground=Ui.B(color),FontWeight=bold?FontWeights.SemiBold:FontWeights.Normal,
                 VerticalAlignment=VerticalAlignment.Center,TextTrimming=TextTrimming.CharacterEllipsis};
+            AutomationProperties.SetIsOffscreenBehavior(label,IsOffscreenBehavior.FromClip);
+            return label;
         }
         // Only retain sources for properties whose owners remain reachable.
         // An externally replaced Content (e.g. a pad grid) is never overwritten.

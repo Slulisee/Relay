@@ -335,7 +335,11 @@ namespace Relay
                 Check(cells.ContainsKey(0)&&cells[0].Body.IsKeyboardFocused&&viewport.VerticalOffset>=cellHeight-1,
                     "Overscan retains a fully hidden focused card");
                 if(cells.ContainsKey(0)&&cells[0].Body.IsKeyboardFocused){
+                    var card=cells[0];
+                    var parts=new UIElement[]{card.Body,card.Cue,card.Edit,card.Name};
+                    Check(parts.All(x=>Peer(x).IsOffscreen()),"Automation identifies clipped pad actions and name");
                     Press(Key.Enter);At(0,"Enter brings the hidden pad back into view");
+                    Check(parts.All(x=>!Peer(x).IsOffscreen()),"Automation identifies the revealed pad");
                     Check(messages.Count==before&&app.Disconnected(),"First Enter on hidden card is silent");
                 }
                 Check(cells.Count<=64&&app.Disconnected(),"Jumping keeps a bounded grid and never starts audio");
@@ -379,6 +383,11 @@ namespace Relay
                 Live.Voice=21;Live.Neural=2;S.VoiceLock=true;UpdateStatus(false);panelTick?.Invoke();
                 var worker=voices.Single(b=>ReadName(b).Split('·')[0].TrimEnd()==VoiceName(21));
                 Check(Peer(worker).GetItemStatus()=="Voice paused","Paused studio worker reports voice lock");
+                var amount=Descend<Slider>(openPanel).First();
+                Check(Peer(worker).IsOffscreen()&&!Peer(amount).IsOffscreen(),"Studio reports its initial visible controls");
+                worker.Focus();Settle();
+                Check(worker.IsKeyboardFocused&&!Peer(worker).IsOffscreen()&&Peer(amount).IsOffscreen(),
+                    "Automation follows focus as the studio scrolls");
                 S.VoiceLock=false;UpdateStatus(false);panelTick?.Invoke();
                 Check(Peer(worker).GetItemStatus()=="Radio fallback","Unlock without voice change refreshes status");
             }finally{
@@ -508,6 +517,14 @@ namespace Relay
             body.Focus();
             Press(Key.Escape);
             Check(!selecting&&ReadName(body).StartsWith("Play ")&&String.IsNullOrEmpty(Peer(body).GetItemStatus()),"Leaving selection restores play action and clears state");
+            Check(body.IsKeyboardFocused,"Escape from a selected pad keeps the active pad focused");
+            foreach(var key in new[]{Key.Enter,Key.Escape}){
+                Invoke(selectPads);
+                var done=Descend<Button>(selectionBar).Single(b=>ReadName(b)=="Done");
+                done.Focus();Press(key);
+                Check(!selecting&&selectPads.IsKeyboardFocused&&app.Disconnected(),
+                    key+" from Done returns to the selection control without starting playback");
+            }
             body.Focus();Press(Key.F2);
             var wave=Descend<Waveform>(openPanel).Single();
             wave.Focus();string before=ReadName(wave);Press(Key.Right);
@@ -545,6 +562,13 @@ namespace Relay
                 SelectionMode(true);Mark(0,false);
                 Check(ReadName(c.Body).StartsWith(labels[i])&&ReadName(c.Body).Contains(literal.Name),"Localized selection action · "+language);
                 SelectionMode(false);
+                foreach(int code in new[]{5,6,8,13}){
+                    string retry=Storage.LibraryError(code);
+                    string translated=Loc.Text(retry);
+                    Message(retry);
+                    Check(!String.IsNullOrWhiteSpace(translated)&&(language=="en"||translated!=retry)&&ReadName(noticeBtn).EndsWith(translated),
+                        "Activity announces the translated storage error "+code+" · "+language);
+                }
                 const string warning="Choose the microphone channel before using a voice.";
                 Message(warning);
                 string text=Loc.Text(warning);

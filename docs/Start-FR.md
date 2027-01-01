@@ -2,7 +2,7 @@
 
 Relay permet de déclencher des sons et de transformer votre voix. Pour commencer, un casque suffit. Pour envoyer le résultat à une application de discussion, utilisez Voicemeeter Potato ou un câble audio virtuel.
 
-[Télécharger pour Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.10.1) · [Manuel en anglais](Handbook.md) · [Accueil](../README.md)
+[Télécharger pour Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.10.2) · [Manuel en anglais](Handbook.md) · [Accueil](../README.md)
 
 ## Installation
 
@@ -31,11 +31,13 @@ Si les deux canaux portent le même micro, choisissez le canal gauche. En cas d�
 
 **Tout arrêter** interrompt les sons. Le micro peut rester audible. Pour un échange privé, coupez le micro sur le matériel ou sur le bus principal B1 de Potato. Une capture du son du bureau peut inclure les aperçus au casque.
 
-## Clavier dans Relay 0.10.1
+## Clavier dans Relay 0.10.2
 
 Appuyez sur **Ctrl+K**, tapez quelques lettres puis appuyez sur **↓**. **Début** et **Fin** permettent de rejoindre le premier et le dernier pad. Les touches **Page précédente** et **Page suivante** changent de page. Si vous partez du bouton casque, vous restez en préécoute. Si le bouton est entièrement hors de vue, une première pression sur **Entrée** ou **Espace** le fait réapparaître en silence.
 
 Dans une fenêtre basse, faites défiler le formulaire jusqu’à **Enregistrer**. Le **Studio vocal** reste accessible via **…** à côté du nom de la banque. Si un enregistrement échoue, Relay conserve la dernière version enregistrée de vos scènes, listes de lecture et préréglages vocaux.
+
+Si la bibliothèque est verrouillée, patientez un instant et réessayez. Si une prononciation ne peut pas être enregistrée, les deux champs restent remplis tant que le panneau est ouvert. Si l’arrêt de la surveillance d’un dossier échoue, le dossier reste surveillé même après un autre enregistrement.
 
 ## Raccourcis sur le téléphone
 

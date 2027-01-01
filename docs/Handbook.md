@@ -2,12 +2,12 @@
 
 Start with headphones and a low monitor level. Pick **one** route below. If other people are listening, wait until you can test privately before enabling a send. Even with Relay disarmed, your existing mixer may still carry your microphone.
 
-[Download the Windows build](https://github.com/Slulisee/Relay/releases/tag/v0.10.1) · [Installation](#installation) · [Headphones only](#headphones-only) · [Voicemeeter Potato](#voicemeeter-potato) · [Windows with a virtual cable](#windows-with-a-virtual-cable) · [Soundcheck](#soundcheck) · [Keyboard and controllers](#keyboard-and-controllers) · [My timbres](#my-timbres) · [Phone remote](#phone-remote) · [App replay](#app-replay) · [Crash recovery](#recover-after-a-desktop-crash) · [Troubleshooting](#troubleshooting)
+[Download the Windows build](https://github.com/Slulisee/Relay/releases/tag/v0.10.2) · [Installation](#installation) · [Headphones only](#headphones-only) · [Voicemeeter Potato](#voicemeeter-potato) · [Windows with a virtual cable](#windows-with-a-virtual-cable) · [Soundcheck](#soundcheck) · [Keyboard and controllers](#keyboard-and-controllers) · [My timbres](#my-timbres) · [Phone remote](#phone-remote) · [App replay](#app-replay) · [Crash recovery](#recover-after-a-desktop-crash) · [Troubleshooting](#troubleshooting)
 
 ## Installation
 
 1. Use a Windows 11 x64 PC with desktop audio and .NET Framework 4.8 or later. Windows 10, Windows on ARM, macOS and Linux have no validated release. Windows N users may need the [Media Feature Pack](https://support.microsoft.com/en-us/windows/media-feature-pack-for-windows-n-8622b390-4ce6-43c9-9b42-549e5328e407).
-2. On the [release page](https://github.com/Slulisee/Relay/releases/tag/v0.10.1), expand **Assets** and get **RelaySetup.exe**. The GitHub source archives are for developers. The preview installer is unsigned. If Windows reports an unknown publisher, check the source and verify the download against **SHA256SUMS.txt**. Keep security controls in place.
+2. On the [release page](https://github.com/Slulisee/Relay/releases/tag/v0.10.2), expand **Assets** and get **RelaySetup.exe**. The GitHub source archives are for developers. The preview installer is unsigned. If Windows reports an unknown publisher, check the source and verify the download against **SHA256SUMS.txt**. Keep security controls in place.
 3. Double-click **RelaySetup.exe**. Choose whether to add a desktop shortcut, then **Install Relay**. It installs in `%LOCALAPPDATA%\Programs\Relay` for the current account and adds a Start menu entry. No mixer or driver is installed or reconfigured. To leave setup before starting, choose **Cancel** or press **Escape**.
 4. For a portable copy, extract **Relay-Windows-x64.zip** to a writable folder and run **Relay.exe**. Keep the helper programs next to it. Both editions normally use the same local library.
 5. The first launch builds eight starter sounds locally. Press **F1** for the guide. The program opens disarmed. The upper **Connect** button opens **Audio setup**. The panel has a second **Connect** button to apply your route.
@@ -164,7 +164,7 @@ For rolling microphone history choose **Mic → Instant replay → 5 s**, **15 s
 
 ### App replay
 
-Use Relay 0.10.1 on Windows 11 x64 with the matching `RelayCapture.exe` next to `Relay.exe`. [Windows process capture](Testing.md#090-app-replay) requires build 20348 or later and access to the selected app. Relay never falls back to recording the whole desktop. App capture is unavailable in **Simulation**.
+Use Relay 0.10.2 on Windows 11 x64 with the matching `RelayCapture.exe` next to `Relay.exe`. [Windows process capture](Testing.md#090-app-replay) requires build 20348 or later and access to the selected app. Relay never falls back to recording the whole desktop. App capture is unavailable in **Simulation**.
 
 1. Connect **Windows audio** or **Voicemeeter Potato** in **Audio setup**. A [headphones-only connection](#headphones-only) works. Leave live output off for a private test. Potato may still pass your ordinary mic to B1. Relay mute and a muted Potato mic strip block app replay. Finish any recording or mix check and save or discard a pending review.
 2. Open **Capture → Mic → Instant replay** and select **Off** if needed. Wait for the change to finish. Choose **App replay → Choose an app…**. Check the process name and number (PID). The app and its children are included together. A browser can include more than the tab you want.
@@ -272,6 +272,8 @@ Open **Voice studio → My timbres**. The name at the top is the **Active profil
 5. For a private mic draft, turn on **Capture → Mic → Review before saving** and choose a duration under **Instant replay**. Bind **Save recent audio** under Gestures. **Off**, disarm, mute and reconnect clear mic history. For a game sound, use [App replay](#app-replay).
 
 ## Keyboard and controllers
+
+When **Done** has focus, press **Enter** or **Escape** to exit selection and return to the selection button. Pressing **Escape** from a selected pad keeps focus on that pad. Neither action plays a sound. In Voice studio, Windows accessibility tools can tell which controls have scrolled completely out of view.
 
 Press **F1** on the board to open the Quick guide. Focus starts on the heading. Use **Page Up** and **Page Down** to read, or **Home** and **End** to jump to the beginning or end from the heading. **Tab** and **Shift+Tab** move between controls. Press **Enter** on **Audio setup** or **Soundcheck** to open it. **Escape** closes the panel and usually returns to the control you started from. **Search handbook** puts focus in the search field.
 
@@ -403,7 +405,7 @@ If an upgrade was interrupted, try opening Relay again first. SQLite rolls back 
 
 **Mute the microphone at the hardware first.** Leave calls and stop streaming before testing. If Relay’s audio engine also stops, Potato restarts or the audio connection fails, your original microphone may reach B1 again. A missing window or a silent meter alone cannot confirm privacy.
 
-| What was running when the desktop exited? | What to expect in Relay 0.10.1 |
+| What was running when the desktop exited? | What to expect in Relay 0.10.2 |
 |---|---|
 | Potato with **B1 active**, **Pads only** enabled or **App mute** on | The surviving engine stops playback, disarms the board and keeps B1 muted while it receives valid audio from Potato. Use the recovery steps below. |
 | Potato with output disarmed and App mute off | The engine disconnects. Potato can continue carrying your original mic. Reopen Relay and connect normally. |
@@ -417,6 +419,18 @@ If an upgrade was interrupted, try opening Relay again first. SQLite rolls back 
 4. After successful recovery, verify **App mute**. Old sounds stay stopped. Choose **Unmute** only when ready for the clean mic to reach B1. Unmuting leaves the board disarmed. Check the channel privately, then choose **Enable B1** separately to resume live effects and pads.
 
 If only a studio voice paused, choose the voice again to retry. Changing a window preference or editing a parameter leaves the pause in place. The retry starts with fresh effects. Check Voice lock before returning to the call. Users of 0.6.1 should [update](#installation) before retrying a learned voice with Echo in the rack.
+
+## Retry a save
+
+Open **Activity** to read the latest message. Check the cause before trying the same edit again.
+
+| Message | What to do |
+|---|---|
+| The library is locked | Wait for the other write to finish, then save again. |
+| The library is read-only | Check that your Windows account can write to the library folder. |
+| The database or disk is full | Check free space on the library drive. If space is available, check the database size limit. Keep the existing library files together. |
+
+A failed change to a saved effects rack, speech template, pronunciation, watched folder or **Pause for app profiles** keeps the last saved value. For example, if **Unwatch** fails, the folder remains on the list and stays watched. A later board save will not apply the rejected change. If **Save pronunciation** fails, the two spellings stay in their fields while the panel remains open. Press **Save pronunciation** again after fixing the problem.
 
 ## Troubleshooting
 

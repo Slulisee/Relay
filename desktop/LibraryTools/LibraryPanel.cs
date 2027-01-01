@@ -108,7 +108,7 @@ namespace Relay
             Add(panel,Pair(Btn("Clear folder",()=>{app.PlaceBoard(board,"");folder.Clear();}),
                 Btn("Apply folder",()=>app.PlaceBoard(board,folder.Text),null,Ink,Bg)));
             Section(panel,"Background work");
-            Add(panel,Switch("Pause for app profiles",S.PauseDuringGames,app.SetProfilePause));
+            Add(panel,Switch("Pause for app profiles",S.PauseDuringGames,null,app.SetProfilePause));
             Add(panel,Note("Pause library scans, WAV exports and speech generation while a linked app is in front."),4);
             Section(panel,"Watch folders");
             Add(panel,Note("New files go to the board selected above. Scans pause during recording and live sends."));
@@ -123,8 +123,8 @@ namespace Relay
                 foreach(var binding in S.WatchedFolders.ToArray()){
                     Add(panel,Loc.Raw(binding.Board,14,Ink,true),17);
                     Add(panel,Note(binding.Folder+(binding.Subfolders?@"\*":"")),4);
-                    Add(panel,Pair(Switch("Paused",binding.Paused,v=>{binding.Paused=v;app.SaveWatchers();}),
-                        Btn("Unwatch",()=>{S.WatchedFolders.Remove(binding);app.SaveWatchers();OpenLibrary();})));
+                    Add(panel,Pair(Switch("Paused",binding.Paused,null,v=>app.UpdateWatch(binding,v)),
+                        Btn("Unwatch",()=>{if(app.UpdateWatch(binding,null))OpenLibrary();})));
                 }
                 var last=Note(app.LastWatchResult);
                 Add(panel,Btn("Scan now",()=>app.ScanSoon(),"undo"));Add(panel,last);

@@ -105,10 +105,12 @@ namespace Relay
             Preload();
             Meters?.Invoke();
         }
-        internal void SetProfilePause(bool pause){
+        internal bool SetProfilePause(bool pause){
+            bool previous=Settings.PauseDuringGames;
             Settings.PauseDuringGames=pause;
-            ApplyWorkPolicy();
-            SaveSettings();
+            try{SaveSettings(true);}
+            catch(Exception e){Settings.PauseDuringGames=previous;Message(e.Message);return false;}
+            ApplyWorkPolicy();return true;
         }
     }
 }
