@@ -261,6 +261,65 @@ async function quickPages(test,lang){
   assert.deepEqual(posts,[]);
   console.log('PASS Disarmed Quick pads, cross-page picks, plain text, accent search, removed ID and fixed slot at 320px in '+lang);
 }
+async function transportPage(test,lang,dir){
+  const calls=[];
+  await test.route(base+'/v1/**',r=>{
+    const url=new URL(r.request().url());
+    calls.push(url.pathname+url.search);
+    return r.fulfill({json:{ok:true}});
+  });
+  const state={
+    armed:true,attached:true,output:'headphones',muted:false,channel:1,voice:1,
+    voices:[{name:'Clean',id:0},{name:'Giant',id:1}],pins:[0,1],
+    transport:{id:'4.1.3.0',stage:'playing',current:'Glass ping',next:'Crowd cheer',queued:2,skip:true,finish:true},
+    pads:['Airlock','Static','Vinyl stop','Rumble','Applause','Radio click','Raindrops','Flash'].map((name,i)=>({name,id:String(i+1),seconds:2,art:i,
+      playing:i<2,action:['resume','stop','play','play'][i]}))
+  };
+  const show=props=>test.evaluate(s=>display(s),{...state,...props});
+  const names={en:'Headphones only',de:'Nur Kopfhörer',fr:'Casque seul',es:'Solo auriculares'};
+  const resume={en:'Resume',de:'Weiter',fr:'Reprendre',es:'Reanudar'};
+  await show({});
+  assert.equal(await test.textContent('#status'),names[lang]);
+  // The preceding voice trial left ID 7 as the first button. It is now seventh.
+  assert.deepEqual(await test.locator('#pads .name').allTextContents(),state.pads.map(p=>p.name));
+  assert.equal(await test.locator('#pads .meta span:last-child').first().textContent(),resume[lang]);
+  assert.equal(await test.textContent('#cueNext'),'Crowd cheer');
+  assert.equal(await test.textContent('#queued'),'+2');
+  await show({transport:{...state.transport,current:'<b>音</b>',next:'Longest'.repeat(30)}});
+  assert.equal(await test.textContent('#cueNow'),'<b>音</b>');
+  assert.equal(await test.locator('#cueNow b').count(),0);
+  assert(await test.evaluate(()=>document.documentElement.scrollWidth<=innerWidth&&
+    [...document.querySelectorAll('#transport button')].every(b=>b.offsetHeight>=44&&b.clientWidth>=b.scrollWidth)));
+  await test.evaluate(()=>document.activeElement?.blur());
+  await show({output:'b1'});
+  assert(await test.evaluate(()=>Math.abs(document.getElementById('upNext').getBoundingClientRect().y-
+    document.getElementById('cueNext').getBoundingClientRect().y)<6));
+  assert((await test.textContent('#status')).includes('B1'));
+  if(dir){
+    await test.setViewportSize({width:393,height:852});
+    await test.screenshot({path:path.join(dir,'set-'+lang+'.png')});
+    await test.setViewportSize({width:320,height:568});
+  }
+  await test.evaluate(()=>document.getElementById('skip').dispatchEvent(new PointerEvent('pointerdown')));
+  await show({transport:{...state.transport,id:'4.2.4.0'}});
+  await test.evaluate(()=>document.getElementById('skip').dispatchEvent(new MouseEvent('click',{detail:1})));
+  assert.deepEqual(calls,[]);
+  for(const [id,cmd] of [['skip','skip'],['finish','finish'],['endSet','stop']]){
+    await show({});
+    const response=test.waitForResponse(r=>r.url().includes('/v1/set/'+cmd+'?'));
+    await test.tap('#'+id);await response;
+    await test.waitForFunction(()=>!sendingSet);
+  }
+  assert.deepEqual(calls,['skip','finish','stop'].map(cmd=>'/v1/set/'+cmd+'?id=4.1.3.0'));
+  for(const props of [{output:'fault'},{output:'disconnected'},{muted:true},{armed:false},{stripMuted:true}]){
+    await show(props);
+    assert(await test.isHidden('#set')&&await test.isDisabled('#voice')&&await test.isDisabled('#pads button'));
+  }
+  await show({transport:null});
+  assert(await test.isHidden('#set'));
+  assert.equal(await test.textContent('#cueNow'),'');
+  console.log('PASS Route feedback, pad action, touch transport, stale tap rejection, long titles at 320px in '+lang);
+}
 async function run(){
   const browser=await chromium.launch({executablePath:process.env.RELAY_TEST_BROWSER,headless:true,
     args:['--disable-background-networking','--disable-sync','--disable-component-update','--no-default-browser-check']});
@@ -292,6 +351,7 @@ async function run(){
       await test.fill('#token','12345678');await test.tap('#join');
       await test.waitForFunction(text=>document.querySelector('#error').textContent.startsWith(text),prefix);
       await interruptedVoice(test,muted,radio);
+      await transportPage(test,lang,dir);
       await quickPages(test,lang);
       await test.close();
     }

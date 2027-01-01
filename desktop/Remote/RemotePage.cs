@@ -44,6 +44,19 @@ p,small{color:var(--sub);line-height:1.45}p{margin:10px 0 22px}small{display:blo
 #shortcuts{display:flex;gap:7px;margin:10px 0 4px;overflow-x:auto;padding:3px 1px;scrollbar-width:thin}
 #shortcuts button{font-size:14px;min-width:max-content;border:1px solid var(--line);padding:8px 13px;background:transparent}
 #shortcuts [aria-pressed=true]{background:var(--fg);border-color:var(--fg);color:var(--bg)}
+#set{margin-top:11px;border-block:1px solid var(--line);padding:11px 0}
+[data-view=choose] #set{display:none}
+#cue{display:grid;grid-template-columns:9px auto minmax(0,1fr) auto;align-items:center;gap:3px 9px;font-size:15px;position:relative}
+#cue:before,#cue:after{content:'';width:9px;height:9px;border-radius:50%;background:var(--accent);grid-column:1;grid-row:1}
+#cue:after{grid-row:2;background:transparent;box-shadow:inset 0 0 0 1.5px var(--sub)}
+#cue b{font:600 11px/1.35 ui-monospace,monospace;text-transform:uppercase;letter-spacing:.045em}
+#cue span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+#cueNext,#upNext,#queued{color:var(--sub)}
+#cueNow{font-weight:650}#upNext{grid-area:2/2}#cueNext{grid-area:2/3}#queued{grid-area:2/4;font:600 12px ui-monospace,monospace}
+#transport{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin-top:10px}
+#transport button{display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;font-size:14px;padding:6px 4px;overflow-wrap:anywhere;border:1px solid var(--line)}
+#transport svg{width:16px;height:16px;fill:currentColor}#endSet{color:var(--error)}
+@media(max-width:365px){#transport button{font-size:13px}#transport svg{display:none}}
 .bar{gap:6px;height:58px}.bar .tool{margin-inline-end:-9px}
 h2{font-weight:600;font-size:21px;margin:0 auto 0 0;letter-spacing:-.65px}
 #count{font:600 13px ui-monospace,monospace;color:var(--sub)}
@@ -162,6 +175,13 @@ footer{position:fixed;bottom:0;left:0;right:0;background:var(--panel);border-top
 <svg width='20' height='12' viewBox='0 0 20 12' aria-hidden='true'><path d='M2 2l8 8 8-8' fill='none' stroke='currentColor' stroke-width='2.4'/></svg>
 <select id='voice' aria-describedby='voiceStatus'></select></div>
 <div id='shortcuts'></div>
+<section id='set' hidden>
+<div id='cue' role='status' aria-atomic='true'><b id='onNow'></b><span id='cueNow' dir='auto'></span><b id='upNext'></b><span id='cueNext' dir='auto'></span><span id='queued'></span></div>
+<div id='transport'>
+<button id='skip'><svg aria-hidden='true' viewBox='0 0 16 16'><path d='M2 2l9 6-9 6zM12 2h2v12h-2z'/></svg><span id='skipText'></span></button>
+<button id='finish'><svg aria-hidden='true' viewBox='0 0 16 16'><path d='M2 1h1.7v14H2zM5 2h9l-3 3.5L14 9H5z'/></svg><span id='finishText'></span></button>
+<button id='endSet'><svg aria-hidden='true' viewBox='0 0 16 16'><rect x='2' y='2' width='12' height='12' rx='2'/></svg><span id='endText'></span></button>
+</div></section>
 <div class='row bar'><h2 id='board'>Soundboard</h2><span id='count'></span>
 <button id='quick'><svg viewBox='0 0 20 20' aria-hidden='true'><rect x='2' y='2' width='6' height='6' rx='1.5'/><rect x='12' y='2' width='6' height='6' rx='1.5'/><rect x='2' y='12' width='6' height='6' rx='1.5'/><rect x='12' y='12' width='6' height='6' rx='1.5'/></svg><span id='quickLabel'></span></button>
 <button id='allSounds' hidden><svg viewBox='0 0 20 20' aria-hidden='true'><path d='M8 5h10M8 10h10M8 15h10M2 5h1M2 10h1M2 15h1'/></svg><span id='allLabel'></span></button>
@@ -340,7 +360,7 @@ function emptySlot(i){
   b.onclick=()=>chooseSounds(i);by('pads').appendChild(b);free[i]=b;
 }
 function init(){
-  setupQuick();
+  setupQuick();setupSet();
   by('status').textContent=remote;
   by('title').textContent=t('Pair with Relay|Mit Relay koppeln|Associer à Relay|Vincula con Relay');
   by('credential').textContent=phone?t('Pairing code|Kopplungscode|Code de jumelage|Código de vinculación'):t('Session token|Sitzungstoken|Jeton de session|Token de sesión');
@@ -391,6 +411,7 @@ async function request(path,post=false,auth=token,code=''){
     if(!res.ok){
       const error=Error(res.status===401?(code?t('Check the code or restart pairing.|Code prüfen oder Kopplung neu starten.|Vérifiez le code ou recommencez.|Comprueba el código o vuelve a vincular.'):disconnected):
         res.status===429?t('Too many requests. Try again in a second.|Zu viele Anfragen. Warte eine Sekunde.|Trop de demandes. Réessayez dans une seconde.|Demasiadas solicitudes. Vuelve a intentarlo en un segundo.'):
+        res.status===409&&path.startsWith('set/')?t('Setlist changed. Check the current cue.|Setliste geändert. Prüfe den aktuellen Titel.|Programme modifié. Vérifiez le titre en cours.|La lista cambió. Comprueba la pista actual.'):
         res.status===409?t('Check live output and mic selection on the PC.|Prüfe Live-Ausgabe und Mikrofon am PC.|Vérifiez la sortie et le micro sur le PC.|Revisa la salida y el micro en el PC.'):
         t('Relay declined this action.|Relay hat die Aktion abgelehnt.|Action refusée par Relay.|Relay rechazó la acción.'));
       error.status=res.status;throw error;
@@ -401,7 +422,7 @@ async function request(path,post=false,auth=token,code=''){
 function problem(e){
   if(e.status===429&&token){
     // Never replay a tap later. Keep stop, mute, disconnect and releases available.
-    pauseUntil=Date.now()+1000;live=false;releaseAll();
+    pauseUntil=Date.now()+1000;live=false;releaseAll();showSet(null);
     for(const b of buttons.values())b.disabled=true;
     for(const b of by('shortcuts').children)b.disabled=true;
     by('voice').disabled=by('clean').disabled=true;
@@ -464,6 +485,7 @@ function disconnect(){
   if(phone&&old)request('leave',true,old).catch(()=>{});
   by('disconnect').hidden=true;by('filter').hidden=true;by('find').setAttribute('aria-expanded','false');
   page=0;search='';retry=0;pauseUntil=0;revision++;pins='';by('shortcuts').replaceChildren();by('error').textContent='';
+  sendingSet=false;showSet(null);
   resetQuick();by('voice').replaceChildren();by('filter').value='';
   by('controls').hidden=true;by('pair').hidden=false;by('status').textContent=remote;by('status').dataset.live='false';
 }
@@ -495,7 +517,7 @@ function paint(b,p,i){
   if(!document.documentElement){b.textContent=p.name;return;}
   const k=p.art&7;
   const color=/^#[0-9a-f]{6}$/i.test(p.color)?p.color:colors[k];
-  const note=p.missing?t('Missing|Fehlt|Absent|Falta'):p.hold?t('Hold|Halten|Maintenir|Mantener'):p.seconds.toFixed(1)+' s';
+  const note=p.missing?t('Missing|Fehlt|Absent|Falta'):p.playing&&padActions[p.action]?padActions[p.action]:p.hold?padActions.hold:p.seconds.toFixed(1)+' s';
   const stamp=JSON.stringify([p.name,n,k,color,note]);
   if(b.stamp===stamp)return;
   b.stamp=stamp;
@@ -534,13 +556,76 @@ function showVoice(s,voice){
   if(hint.textContent!==note)hint.textContent=note;
   return interrupted;
 }
+const padActions={
+  stop:t('Stop|Stopp|Arrêter|Parar'),pause:t('Pause|Pause|Pause|Pausar'),
+  resume:t('Resume|Weiter|Reprendre|Reanudar'),restart:t('Restart|Neustart|Relancer|Reiniciar'),
+  layer:t('Layer|Überlagern|Superposer|Superponer'),wait:t('Wait|Warten|Attendre|Esperar'),
+  toggle:t('Toggle|Wechseln|Basculer|Alternar'),hold:t('Hold|Halten|Maintenir|Mantener')
+};
+function outputLabel(s){
+  if(s.output==='fault')return t('Route fault|Audiofehler|Erreur audio|Fallo de audio');
+  if(s.attached===false||s.output==='disconnected')return t('Disconnected|Getrennt|Déconnecté|Desconectado');
+  if(s.muted)return t('Muted|Stumm|Muet|Silenciado');
+  if(s.padsOnly&&live)return s.simulated?t('Sim · Pads only|Sim · Nur Pads|Sim · Pads seuls|Sim · Solo pads'):t('B1 · Pads only|B1 · Nur Pads|B1 · Pads seuls|B1 · Solo pads');
+  if(s.stripMuted)return t('Mic strip muted|Mikrofon stumm|Micro coupé|Micro silenciado');
+  if(!live)return t('Disarmed|Inaktiv|Désactivé|Desactivado');
+  if(s.simulated||s.output==='simulation')return t('Simulation|Simulation|Simulation|Simulación');
+  if(s.output==='headphones')return t('Headphones only|Nur Kopfhörer|Casque seul|Solo auriculares');
+  if(s.output==='b1')return t('B1 active|B1 aktiv|B1 actif|B1 activo');
+  if(s.output==='output')return t('Output active|Ausgabe aktiv|Sortie active|Salida activa');
+  return t('Enabled|Aktiv|Activé|Activado');
+}
+let setId='',sendingSet=false;
+function setText(id,value){
+  const el=by(id);
+  if(el.textContent!==value)el.textContent=value;
+}
+function showSet(cue){
+  setId=cue?.id||'';
+  by('set').hidden=!setId;
+  by('skip').disabled=sendingSet||!cue?.skip;
+  by('finish').disabled=sendingSet||!cue?.finish;
+  by('endSet').disabled=sendingSet||!setId;
+  const waiting=t('Waiting|Warten|En attente|En espera');
+  setText('onNow',cue?.stage==='starting'?t('Start|Start|Début|Inicio'):t('Now|Jetzt|Actuel|Ahora'));
+  setText('cueNow',cue?(cue.current||waiting):'');
+  setText('cueNext',cue?(cue.next||'—'):'');
+  setText('queued',cue?.queued?'+'+cue.queued:'');
+  label(by('queued'),cue?.queued?cue.queued+' · '+t('Queued|Vorgemerkt|En file|En cola'):'');
+}
+function setupSet(){
+  label(by('set'),t('Setlist|Setliste|Programme|Lista'));
+  setText('upNext',t('Next|Danach|Suite|Después'));
+  setText('skipText',t('Skip|Weiter|Passer|Saltar'));
+  setText('finishText',t('Finish|Ausklang|Finir|Finalizar'));
+  setText('endText',t('Stop set|Set stoppen|Arrêter|Parar lista'));
+  label(by('endSet'),t('Stop setlist|Setliste stoppen|Arrêter le programme|Parar lista'));
+  for(const [id,cmd] of [['skip','skip'],['finish','finish'],['endSet','stop']]){
+    const b=by(id);
+    let touchId,keyId;
+    b.addEventListener('pointerdown',()=>touchId=setId);
+    b.addEventListener('keydown',e=>{if(!e.repeat&&(e.key===' '||e.key==='Enter'))keyId=setId;});
+    b.addEventListener('blur',()=>keyId=undefined);
+    b.onclick=async e=>{
+      const stamp=e.detail?touchId:keyId??setId;
+      keyId=touchId=undefined;
+      if(!setId||sendingSet||b.disabled||!live||stamp!==setId)return;
+      const g=generation;
+      sendingSet=true;
+      by('skip').disabled=by('finish').disabled=by('endSet').disabled=true;
+      await action('set/'+cmd+'?id='+encodeURIComponent(stamp));
+      if(g===generation){sendingSet=false;soon(20);}
+    };
+  }
+}
 function display(s){
   const status=by('status');
-  live=s.armed&&!s.muted;
+  live=s.armed&&!s.muted&&s.attached!==false&&s.output!=='fault'&&s.output!=='disconnected'&&(!s.stripMuted||s.padsOnly);
   if(!live)releaseAll();
-  status.textContent=s.muted?t('Muted|Stumm|Muet|Silenciado'):s.padsOnly&&live?t('B1 · Pads only|B1 · Nur Pads|B1 · Pads seuls|B1 · Solo pads'):
-    s.stripMuted?t('Mic strip muted|Mikrofon stumm|Micro coupé|Micro silenciado'):s.simulated&&live?t('Simulation|Simulation|Simulation|Simulación'):live?t('Live output|Live-Ausgabe|En direct|En directo'):t('Disarmed|Inaktiv|Désactivé|Desactivado');
+  const output=outputLabel(s);
+  if(status.textContent!==output)status.textContent=output;
   status.dataset.live=String(live);
+  showSet(live&&!s.stripMuted?s.transport:null);
   const voice=by('voice');
   if(!voice.options.length)for(const v of s.voices)voice.add(new Option(v.name,v.id));
   const interrupted=showVoice(s,voice);
@@ -571,10 +656,19 @@ function display(s){
     b.setAttribute('aria-pressed',String(p.playing));b.disabled=!live||!!p.missing;
   }
   for(const [id,b] of buttons)if(!ids.has(id)){forgetPad(id);b.remove();buttons.delete(id);}
+  // A filtered result can retain a button across requests even when its rank
+  // changes. Keep DOM and slot order together without moving a held key or touch.
+  const grid=by('pads');
+  if(view!=='choose'&&grid.insertBefore&&!keys.size&&!touches.size&&!grid.contains(document.activeElement)){
+    for(const [i,p] of lastRows.entries()){
+      const button=p?buttons.get(p.id):free[i];
+      if(button&&grid.children[i]!==button)grid.insertBefore(button,grid.children[i]||null);
+    }
+  }
   multiple=page!==0||!!s.more||!!search;
   by('pages').hidden=page===0&&!s.more;by('prev').disabled=page===0;by('next').disabled=!s.more;
   by('page').textContent=String(page+1);
-  by('feedback').textContent=!live&&view!=='choose'?t('Enable live output on the PC to play.|Aktiviere die Live-Ausgabe am PC.|Activez la sortie sur le PC.|Activa la salida desde el PC.'):
+  by('feedback').textContent=!live&&view!=='choose'?t('Check audio and enable pads on the PC.|Prüfe Audio und aktiviere die Pads am PC.|Vérifiez le son et activez les pads sur le PC.|Comprueba el audio y activa los pads en el PC.'):
     !ids.size?t('No sounds found.|Keine Sounds gefunden.|Aucun son trouvé.|No hay sonidos.'):
     '';
   filter();by('pair').hidden=true;by('controls').hidden=false;by('disconnect').hidden=false;
@@ -592,7 +686,7 @@ async function refresh(){
   }catch(e){
     if(g!==generation)return;
     if(e.status===429){problem(e);return;}
-    live=false;releaseAll();
+    live=false;releaseAll();showSet(null);
     if(e.status===401||++retry>=3||by('controls').hidden)disconnect();
     else{
       by('status').textContent=t('Reconnecting|Verbinde erneut|Reconnexion|Reconectando');

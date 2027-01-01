@@ -67,12 +67,69 @@ namespace Relay
             public string name {get;set;}
             public bool missing {get;set;}
             public bool playing {get;set;}
+            public string action {get;set;}
+        }
+        sealed class Transport {
+            public string id {get;set;}
+            public string current {get;set;}
+            public string next {get;set;}
+            public int queued {get;set;}
+            public bool skip {get;set;}
+            public bool finish {get;set;}
         }
         sealed class Snapshot {
             public int page {get;set;}
+            public string output {get;set;}
+            public Transport transport {get;set;}
             public bool more {get;set;}
             public QuickPad[] pads {get;set;}
             public object[] voices {get;set;}
+        }
+        static async Task SetControls(string auth)
+        {
+            await Task.Delay(1050);
+            Check(Controller.OutputKind(true,false,"")=="simulation"&&Controller.OutputKind(false,false,"private")=="b1"&&
+                Controller.OutputKind(false,true,"")=="headphones"&&Controller.OutputKind(false,true,"private")=="output",
+                "Route categories use no device names");
+            async Task<Snapshot> ReadState()=>Wire.Read<Snapshot>(await Call("/v1/state",auth:auth));
+            var first=app.Pads[1];var second=app.Pads[5];var last=app.Pads[3];
+            var plan=new Setlist{Name="Desktop only",Tracks={
+                new SetTrack{Pad=first.Id,Loops=12},new SetTrack{Pad=second.Id,Loops=12},
+                new SetTrack{Pad=last.Id,Role="Outro",Loops=12}}};
+            Check((await ReadState()).output=="simulation"&&app.StartSetlist(plan,true),"Simulation route and private start");
+            Check((await ReadState()).transport==null,"No rehearsal transport on the phone");
+            await Call("/v1/set/stop?id=0",409,auth);
+            Check(app.PrivateSetlist,"Private playback remains on the desktop");
+            app.CancelSetlist();
+            await Call("/v1/set/start",404,auth);
+            await Call("/v1/set/skip",400,auth);
+            await Call("/v1/set/stop?id=1&source=foo",400,auth);
+            await Call("/v1/set/finish?id=1",405,auth,method:"GET");
+            Check(app.StartSetlist(plan,false),"Desktop starts the performance");
+            await Wait(()=>app.CanSkipSetlist,"First cue playing");
+            var before=(await ReadState()).transport;
+            Check(before.current==first.Name&&before.next==second.Name&&before.skip&&before.finish,"Current and next from the live order");
+            Check(app.QueueNext(first.Id),"Queue the same sound twice");
+            await Call("/v1/set/skip?id="+before.id,409,auth);
+            var revised=(await ReadState()).transport;
+            Check(revised.queued==1&&revised.next==first.Name,"Changed queue invalidates old snapshot");
+            await Call("/v1/set/skip?id="+revised.id,200,auth);
+            await Call("/v1/set/skip?id="+revised.id,409,auth);
+            await Wait(()=>app.CanSkipSetlist&&app.QueueSize==0&&app.CurrentTrack==first.Id,"Skip reaches the next copy exactly once");
+            var copy=(await ReadState()).transport;
+            await Call("/v1/set/finish?id="+copy.id,200,auth);
+            await Wait(()=>app.CurrentRole=="Outro"&&app.CanSkipSetlist,"Finish jumps to outro");
+            var outro=(await ReadState()).transport;
+            Check(!outro.finish&&outro.current==last.Name,"Outro cannot be finished twice");
+            await Call("/v1/set/finish?id="+outro.id,409,auth);
+            await Call("/v1/set/stop?id="+outro.id,200,auth);
+            Check(app.ActiveSetlist==null&&app.State.Armed,"Stop setlist keeps the route armed");
+            Check(app.StartSetlist(plan,false),"New performance starts on PC");
+            await Call("/v1/set/stop?id="+outro.id,409,auth);
+            Check(app.ActiveSetlist!=null,"Stale stop cannot cancel a new run");
+            app.CancelSetlist();
+            await Wait(()=>app.State.Playing==0,"Setlist released");
+            await Task.Delay(1050);
         }
         static async Task QuickPads(RemoteBridge local,string auth,int firstFixture){
             const string state="/v1/state",header="X-Relay-Pads: ";
@@ -159,13 +216,14 @@ namespace Relay
                 app.Settings.Channel=1;app.ApplySettings();
                 Check(await app.ArmAsync(true),"PC arms simulation");
                 await Wait(()=>app.State.Armed,"Simulation ready");
+                await SetControls(auth);
                 await Call("/v1/voice?id=3",200,auth);
                 await Wait(()=>app.State.Voice==3,"Phone sets voice");
                 await Call("/v1/down?id="+pad.Id+"&source=pressed",200,auth);
                 await Wait(()=>app.IsPlaying(pad)&&app.State.Voice==1,"Hold starts sound and its scene voice");
                 string quick="X-Relay-Pads: "+pad.Id+"\r\n";
                 var active=Wire.Read<Snapshot>(await Call("/v1/state",auth:auth,extra:quick+"X-Relay-Held: pressed\r\n"));
-                Check(active.pads.Single().playing&&phone.HeldCount==1,"Quick pad reports live hold");
+                Check(active.pads.Single().playing&&active.pads.Single().action=="hold"&&phone.HeldCount==1,"Quick pad reports live hold");
                 await Call("/v1/up?source=pressed",400,auth,extra:quick,method:"GET");
                 await Call("/v1/up?source=%2F",401,auth,client:"other");
                 Check(phone.HeldCount==1&&app.IsPlaying(pad),"Malformed release from a different client cannot cut the hold");

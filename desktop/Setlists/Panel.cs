@@ -68,16 +68,22 @@ namespace Relay
             choose.Content=Split(Space(Loc.Raw(selected.Name,14,Ink,true),12),Space(Icon("down",Muted,16),8,0,9));
             choose.Click+=(s,e)=>Pop(choose,S.Setlists.Select(x=>Item("▸  "+x.Name,()=>{S.SelectedSetlist=x.Name;app.ApplySettings();SetlistView(x);})).ToList());
             var edit=Btn("Edit",()=>EditSetlist(selected.Copy(),selected.Name),"edit");
-            Add(panel,Split(choose,Space(edit,8)),0);
+            var chooser=Split(choose,Space(edit,8));
+            Add(panel,chooser,0);
             var view=selected.Copy();
-            var stage=T("Ready",17,Mint,true);var now=Loc.Raw("",14,Ink,true);var next=Loc.Raw("",13,Muted);
-            var mode=T("",12,Muted);var queueCount=T("",12,Muted);
-            Add(panel,Box(Col(Split(stage,queueCount),Space(now,0,4),Space(next,0,4),Space(mode,0,5)),Bg,12,9));
+            var stage=Loc.Raw("",17,Mint,true);var now=Loc.Raw("",14,Ink,true);
+            var mode=Loc.Raw("",12,Muted);var queueCount=T("",12,Muted);
+            Ui.LiveRegion(now);
+            var statusBox=Box(Col(Split(stage,queueCount),Space(now,0,4),Space(mode,0,5)),Bg,12,9);
+            Add(panel,statusBox);
             var skip=Btn("Skip",()=>app.AdvanceSetlist(false));
             var finish=Btn("Finish",()=>app.AdvanceSetlist(true));
             var stopSet=Btn("Stop",()=>app.CancelSetlist(),"stop",RedDim,Red);
             var transport=Columns(-1,6,-1,6,-1);
             Put(transport,skip);Put(transport,finish,2);Put(transport,stopSet,4);Add(panel,transport);
+            var upcoming=new SetlistQueueView(app,SetPadName);
+            Add(panel,upcoming.View,12);
+            var prep=Col();Add(panel,prep,0);
             var tempo=Btn("",null,"wave");
             Action tempoLook=()=>Look(tempo,Loc.Text("Tap")+" · "+view.Bpm+" BPM","wave",Tile,Ink);
             tempo.Click+=(s,e)=>{
@@ -87,43 +93,77 @@ namespace Relay
             tempoLook();
             var gridLabels=new List<string>{"Free timing","Every beat","Every 2 beats","Every 4 beats"};
             var grid=Pick("Beat grid",gridLabels,gridLabels[Math.Max(0,Array.IndexOf(SetPlanner.Grids,view.GridBeats))],v=>view.GridBeats=SetPlanner.Grids[gridLabels.IndexOf(v)]);
-            Add(panel,Pair(tempo,grid));
-            Add(panel,Note("Tap before starting. The talk delay lets you hold your own push-to-talk key.",Muted,12),6);
+            Add(prep,Pair(tempo,grid));
+            Add(prep,Note("Tap before starting. The talk delay lets you hold your own push-to-talk key.",Muted,12),6);
             var checkSounds=Btn("Check sounds",()=>OpenSoundCheck(new SoundPlan(selected),()=>SetlistView(selected)),"check");
-            Add(panel,checkSounds);
-            Section(panel,"Queue next");
-            AddSetPicker(panel,id=>app.QueueNext(id),"Queue next",true);
-            var clearQueue=Btn("Clear queue",app.ClearNext);Add(panel,clearQueue);
-            Section(panel,"Running order");
+            Add(prep,checkSounds);
+            var requests=Col();Add(panel,requests,0);
+            Section(requests,"Queue next");
+            AddSetPicker(requests,id=>app.QueueNext(id),"Queue next",true);
+            var limit=Note("This run has reached its queue limit.",Gold,12);
+            Add(panel,limit);
+            Section(panel,"Saved tracks");
+            var additions=new List<Button>();
             foreach(var row in selected.Tracks.OrderBy(x=>x.Role=="Intro"?0:x.Role=="Bed"?1:x.Role=="Outro"?3:2))
             {
                 string detail=TrackLabel(row,selected);
-                var queue=Btn("",()=>app.QueueNext(row.Pad),"plus",Clear,Muted,"Queue next");
-                Ui.Show(queue,row.Role!="Bed");
-                Add(panel,Split(Col(Loc.Raw(SetPadName(row.Pad),14,Ink,true),Loc.Raw(detail,12,Muted)),queue),8);
+                string sound=SetPadName(row.Pad);
+                var queue=Btn("",()=>app.QueueNext(row.Pad),"plus",Clear,Muted);
+                string action=Loc.Text("Queue next")+" · "+sound;
+                Loc.RawAction(queue,action,action);
+                Ui.Show(queue,false);
+                if(row.Role!="Bed")additions.Add(queue);
+                Add(panel,Split(Col(Loc.Raw(sound,14,Ink,true),Loc.Raw(detail,12,Muted)),queue),8);
             }
             Add(panel,shortcuts,16);
             Add(panel,Note("Rehearsal skips the bed and live voices. Finish jumps to the outro. Closing this panel keeps playback running.",Muted,12));
             long anchor(){return setTempo==view.Bpm&&app.SetlistClock-setlistTaps.Last<30000?setlistTaps.Last:-1;}
             var rehearse=Btn("Rehearse",()=>app.StartSetlist(view,true,anchor()),"phones",LilacDim,Lilac);
             var live=Btn("Live",()=>{if(CanSend())app.StartSetlist(view,false,anchor());},"mic",Mint,MintInk);
-            Footer(Pair(rehearse,live));
-            int last=-1,after=-1;
+            // While scrolling a long request list keep the next sound visible.
+            // Never replace a transport button with Live under a second click.
+            var launch=Pair(rehearse,live);
+            var next=Loc.Raw("",14,Ink,true);var details=Loc.Raw("",12,Muted);
+            var readout=Col(next,Space(details,0,4));
+            Footer(Col(launch,readout));
+            SetCue last=null;bool? offering=null,running=null;string language="";
+            int after=-1;
             panelTick=()=>{
                 bool playing=app.ActiveSetlist!=null;
                 var active=app.ActiveSetlist??view;
                 choose.IsEnabled=edit.IsEnabled=tempo.IsEnabled=grid.IsEnabled=shortcuts.IsEnabled=!playing;
                 checkSounds.IsEnabled=rehearse.IsEnabled=live.IsEnabled=!playing;
-                skip.IsEnabled=playing&&app.CurrentTrack>0;
-                finish.IsEnabled=stopSet.IsEnabled=playing;
-                clearQueue.IsEnabled=app.QueueSize>0;
-                stage.Text=playing?app.PerformanceTitle:"Ready";
+                if(running!=playing){
+                    running=playing;
+                    Ui.Show(chooser,!playing);Ui.Show(prep,!playing);Ui.Show(transport,playing);
+                    Ui.Show(mode,!playing);Ui.Show(launch,!playing);Ui.Show(readout,playing);
+                    Ui.Show(shortcuts,!playing);
+                    statusBox.Margin=new Thickness(0,playing?0:10,0,0);
+                }
+                skip.IsEnabled=app.CanSkipSetlist;
+                finish.IsEnabled=app.CanFinishSetlist;stopSet.IsEnabled=playing;
+                if(offering!=app.CanQueueSetlist){
+                    offering=app.CanQueueSetlist;
+                    Ui.Show(requests,offering.Value);
+                    foreach(var button in additions)Ui.Show(button,offering.Value);
+                }
+                Ui.Show(limit,app.CanFinishSetlist&&!app.CanQueueSetlist);
+                stage.Text=playing?PerformanceCaption(app.PerformanceTitle):Loc.Text("Ready");
                 queueCount.Text=app.QueueSize>0?app.QueueSize+" queued":"";
                 string seed=playing?app.CurrentSeed.ToString():active.FixedSeed?active.Seed.ToString():Loc.Text("Random");
-                mode.Text=Loc.Text(active.Order)+"   ·   "+active.Bpm+" BPM   ·   "+Loc.Text("Seed")+" "+seed;
-                if(app.CurrentTrack!=last){last=app.CurrentTrack;now.Text=last==0?active.Name:Loc.Text(app.CurrentRole)+" · "+SetPadName(last);}
-                if(app.NextTrack!=after){after=app.NextTrack;next.Text=after==0?"":Loc.Text("Next")+" · "+SetPadName(after);}
-                Ui.Show(next,after>0);
+                var timing=playing?details:mode;
+                timing.Text=Loc.Text(active.Order)+"   ·   "+active.Bpm+" BPM   ·   "+Loc.Text("Seed")+" "+seed;
+                if(after!=app.NextTrack||language!=Loc.Current){
+                    after=app.NextTrack;
+                    next.Text=after==0?"":Loc.Text("Next sound")+" · "+SetPadName(after);
+                    Ui.Show(next,after>0);
+                }
+                if(last!=app.CurrentSetCue||language!=Loc.Current){
+                    language=Loc.Current;last=app.CurrentSetCue;
+                    now.Text=last==null?active.Name:Loc.Text(last.Role)+(last.Loops>1?" ×"+last.Loops:"")+" · "+SetPadName(last.Id);
+                    if(last!=null)Ui.Announce(now);
+                }
+                upcoming.Update();
             };
             panelTick();
         }

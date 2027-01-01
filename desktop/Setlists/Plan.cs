@@ -123,6 +123,17 @@ namespace Relay
             return result;
         }
 
+        // A live loop plays the full first selection, then resumes after the
+        // blended head on each wrap. Rehearsal instead uses separate one-shots.
+        internal static long PlayLengthMs(Pad pad,int loops)
+        {
+            int start,count;
+            long frames=Media.SelectionFrames(pad,(long)Math.Round(pad.Duration*Media.Hz),out start,out count);
+            long overlap=Math.Min(frames/2,(long)Math.Round((float)pad.LoopCrossfadeMs*(Media.Hz/1000d),MidpointRounding.AwayFromZero));
+            long total=frames+(loops-1)*(frames-overlap);
+            return Math.Max(25,(long)Math.Round(total*1000d/Media.Hz));
+        }
+
         internal static long Snap(long earliest,long anchor,int bpm,int beats)
         {
             if(beats<=0)return earliest;

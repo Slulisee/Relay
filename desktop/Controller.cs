@@ -14,7 +14,7 @@ namespace Relay
 {
     public partial class Controller
     {
-        internal const string ReleaseVersion="0.10.2";
+        internal const string ReleaseVersion="0.11.0";
         public static string[] Effects=Media.Names;
         internal string Root;
         Media media;

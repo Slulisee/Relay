@@ -7,6 +7,25 @@ using System.Collections.Generic;
 
 namespace Relay
 {
+    // Capture only the rack selected for timbre voices. A stored rack used
+    // exclusively by Rack only must never affect Clean or a lab comparison.
+    internal sealed class LabRack
+    {
+        readonly bool enabled;
+        readonly string data;
+        internal readonly string Patch;
+        internal bool Invalid=>enabled&&Patch=="-";
+        internal const string Error="The active rack is invalid. Repair it or turn it off in Voice rack.";
+        internal LabRack(Settings settings){
+            enabled=settings.RackEnabled;
+            data=settings.RackData;
+            Patch=RackPatch.ForVoice(settings,21); // Same routing for IDs 21–24.
+        }
+        internal bool Matches(Settings settings){
+            return enabled==settings.RackEnabled&&(!enabled||data==settings.RackData);
+        }
+    }
+
     internal sealed class LabControls
     {
         public int Id=21;
@@ -104,16 +123,23 @@ namespace Relay
             cancel.ThrowIfCancellationRequested();
             return mono;
         }
-        internal static CallerResult[] Render(Media media,Pad pad,LabControls controls,bool cuda,CancellationToken cancel,OfflineWork work,string profileRoot=null,bool detailedPitch=false){
+        internal static CallerResult[] Render(Media media,Pad pad,LabControls controls,bool cuda,CancellationToken cancel,OfflineWork work,string profileRoot=null,bool detailedPitch=false,LabRack rack=null){
             work.Checkpoint(cancel);
             var options=controls.Options();
-            var source=Source(media,pad,cancel);
+            if(rack!=null&&rack.Invalid)throw new InvalidDataException(LabRack.Error);
             bool useDetail=detailedPitch&&Math.Abs(controls.Pitch*controls.Amount)>.015;
+            var source=Source(media,pad,cancel);
             var results=new CallerResult[3];
             double target=-23;
             for(int k=0;k<3;k++){
                 work.Checkpoint(cancel);
                 var mono=k==0?source:(float[])source.Clone();
+                // Only Timbre includes the applied rack. The dedicated offline
+                // pitch renderer has no pre/post rack stage.
+                if(k==2&&!useDetail&&rack!=null&&rack.Patch!="-"){
+                    options.RackEnabled=true;
+                    options.RackData=rack.Patch;
+                }
                 if(k>0)CallerRenderer.Voice(mono,k==1?0:controls.Id,options,cancel,k==2&&cuda,profileRoot,useDetail);
                 string suffix=" · "+(k==0?"Clean":k==1?"Pitch":Controller.Voices[controls.Id]);
                 var p=new Pad{Name=Media.SafeName(pad.Name.Substring(0,Math.Min(128-suffix.Length,pad.Name.Length))+suffix),
@@ -140,7 +166,8 @@ namespace Relay
     {
         internal Task<CallerResult[]> CompareVoices(Pad source,LabControls lab,bool cuda,CancellationToken cancel,bool detailedPitch=false){
             var copy=source.Clone();var options=lab.Clone();
-            return Task.Run(()=>VoiceCompare.Render(media,copy,options,cuda,cancel,Offline,Root,detailedPitch),cancel);
+            var rack=new LabRack(Settings);
+            return Task.Run(()=>VoiceCompare.Render(media,copy,options,cuda,cancel,Offline,Root,detailedPitch,rack),cancel);
         }
         static string LabKey(int id,string sha){
             if(id<21||id>24||id==24&&!VoicePackage.ValidDigest(sha))
@@ -160,6 +187,7 @@ namespace Relay
         }
         internal bool ApplyLab(LabControls lab){
             if(!lab.Valid()||!CanUseMic||closing||connecting||!State.Attached||State.Muted||!State.Armed||Settings.Channel==0||RouteKey()!=connectedRoute)return false;
+            if(new LabRack(Settings).Invalid)return false;
             Settings.Pitch=lab.Pitch;Settings.Tone=lab.Tone;Settings.Amount=lab.Amount;Settings.Room=lab.Room;
             Settings.VoiceLock=lab.Lock;Settings.VoiceFormant=lab.Formant;Settings.VoiceStudio=lab.Studio;
             Voice(lab.Id);

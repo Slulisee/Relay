@@ -2,7 +2,7 @@
 
 Relay permet de déclencher des sons et de transformer votre voix. Pour commencer, un casque suffit. Pour envoyer le résultat à une application de discussion, utilisez Voicemeeter Potato ou un câble audio virtuel.
 
-[Télécharger pour Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.10.2) · [Manuel en anglais](Handbook.md) · [Accueil](../README.md)
+[Télécharger pour Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.11.0) · [Manuel en anglais](Handbook.md) · [Accueil](../README.md)
 
 ## Installation
 
@@ -31,7 +31,7 @@ Si les deux canaux portent le même micro, choisissez le canal gauche. En cas d�
 
 **Tout arrêter** interrompt les sons. Le micro peut rester audible. Pour un échange privé, coupez le micro sur le matériel ou sur le bus principal B1 de Potato. Une capture du son du bureau peut inclure les aperçus au casque.
 
-## Clavier dans Relay 0.10.2
+## Clavier dans Relay 0.11.0
 
 Appuyez sur **Ctrl+K**, tapez quelques lettres puis appuyez sur **↓**. **Début** et **Fin** permettent de rejoindre le premier et le dernier pad. Les touches **Page précédente** et **Page suivante** changent de page. Si vous partez du bouton casque, vous restez en préécoute. Si le bouton est entièrement hors de vue, une première pression sur **Entrée** ou **Espace** le fait réapparaître en silence.
 
@@ -45,7 +45,11 @@ Après le jumelage, touchez **Raccourcis**. Choisissez jusqu’à six sons et to
 
 ## Relay 0.9.9
 
-Dans le **Labo vocal**, choisissez un enregistrement et modifiez la hauteur. **Hauteur détaillée** est activée par défaut pour mieux préserver les fins de mots et les sons « s ». Désactivez cette option et relancez le rendu pour écouter l’effet rapide utilisé en direct. **Appliquer en direct** utilise toujours cet effet rapide.
+Dans le **Labo vocal**, choisissez un enregistrement et modifiez la hauteur. Le premier rendu utilise l’effet du direct. La piste traitée inclut le rack activé pour les autres voix. Pour enregistrer un extrait hors ligne sans le rack, activez **Hauteur détaillée** et relancez le rendu.
+
+## Piloter une liste depuis le téléphone
+
+Démarrez la liste sur le PC. Le téléphone montre le titre en cours et le suivant. **Passer** avance au prochain titre. **Finir** lance la conclusion ou termine la liste si elle n’en a pas. **Arrêter** sous les titres arrête uniquement la liste. **Casque seul** indique une écoute locale. Pour envoyer le son vers B1, vérifiez que le téléphone affiche **B1 actif**.
 
 ## Relay 0.9.8
 

@@ -10,33 +10,49 @@ namespace Relay
         sealed class Performance
         {
             internal Setlist List;
-            internal bool Private,First=true,Finishing,Reserved,Waiting,SuppressVoice;
-            internal int Generation,PreviewStamp,At,Queued,Seed,BedPad,CurrentToken,BedToken;
+            internal bool Private,First=true,Finishing,Reserved,Waiting,Advancing,SuppressVoice;
+            internal int Token,Generation,PreviewStamp,At,Queued,Seed,BedPad,CurrentToken,BedToken;
             internal long Anchor,Due,Until,Requested;
             internal List<SetCue> Plan;
             internal SetCue Current;
             internal SceneRun Main,Bed;
-            internal readonly Queue<SetCue> Next=new Queue<SetCue>();
+            internal readonly List<SetCue> Next=new List<SetCue>();
+            // A count-in commits the opener. Requests follow it even when
+            // received before the first sound. The UI and player share this rule.
+            internal SetCue Pending => !First&&Next.Count>0?Next[0]:At<Plan.Count?Plan[At]:null;
         }
         Performance performance;
         DispatcherTimer setTimer;
+        int setlistSequence;
+        internal int ActiveSetlistToken => performance?.Token??0;
+        internal int SetlistOrderRevision {get;private set;}
+        internal bool CanSkipSetlist => performance!=null&&!performance.First&&!performance.Reserved&&
+            !performance.Waiting&&!performance.Advancing;
+        internal bool CanFinishSetlist => performance!=null&&!performance.Finishing&&
+            performance.Current?.Role!="Outro"&&!(performance.First&&performance.Pending?.Role=="Outro");
+        internal bool CanQueueSetlist => CanFinishSetlist&&performance.Queued<SetPlanner.MaxQueue;
         internal long SetlistClock {get{return time.ElapsedMilliseconds;}}
         internal bool PrivateSetlist {get{return performance!=null&&performance.Private;}}
         internal Setlist ActiveSetlist {get{return performance?.List;}}
-        internal int CurrentTrack {get{return performance?.Current?.Id??0;}}
-        internal string CurrentRole {get{return performance?.Current?.Role??"";}}
+        internal SetCue CurrentSetCue => performance==null||performance.Reserved?null:performance.Current;
+        internal int CurrentTrack => CurrentSetCue?.Id??0;
+        internal string CurrentRole => CurrentSetCue?.Role??"";
         internal int QueueSize {get{return performance?.Next.Count??0;}}
         internal int CurrentSeed {get{return performance?.Seed??0;}}
         internal long SetlistTarget {get{return performance?.Due??0;}}
         internal long SetlistElapsed {get{return performance==null||performance.First?0:Math.Max(0,SetlistClock-performance.Requested);}}
-        internal int NextTrack
+        internal int NextTrack => performance?.Pending?.Id??0;
+        internal int UpcomingCount => performance==null?0:performance.Next.Count+performance.Plan.Count-performance.At;
+        // These are the already drawn takes, not a second shuffle. Each entry
+        // has its own identity, including repeated requests for the same pad.
+        internal IEnumerable<SetCue> UpcomingSetlist()
         {
-            get{
-                var s=performance;
-                if(s==null)return 0;
-                if(s.Next.Count>0)return s.Next.Peek().Id;
-                return s.At<s.Plan.Count?s.Plan[s.At].Id:0;
-            }
+            var run=performance;
+            if(run==null)yield break;
+            int at=run.At;
+            if(run.First&&at<run.Plan.Count)yield return run.Plan[at++];
+            foreach(var item in run.Next)yield return item;
+            for(;at<run.Plan.Count;at++)yield return run.Plan[at];
         }
         internal string PerformanceTitle
         {
@@ -123,13 +139,14 @@ namespace Relay
             int seed=plan.FixedSeed?plan.Seed:rng.Next();
             var order=SetPlanner.Build(plan,seed,preview);
             long now=SetlistClock;
+            setlistSequence=setlistSequence==Int32.MaxValue?1:setlistSequence+1;
             var run=new Performance{
-                List=plan.Copy(),Plan=order,Private=preview,Seed=seed,
+                Token=setlistSequence,List=plan.Copy(),Plan=order,Private=preview,Seed=seed,
                 Generation=revision,PreviewStamp=previewSeq,Anchor=tap>=0&&tap<=now?tap:now,
                 BedPad=preview?0:plan.Tracks.FirstOrDefault(x=>x.Role=="Bed")?.Pad??0
             };
             run.Due=SetPlanner.First(now,run.Anchor,run.List);
-            performance=run;
+            performance=run;SetlistOrderRevision++;
             if(setTimer==null)
             {
                 setTimer=new DispatcherTimer(DispatcherPriority.Input);
@@ -147,27 +164,47 @@ namespace Relay
         internal bool QueueNext(int id)
         {
             var run=performance;
-            if(run==null||run.Finishing||run.Current?.Role=="Outro"){Message("Start a setlist before queuing a pad.");return false;}
+            if(run==null){Message("Start a setlist before queuing a pad.");return false;}
+            if(!CanFinishSetlist){Message("The setlist is ending.");return false;}
             if(run.Queued>=SetPlanner.MaxQueue){Message("This run has reached its queue limit.");return false;}
             if(id==run.BedPad){Message("Choose a separate pad for the bed.");return false;}
             if(!SetRoute(run.Private)||!Pads.Any(p=>p.Id==id&&!p.Missing)){Message("Choose a playable pad.");return false;}
-            run.Next.Enqueue(new SetCue(id));run.Queued++;
-            Meters?.Invoke();return true;
+            run.Next.Add(new SetCue(id));run.Queued++;
+            QueueChanged();return true;
         }
-        internal void ClearNext(){performance?.Next.Clear();Meters?.Invoke();}
+        void QueueChanged(){SetlistOrderRevision++;Meters?.Invoke();}
+        internal bool MoveQueued(SetCue entry,int step)
+        {
+            var queue=performance?.Next;
+            if(queue==null||(step!=-1&&step!=1))return false;
+            int from=queue.IndexOf(entry),to=from+step;
+            if(from<0||to<0||to>=queue.Count)return false;
+            queue[from]=queue[to];queue[to]=entry;
+            QueueChanged();return true;
+        }
+        internal bool RemoveQueued(SetCue entry)
+        {
+            if(performance?.Next.Remove(entry)!=true)return false;
+            QueueChanged();return true;
+        }
+        internal void ClearNext()
+        {
+            if(QueueSize==0)return;
+            performance.Next.Clear();QueueChanged();
+        }
         internal void AdvanceSetlist(bool outro)
         {
             var run=performance;if(run==null)return;
             if(outro)
             {
-                if(run.Current?.Role=="Outro"){CancelSetlist();return;}
-                run.Finishing=true;run.Next.Clear();
+                if(!CanFinishSetlist)return;
+                run.Finishing=true;run.Next.Clear();SetlistOrderRevision++;
                 while(run.At<run.Plan.Count&&run.Plan[run.At].Role!="Outro")run.At++;
                 if(run.At==run.Plan.Count){CancelSetlist();return;}
             }
-            else if(run.First||run.Waiting)return;
-            if(run.First)return;
-            run.Waiting=false;
+            else if(!CanSkipSetlist)return;
+            if(run.First){Meters?.Invoke();return;}
+            run.Waiting=false;run.Advancing=true;
             long now=SetlistClock;
             run.Until=run.Due=SetPlanner.Snap(now+1,run.Anchor,run.List.Bpm,run.List.GridBeats);
             SetWake(run,run.Due);Meters?.Invoke();
@@ -176,7 +213,7 @@ namespace Relay
         {
             var run=performance;
             if(run==null)return;
-            performance=null;setTimer.Stop();run.Next.Clear();
+            performance=null;SetlistOrderRevision++;setTimer.Stop();run.Next.Clear();
             if(bulkStop)
             {
                 run.Main?.Tokens.Clear();run.Bed?.Tokens.Clear();
@@ -239,8 +276,7 @@ namespace Relay
                 }
                 CountPlayed(main);if(bed!=null){CountPlayed(bed);s.BedToken=0;}
                 s.Waiting=false;
-                double length=Media.Seconds(main.Pad)*1000*s.Current.Loops;
-                s.Until=main.Time+Math.Max(25,(long)Math.Round(length));
+                s.Until=main.Time+SetPlanner.PlayLengthMs(main.Pad,s.Current.Loops);
                 s.Due=SetPlanner.Snap(s.Until,s.Anchor,s.List.Bpm,s.List.GridBeats);
                 SetWake(s,s.Until);Meters?.Invoke();return;
             }
@@ -254,9 +290,10 @@ namespace Relay
             if(!s.First&&NextTrack==0){CancelSetlist();return;}
             if(now<s.Due){SetWake(s,s.Due);return;}
             if(now-s.Due>250){FailSet("A scheduled start was late. Setlist stopped.");return;}
-            if(s.Next.Count>0&&!s.First)s.Current=s.Next.Dequeue();
-            else if(s.At<s.Plan.Count)s.Current=s.Plan[s.At++];
-            else{CancelSetlist();return;}
+            s.Current=s.Pending;
+            if(s.Current==null){CancelSetlist();return;}
+            if(s.Current.Role=="Queue")s.Next.RemoveAt(0);else s.At++;
+            s.Advancing=false;SetlistOrderRevision++;
             if(s.Current.Role=="Outro"&&s.Bed!=null){ReleaseSceneSounds(s.Bed);s.Bed=null;s.BedToken=0;}
             if(s.First&&s.BedPad>0&&s.Current.Role!="Outro"&&!StartLayer(s,s.BedPad,true,true))return;
             s.First=false;s.Reserved=false;s.Waiting=true;s.Requested=now;

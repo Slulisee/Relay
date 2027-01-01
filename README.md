@@ -4,13 +4,13 @@
 
 A free Windows soundboard and live voice changer. Preview a clip in your headphones, perform it through your chat mic, and get back to a clean voice with one key. No account, subscription or cloud processing.
 
-**[Download the Windows x64 preview](https://github.com/Slulisee/Relay/releases/tag/v0.10.2)** · [Installation and handbook](docs/Handbook.md) · [What's been tested](docs/Testing.md) · [MIT license](LICENSE)
+**[Download the Windows x64 preview](https://github.com/Slulisee/Relay/releases/tag/v0.11.0)** · [Installation and handbook](docs/Handbook.md) · [What's been tested](docs/Testing.md) · [MIT license](LICENSE)
 
 ![Relay's eight starter pads in the Paper theme, rendered in the offline test harness](docs/images/board.png)
 
 ## First sound in headphones
 
-1. Get **RelaySetup.exe** from [Releases](https://github.com/Slulisee/Relay/releases/tag/v0.10.2) and choose **Install Relay**. The installer follows Windows and has a four-language selector. The preview is unsigned. Checksums and a portable ZIP are included with the release.
+1. Get **RelaySetup.exe** from [Releases](https://github.com/Slulisee/Relay/releases/tag/v0.11.0) and choose **Install Relay**. The installer follows Windows and has a four-language selector. The preview is unsigned. Checksums and a portable ZIP are included with the release.
 2. Open **Audio setup → Windows audio**. Choose headphones for the monitor and leave the broadcast output empty. Click **Connect** in the panel.
 3. Click the **headphones** on Glass ping. You should hear a short cue locally. Use **Enable Local** to play the board without a broadcast device.
 
@@ -26,7 +26,15 @@ A free Windows soundboard and live voice changer. Preview a clip in your headpho
 
 Press **F1 → Soundcheck** and run **Check microphone**. If the correct side appears, confirm it. Enable the output only when ready. An ordinary pad press now sends audio. The headphones button remains local. **Stop sounds** stops clips, **Clean** removes voice processing. Use a hardware or mixer master mute for privacy because the original Potato mic can return on disconnect.
 
-## New in 0.10.2
+## New in 0.11.0
+
+**Run a set from your phone.** Start a [setlist](docs/Setlists.md) on the PC. Your [phone](docs/Remote.md#run-a-set-from-your-phone) shows what’s playing and what follows. Skip a cue, finish with the outro or stop just the set. Edit repeated requests individually on the desktop, even when two of them use the same sound.
+
+**Hear the live effect before you switch.** [Voice lab](docs/Voices.md#compare-a-recording-in-voice-lab) now starts with the live pitch effect and your enabled rack on the Timbre track. Detailed pitch remains available for offline clips.
+
+**See what a tap will do.** A playing pad shows its next action on both screens. The phone distinguishes B1, a selected Windows output, headphones and simulation.
+
+## 0.10.2
 
 **Keep your edits under control.** If the library is busy, a failed save can no longer remove a watched folder or change a saved effects rack, speech template or pronunciation the next time you save something else. Both pronunciation fields stay filled so you can retry.
 
@@ -42,13 +50,13 @@ The editor now fits shorter windows, and voice buttons report their state to Win
 
 ## 0.10.0
 
-**Put six sounds under your thumb.** Open [Phone remote](https://github.com/Slulisee/Relay/blob/v0.10.2/docs/Handbook.md#phone-remote) on the PC. After pairing, tap [Quick pads](https://github.com/Slulisee/Relay/blob/v0.10.2/docs/Remote.md#quick-pads) on your phone. Choose sounds from across the library without playing them. Stop and Mute stay within reach, even while you hold a sound with another finger.
+**Put six sounds under your thumb.** Open [Phone remote](https://github.com/Slulisee/Relay/blob/v0.11.0/docs/Handbook.md#phone-remote) on the PC. After pairing, tap [Quick pads](https://github.com/Slulisee/Relay/blob/v0.11.0/docs/Remote.md#quick-pads) on your phone. Choose sounds from across the library without playing them. Stop and Mute stay within reach, even while you hold a sound with another finger.
 
 ![Six Quick pads in landscape with the microphone voice, Clean, Mute and Stop sounds](docs/images/quick-landscape.png)
 
 ## 0.9.9
 
-**Keep the last syllable.** Choose a recording in **Voice studio → Voice lab**, move Pitch and select **Render**. The new [Detailed pitch switch](https://github.com/Slulisee/Relay/blob/main/docs/Voices.md#compare-a-recording-in-voice-lab) helps preserve short endings and high “s” sounds when you make a voice pad. Turn it off and render again to hear the fast effect used on the live microphone.
+**Keep the last syllable.** Choose a recording in **Voice studio → Voice lab**, move Pitch and select **Render**. The new [Detailed pitch switch](https://github.com/Slulisee/Relay/blob/main/docs/Voices.md#compare-a-recording-in-voice-lab) helps preserve short endings and high “s” sounds when you make a voice pad. As of 0.11.0, turn this option on explicitly to try it.
 
 Pitch-guided studio also tracks notes more reliably when a higher harmonic dominates the recording. [See the tests and remaining limitations](https://github.com/Slulisee/Relay/blob/main/docs/Testing.md#099-detailed-pitch).
 

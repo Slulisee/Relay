@@ -78,6 +78,7 @@ if($LASTEXITCODE){throw 'Mix snapshot tests failed'}
 & "$root\tests\SoundcheckTests.ps1"
 & "$root\tests\SpeechLevelTests.ps1"
 & "$root\tests\SetlistTests.ps1"
+& "$root\tests\BoardActionsTests.ps1"
 & "$root\tests\PadPlaybackTests.ps1" -Config Release
 & "$root\tests\RouteCheckTests.ps1" -Config Release
 & "$root\tests\VoiceLabTests.ps1"

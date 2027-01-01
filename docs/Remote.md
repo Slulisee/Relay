@@ -2,6 +2,16 @@
 
 Relay has two independent switches. **Pair a phone** opens an encrypted connection on one private network address. **Start bridge** is for a browser on the PC, Stream Deck or [Android over USB](#android-over-usb). Both start off every time. Neither can connect your audio devices, unmute or arm the output.
 
+## Run a set from your phone
+
+Pair the phone first. To try the controls privately, choose a headphones-only route and keep the volume low. Enable local playback, open **Setlists** on the PC and start a list with **Live**. See [the full walkthrough](Handbook.md#run-a-set-from-your-phone).
+
+![Phone preview with an active setlist, two requests and pad actions](images/set-phone.png)
+
+The two lines below the voice shortcuts show the current and next sounds. If you have requested two extra sounds, **+2** appears beside the next one. **Skip** moves ahead. **Finish** takes the outro if you have one. **Stop set** ends the setlist, including its bed. A sound you started separately can keep playing. The bottom **Stop sounds** control stops all sounds.
+
+The phone shows **Headphones only**, **B1 active**, **Output active** or **Simulation** while enabled. A mute, disconnected route or audio error takes priority. A pad displays its next action while it plays. **Wait** means a one-shot is still running. **Toggle** switches each paused copy to playing and each running copy to paused.
+
 ## Recover a voice
 
 If the voice field says **Speech muted** or **Radio fallback**, open **Mic voice** and select the effect again. **Clean** sends your normal voice when live. The warning applies to speech. Use **Stop** to end playing sounds.
@@ -100,6 +110,12 @@ The [listener](../desktop/Remote/Phone.cs) accepts clients on the selected priva
 The browser requests 24 pads at a time with zero-based `X-Relay-Page`. The optional `X-Relay-Search` header contains a URL-encoded name fragment up to 64 decoded characters. The result includes a Boolean `more`. Existing local integrations can omit both headers to keep the original full state.
 
 For Quick pads, an authenticated `GET /v1/state` may include `X-Relay-Pads` with one to six unique positive decimal pad IDs separated by commas, such as `17,4,91`. Omit leading zeros, spaces and signs. Omit the page or set it to zero. Leave search empty. The response includes the requested pads in order, omits deleted IDs and sets `more` to false. The browser maps IDs back to their original slots. This request never starts playback.
+
+## Reading performance state
+
+The authenticated state includes an `output` category (`headphones`, `b1`, `output`, `simulation`, `disconnected` or `fault`). Always check `armed`, `muted`, `stripMuted` and `padsOnly` before enabling buttons. A pad’s `action` describes its playback mode. Other rules such as a cooldown still apply.
+
+`transport` is null outside an enabled, non-private setlist. During a performance it contains the current and next pad names, queued request count, stage, Skip and Finish availability and an opaque `id`. Send an authenticated POST to `/v1/set/skip?id=…`, `/v1/set/finish?id=…` or `/v1/set/stop?id=…` with that exact ID. A changed order, a new cue or a replacement run can return 409. Refresh state and let the performer decide. Never retry a tap automatically. Rehearsals expose no setlist transport. The bridge has no command to start a setlist.
 
 ## Verify
 

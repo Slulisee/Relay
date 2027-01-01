@@ -1,6 +1,6 @@
 # Build, tests and remaining work
 
-Relay 0.10.2 is a **Windows x64 preview**. The results below describe individual runs. The default build tests use generated audio. Hardware checks are separate.
+Relay 0.11.0 is a **Windows x64 preview**. The results below describe individual runs. The default build tests use generated audio. Hardware checks are separate.
 
 ## Build from a checkout
 
@@ -34,6 +34,12 @@ Run `.\tests\StorageFaultTests.ps1` from the project root. [CheckTransitions](..
 * Retry successfully and check the original media hash and next pad ID. Changing only the release marker to 0.9.3 and reopening twice must leave the snapshot count unchanged.
 
 For a separate [restore check](Handbook.md#restore-a-library-snapshot), use a disposable library created by the older release. Open it with the newer build, then copy the automatic snapshot and matching media to a fresh test directory. Reopen that copy with the older release and compare the boards, settings and media hashes with the originals. The database integrity check alone cannot verify the audio files.
+
+## 0.11.0 Performance controls and voice previews
+
+- [Phone tests](../tests/PhoneTests.cs) use an encrypted loopback connection to a simulated engine. They request the same cue twice, reject obsolete snapshots, enter the outro and guard replacement runs. [Browser checks](../tests/PhoneWeb.cjs) exercise the served page with touch input, long titles, overlapping search results, all four languages and a 320-pixel viewport. See [how to run them](Remote.md#verify).
+- [Desktop pad checks](../tests/BoardActionsTests.cs) cover next actions, pause state, accessibility text and compact layout. [Setlist tests](../tests/SetlistTests.cs) cover individual requests, chosen takes and loop overlaps.
+- [Voice lab](../tests/VoiceLabTests.cs) compares the Timbre render to the live algorithm with an enabled rack. These are sample and control tests. Physical phone browsers, listener judgments, real call processing and hardware timing need separate checks.
 
 ## 0.10.2 Save errors and accessible controls
 

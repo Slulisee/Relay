@@ -38,6 +38,88 @@ namespace Relay
             Dispatcher.Run();
             return result;
         }
+        static void TrainProfile(Media media){
+            var files=new string[2];
+            for(int j=0;j<2;j++){
+                var samples=new float[4*48000*2];
+                for(int i=0;i<samples.Length/2;i++){
+                    double t=i/48000d,p=2*Math.PI*(144*t+1.7*Math.Sin(5.1*t));
+                    samples[i*2]=samples[i*2+1]=(float)((.65+.22*Math.Sin(8.7*t))*
+                        ((j==0?.36:.21)*Math.Sin(p)+.14*Math.Sin(3*p)+(j==0?.17:.38)*Math.Sin(12*p)+.09*Math.Sin(18*p)+.05*Math.Sin(29*p)));
+                }
+                files[j]=media.Temp(".wav");
+                media.Export(media.Store(samples,"Phrase "+j,"Favorites",""),files[j]);
+            }
+            string profile=Path.Combine(media.Root,"Profiles","Active.rvcprofile");
+            Directory.CreateDirectory(Path.GetDirectoryName(profile));
+            string worker=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"RelayNeural.exe");
+            string args="--train \""+files[0]+"\" \""+files[1]+"\" \""+profile+"\"";
+            using(var process=Process.Start(new ProcessStartInfo(worker,args){UseShellExecute=false,CreateNoWindow=true})){
+                if(!process.WaitForExit(30000)){process.Kill();throw new TimeoutException("Profile training timed out");}
+                Check(process.ExitCode==0&&File.Exists(profile),"Personal model trained from generated inputs in the isolated library");
+            }
+        }
+        // Loudness matching changes the common gain. Compare waveform shape
+        // after removing that one scalar, retaining polarity and sample timing.
+        static bool Aligned(float[] a,float[] b){
+            if(a.Length!=b.Length)return false;
+            double aa=0,ab=0,bb=0;
+            for(int i=0;i<a.Length;i++){aa+=(double)a[i]*a[i];ab+=(double)a[i]*b[i];bb+=(double)b[i]*b[i];}
+            return aa>0&&bb>0&&ab/Math.Sqrt(aa*bb)>.99999999;
+        }
+        static async Task CheckRack(Media media,Pad pad,LabControls lab,CallerResult[] dry,CallerResult[] detail,bool cuda){
+            var s=app.Settings;
+            var token=CancellationToken.None;
+            string patch=RackPatch.Recipe(2).Encode();
+            s.RackData=patch;s.RackEnabled=true;
+            var request=app.CompareVoices(pad,lab,false,token);
+            s.RackData=RackPatch.Recipe(3).Encode();
+            var wet=await request;
+            var actual=media.Render(pad).Where((x,i)=>i%2==0).ToArray(); // Anti-phase fixture selects the left side.
+            var settings=lab.Options();settings.RackEnabled=true;settings.RackData=patch;
+            CallerRenderer.Voice(actual,lab.Id,settings,token,false,media.Root);
+            Check(Aligned(wet[2].Samples,actual.SelectMany(x=>new[]{x,x}).ToArray())&&!Aligned(wet[2].Samples,dry[2].Samples),
+                "Preview snapshots the selected pre/post rack before background rendering");
+            Check(Aligned(wet[0].Samples,dry[0].Samples)&&Aligned(wet[1].Samples,dry[1].Samples)&&
+                wet.Max(r=>r.Variant.Loudness)-wet.Min(r=>r.Variant.Loudness)<.20&&wet.All(r=>r.Variant.PeakDb<=-1.95),
+                "Clean and pitch references stay rack-free and all three are level matched");
+            s.RackData=patch;
+            var offline=await app.CompareVoices(pad,lab,false,token,true);
+            Check(offline.Zip(detail,(a,b)=>a.Samples.SequenceEqual(b.Samples)).All(x=>x),"Explicit detailed render bypasses the rack");
+            var zero=lab.Clone();zero.Pitch=0;
+            var plain=await app.CompareVoices(pad,zero,false,token,true);
+            s.RackEnabled=false;
+            var zeroDry=await app.CompareVoices(pad,zero,false,token);
+            s.RackEnabled=true;
+            Check(plain[0].Samples.SequenceEqual(plain[1].Samples)&&plain[2].Variant.Tags!="voice detail"&&
+                !Aligned(plain[2].Samples,zeroDry[2].Samples)&&
+                plain[2].Samples.SequenceEqual((await app.CompareVoices(pad,zero,false,token))[2].Samples),
+                "Zero pitch keeps both references clean and uses the rack even after detailed comparison");
+            if(cuda){
+                var gpu=await app.CompareVoices(pad,lab,true,token);
+                Check(Aligned(wet[2].Samples,gpu[2].Samples),"CUDA offline render includes the same rack");
+            }
+            s.RackData=null;
+            var implicitRack=await app.CompareVoices(pad,lab,false,token);
+            s.RackData=RackPatch.Recipe(0).Encode();
+            Check(implicitRack[2].Samples.SequenceEqual((await app.CompareVoices(pad,lab,false,token))[2].Samples),
+                "Empty enabled rack uses the same default as live");
+            s.RackData="1,0";
+            bool refused=false;
+            try{await app.CompareVoices(pad,lab,false,token);}catch(InvalidDataException e){refused=e.Message==LabRack.Error;}
+            Check(refused&&s.RackData=="1,0","Malformed active rack refused without changing settings");
+            s.RackEnabled=false;
+            Check(dry[2].Samples.SequenceEqual((await app.CompareVoices(pad,lab,false,token))[2].Samples),
+                "Disabled rack ignores stored data");
+            TrainProfile(media);
+            var personal=lab.Clone();personal.Id=24;
+            var custom=await app.CompareVoices(pad,personal,false,token);
+            s.RackData=patch;s.RackEnabled=true;
+            var customRack=await app.CompareVoices(pad,personal,false,token);
+            Check(!Aligned(custom[2].Samples,customRack[2].Samples)&&Aligned(custom[0].Samples,customRack[0].Samples)&&
+                Aligned(custom[1].Samples,customRack[1].Samples),"My timbre applies the rack only to the converted sample");
+            s.RackEnabled=false;s.RackData=null;
+        }
         static async Task Run(bool cuda){
             string root=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"fixture-"+Guid.NewGuid().ToString("N"));
             Environment.SetEnvironmentVariable("RELAY_DATA",root);
@@ -73,6 +155,7 @@ namespace Relay
                 studio[2].Variant.Tags=="voice detail"&&!studio[1].Samples.SequenceEqual(trio[1].Samples)&&
                 !studio[2].Samples.SequenceEqual(trio[2].Samples)&&!studio[2].Samples.SequenceEqual(studio[1].Samples),
                 "Detailed pitch reaches both offline branches at matched level");
+            await CheckRack(media,p,controls,trio,studio,cuda);
             if(cuda){
                 var gpu=await app.CompareVoices(p,controls,true,CancellationToken.None);
                 Check(trio[0].Samples.SequenceEqual(gpu[0].Samples)&&trio[1].Samples.SequenceEqual(gpu[1].Samples)&&
@@ -105,8 +188,11 @@ namespace Relay
             app.Settings.Channel=1;app.ApplySettings();
             Check(await app.ArmAsync(true),"Arm simulated B1 from desktop");
             await Wait(()=>app.State.Armed,"Synthetic host armed");
+            app.Settings.RackEnabled=true;app.Settings.RackData="1,0";
+            Check(!app.ApplyLab(controls)&&app.State.Voice==0,"Invalid rack cannot apply a live voice");
+            app.Settings.RackData=RackPatch.Recipe(2).Encode();
             Check(app.ApplyLab(controls),"Apply requested controls to simulated host");
-            await Wait(()=>app.State.Voice==22&&app.State.Neural==1,"New 9-field VOICE reaches isolated worker");
+            await Wait(()=>app.State.Voice==22&&app.State.Neural==1,"Live VOICE with rack reaches isolated worker");
             Check(!await app.Send("VOICE",22,1,0,"0.5","0.5",1,1,7),"Native host rejects invalid formant");
             Check(await app.Send("VOICE",1,1,0,"0.5","0.5",1),"Legacy 7-field VOICE accepted");
             Check(await app.Send("VOICE",0,1,0,"0.5","0.5"),"Legacy 6-field VOICE accepted");
@@ -116,6 +202,12 @@ namespace Relay
 
     public sealed partial class MainWindow
     {
+        static bool LabCaption(DependencyObject root,string label){
+            if(root is TextBlock text&&text.Text==label)return true;
+            for(int i=0;i<VisualTreeHelper.GetChildrenCount(root);i++)
+                if(LabCaption(VisualTreeHelper.GetChild(root,i),label))return true;
+            return false;
+        }
         static IEnumerable<Button> LabButtons(DependencyObject root){
             for(int i=0;i<VisualTreeHelper.GetChildrenCount(root);i++){
                 var child=VisualTreeHelper.GetChild(root,i);
@@ -146,16 +238,40 @@ namespace Relay
             ClosePanel();
             foreach(var language in new[]{"en","de","fr","es"}){
                 Loc.Select(this,language);
+                S.RackEnabled=true;S.RackData=RackPatch.Recipe(2).Encode();
                 ShowVoiceLab(new LabControls{Id=21,Pitch=4,Studio=true},app.Pads.First(x=>x.Id==2));frame();
                 string title=Loc.Text("Detailed pitch")+" · ";
-                press(title+Loc.Text("On"));frame();
+                string wet="Timbre uses the live voice and rack. Clean and Pitch skip the rack.";
+                string offline="Offline only. Detailed pitch preserves short endings and skips the rack.";
+                string dry="Timbre uses the live voice settings. The rack is off.";
+                foreach(string caption in new[]{wet,offline,dry,LabRack.Error,"The rack changed. Render again to hear it.",
+                    "Live uses fast pitch and your current rack settings."})
+                    if(language!="en"&&Loc.Text(caption)==caption)throw new Exception("Untranslated "+language+" "+caption);
+                VoiceLabTests.Check(button(title+Loc.Text("Off"))!=null&&LabCaption(openPanel,Loc.Text(wet)),
+                    "Voice lab opens in live mode with rack "+language);
                 press(Loc.Text("Render"));
                 await VoiceLabTests.Wait(()=>{frame();return button(Loc.Text("Blind test"))!=null;},
-                    "Existing fast pitch comparison "+language);
+                    "Live pitch comparison "+language);
                 press(title+Loc.Text("Off"));frame();
-                VoiceLabTests.Check(button(Loc.Text("Blind test"))==null&&button(title+Loc.Text("On"))!=null,
-                    "Changing pitch renderer clears stale variants "+language);
+                VoiceLabTests.Check(button(Loc.Text("Blind test"))==null&&button(title+Loc.Text("On"))!=null&&LabCaption(openPanel,Loc.Text(offline)),
+                    "Explicit offline pitch clears stale variants and explains rack exclusion "+language);
+                press(title+Loc.Text("On"));frame();
+                press(Loc.Text("Render"));
+                await VoiceLabTests.Wait(()=>{frame();return button(Loc.Text("Blind test"))!=null;},"Return to live rendering "+language);
+                S.RackEnabled=false;panelTick();frame();
+                VoiceLabTests.Check(button(Loc.Text("Blind test"))==null&&LabCaption(openPanel,Loc.Text(dry)),
+                    "Rack change clears stale variants "+language);
+                press(Loc.Text("Render"));
+                S.RackEnabled=true;panelTick();frame();
+                await VoiceLabTests.Wait(()=>{frame();return button(Loc.Text("Render")).IsEnabled;},
+                    "Render completes after a rack change "+language);
+                VoiceLabTests.Check(button(Loc.Text("Blind test"))==null&&LabCaption(openPanel,Loc.Text(wet)),
+                    "A superseded render cannot replace the new rack preview "+language);
+                S.RackEnabled=true;S.RackData="1,0";panelTick();frame();
+                VoiceLabTests.Check(!button(Loc.Text("Render")).IsEnabled&&LabCaption(openPanel,Loc.Text(LabRack.Error)),
+                    "Invalid rack blocks rendering with explanation "+language);
                 ClosePanel();
+                S.RackEnabled=false;S.RackData=null;
             }
             foreach(var language in new[]{"de","fr","es"}){
                 Loc.Select(this,language);OpenVoiceLab();frame();

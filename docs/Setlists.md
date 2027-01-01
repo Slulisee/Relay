@@ -38,7 +38,15 @@ Each saved list has 1–64 rows, 1–16 passes, and at most 512 planned plays in
 
 ## Queue and timing
 
-**Queue next** inserts sounds after the current item, in the order requested. Up to 32 additions are accepted per run. Use the + beside a listed track or search across boards. **Clear queue** removes pending additions. **Skip** advances to the next item. **Finish** drops the pending queue and remaining main section, and moves to the outro. Without an outro, it stops immediately. **Stop** in this panel releases the setlist's playback tokens. **Stop sounds** cancels all current sounds.
+During **Rehearse** or **Live**, **Up next** shows the next four planned entries plus every pending request, in playback order. The names reflect the actual shuffle and alternate takes. The footer keeps the next sound visible while you scroll. **Saved tracks** lists the original choices.
+
+1. Choose **+** beside a saved track to add its primary sound, or search across boards under **Queue next**. Requests play once each, after the current entry. During a count-in, the opening sound still plays first.
+2. Use the up and down arrows to move a request earlier or later. Use **×** to remove just that occurrence, even if you queued the same sound twice.
+3. Choose **Clear queue** to drop every pending request. The current sound and planned order continue. Edits apply only to this run. The limit is 32 additions per run, including requests you later remove.
+
+**Skip** advances to the next entry, respecting the beat grid. Wait for the next sound to start before skipping again. **Finish** clears requests and jumps to the outro, or stops immediately if there is no outro. During a count-in the outro replaces the opener at its scheduled time. **Stop** releases only this setlist's sounds. **Stop sounds** cancels all current sounds.
+
+A live loop with a [crossfade](PadMix.md) plays one full selection. Each repeat is shorter by the overlap, capped at half the selected length after speed changes. For example, three passes of a two-second clip with a 100 ms overlap take about 5.8 seconds before any wait for the next beat. Rehearsal plays three separate starts, so its timing can differ.
 
 Tap at least twice to set 40–240 BPM. Relay takes the median of up to six intervals. A pause longer than 1.6 seconds starts a new measurement. Tap and grid changes on the playback page apply to the next run. Change them in **Edit** and save for persistence.
 
@@ -48,4 +56,4 @@ Timing uses a monotonic Windows clock and a dispatcher timer. It is suitable for
 
 ## Checks
 
-Run `powershell -NoProfile -File .\tests\SetlistTests.ps1 -PlanOnly` for deterministic planning checks. After building the native Release engine, omit `-PlanOnly` for isolated tests with a synthetic signal. The suite needs local test pipes. It does not attach to Voicemeeter, a microphone, or speakers. The tests cover weighted bags, exclusion across 250 seeds, all supported tempos, talk delay, private playback, queue order, loops, independent playback, cancellation and restart. [Desktop UI checks](../tests/DesktopUiTests.cs) exercise the editor, alternate take picker, saved list, narrow layout and disconnected controls.
+Run `powershell -NoProfile -File .\tests\SetlistTests.ps1 -PlanOnly` for deterministic planning checks. After building the native Release engine, omit `-PlanOnly` for isolated tests with a synthetic signal. The suite needs local test pipes. It does not attach to Voicemeeter, a microphone, or speakers. The tests cover weighted bags, exclusion across 250 seeds, all supported tempos, talk delay, private playback, queue edits on repeated sounds, stale controls, translated queue labels in four languages, crossfaded loop timing, independent playback, cancellation and restart. [Desktop UI checks](../tests/DesktopUiTests.cs) exercise the editor, alternate take picker, saved list, narrow layout and disconnected controls.

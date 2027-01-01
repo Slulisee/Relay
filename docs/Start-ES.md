@@ -2,7 +2,7 @@
 
 Relay permite reproducir sonidos y cambiar tu voz. Para probarlo a solas basta con unos auriculares. Para enviar la mezcla al chat necesitas Voicemeeter Potato o un cable de audio virtual.
 
-[Descarga para Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.10.2) · [Manual en inglés](Handbook.md) · [Inicio](../README.md)
+[Descarga para Windows 11 x64](https://github.com/Slulisee/Relay/releases/tag/v0.11.0) · [Manual en inglés](Handbook.md) · [Inicio](../README.md)
 
 ## Instalación
 
@@ -31,7 +31,7 @@ Si ambos canales llevan la misma señal de micrófono, elige el canal izquierdo.
 
 **Parar sonidos** detiene los clips. El micrófono puede seguir abierto. Para tener privacidad, silencia el micrófono físico o la salida principal B1 de Potato. Si grabas el audio del escritorio, la grabación puede incluir las escuchas privadas.
 
-## Teclado en Relay 0.10.2
+## Teclado en Relay 0.11.0
 
 Pulsa **Ctrl+K**, escribe unas letras y pulsa **↓**. Con **Inicio** y **Fin** llegas al primer y al último pad. **RePág** y **AvPág** cambian de página. Si empiezas en el botón de auriculares, mantienes la escucha privada. Si el botón queda totalmente fuera de la vista, la primera pulsación de **Intro** o **Espacio** vuelve a mostrarlo en silencio.
 
@@ -45,7 +45,11 @@ Después de vincular el móvil, toca **Accesos**, elige hasta seis sonidos y pul
 
 ## Relay 0.9.9
 
-En el **Laboratorio de voz**, elige una grabación y cambia el tono. **Tono detallado** se activa de forma predeterminada para conservar mejor los finales de palabra y los sonidos de la «s». Desactívalo y vuelve a procesar la grabación para escuchar el efecto rápido. **Aplicar en vivo** siempre usa el efecto rápido.
+En el **Laboratorio de voz**, elige una grabación y cambia el tono. La primera comparación usa el efecto en vivo. La pista procesada incluye el rack activado para las otras voces. Para guardar un clip sin el rack, activa **Tono detallado** y vuelve a procesar la grabación.
+
+## Controlar una lista desde el móvil
+
+Inicia la lista en el PC. El móvil muestra la pista actual y la siguiente. **Saltar** avanza a la siguiente pista. **Finalizar** reproduce el cierre o termina la lista si no hay cierre. **Parar lista** detiene solo esa lista. **Solo auriculares** indica reproducción local. Para enviar el sonido a B1, comprueba que aparezca **B1 activo**.
 
 ## Relay 0.9.8
 

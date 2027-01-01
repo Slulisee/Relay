@@ -53,6 +53,8 @@ async function run(){
   assert.equal(nodes.get('status').textContent,'Mic strip muted');
   assert(nodes.get('voice').disabled&&nodes.get('pads').children[0].disabled);
   sandbox.display({...initial,stripMuted:true,padsOnly:true,armed:true});
+  assert.equal(nodes.get('status').textContent,'Sim · Pads only');
+  sandbox.display({...initial,simulated:false,output:'b1',stripMuted:true,padsOnly:true,armed:true});
   assert.equal(nodes.get('status').textContent,'B1 · Pads only');
   assert(nodes.get('voice').disabled&&!nodes.get('pads').children[0].disabled);
   sandbox.display(initial);

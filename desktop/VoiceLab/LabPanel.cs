@@ -34,8 +34,10 @@ namespace Relay
             var primary=new Grid();primary.Children.Add(compare);primary.Children.Add(cancel);
             Footer(Col(footer,Space(Pair(primary,stop),0,8)));
             Add(panel,body,0);
-            bool closed=false,cuda=false,detailedPitch=true;
+            bool closed=false,cuda=false,detailedPitch=false;
+            var rack=new LabRack(S);
             var detailRow=Col();
+            var renderMode=Note("",Muted,12);
             CancellationTokenSource running=null;
             CallerResult[] results=null;
             int[] order={0,1,2};
@@ -56,13 +58,19 @@ namespace Relay
             Action update=()=>{
                 var idle=running==null;
                 Ui.Show(compare,idle);Ui.Show(cancel,!idle);
-                compare.IsEnabled=source!=null&&idle;
+                compare.IsEnabled=source!=null&&idle&&!rack.Invalid;
                 cancel.IsEnabled=!idle;
                 save.IsEnabled=blind.IsEnabled=results!=null&&idle;
                 for(int i=0;i<3;i++)if(buttons[i]!=null)buttons[i].IsEnabled=results!=null&&Live.Attached&&idle;
-                live.IsEnabled=idle&&Live.Attached&&Live.Armed&&!Live.Muted&&S.Channel!=0;
+                live.IsEnabled=idle&&Live.Attached&&Live.Armed&&!Live.Muted&&S.Channel!=0&&!rack.Invalid;
                 bool pitched=Math.Abs(lab.Amount*lab.Pitch)>.015;
                 Ui.Show(detailRow,pitched);
+                bool offline=pitched&&detailedPitch;
+                renderMode.Text=rack.Invalid?LabRack.Error:offline?
+                    "Offline only. Detailed pitch preserves short endings and skips the rack.":
+                    rack.Patch!="-"?"Timbre uses the live voice and rack. Clean and Pitch skip the rack.":
+                    "Timbre uses the live voice settings. The rack is off.";
+                renderMode.Foreground=B(rack.Invalid?Red:offline?Gold:Mint);
                 header.Text="CPU live · "+VoiceDelay(Live.Rate,Live.Frames,pitched);
                 header.Foreground=B(VoiceCompare.PitchMayExceedBudget(Live.Rate,Live.Frames,pitched)?Gold:Lilac);
                 worker.Text=(Live.Neural==1?"Worker ready":Live.Neural==2?"Worker paused, reselect to retry":"Worker offline")+
@@ -73,6 +81,13 @@ namespace Relay
                 if(results!=null)app.StopPreview();
                 results=null;hidden=false;order=new[]{0,1,2};output.Children.Clear();
                 report("Render to compare the new settings.",Muted);update();
+            };
+            Func<bool> refreshRack=()=>{
+                if(rack.Matches(S))return false;
+                rack=new LabRack(S);
+                invalidate();
+                report("The rack changed. Render again to hear it.",Gold);
+                return true;
             };
             Func<string,bool,Func<CancellationToken,Task>,Task> run=async(title,cancellable,job)=>{
                 if(closed||running!=null)return;
@@ -87,6 +102,7 @@ namespace Relay
             panelCleanup=()=>{closed=true;running?.Cancel();app.StopPreview();};
             int oldRate=-1,oldFrames=-1,oldState=-1;
             panelTick=()=>{
+                refreshRack();
                 int state=(Live.Attached?1:0)+(Live.Armed?2:0)+(Live.Muted?4:0)+Live.Neural*8+(S.Channel>0?32:0)+(S.VoiceLock?64:0);
                 if(state!=oldState||Live.Rate!=oldRate||Live.Frames!=oldFrames){
                     oldState=state;oldRate=Live.Rate;oldFrames=Live.Frames;update();
@@ -120,16 +136,11 @@ namespace Relay
             Add(body,Switch("Pitch-guided studio",lab.Studio,x=>{lab.Studio=x;Ui.Show(formant,x);invalidate();}));
             Add(body,formant);Ui.Show(formant,lab.Studio);
             Add(body,Note("Studio estimates pitch to protect consonants and adjust vowel resonances. Zero aims to keep the original resonances after a pitch change.",Muted,12),4);
-            var detailHelp=Note("",Muted,12);
-            Action describePitch=()=>detailHelp.Text=Loc.Text(detailedPitch?
-                "Keeps short endings and high consonants in the recording. Apply live uses the fast pitch effect.":
-                "Matches the live pitch effect. Short endings may be cut off.");
             Add(detailRow,Switch("Detailed pitch",detailedPitch,on=>{
-                detailedPitch=on;describePitch();invalidate();
+                detailedPitch=on;invalidate();
             }),0);
-            Add(detailRow,detailHelp,4);
-            describePitch();
             Add(body,detailRow,6);
+            Add(body,renderMode,4);
             Add(body,output);
             Action redraw=null;
             redraw=()=>{
@@ -141,7 +152,7 @@ namespace Relay
                     var play=Btn(hidden?((char)('A'+i)).ToString():labels[order[i]],null,"phones",LilacDim,Lilac);
                     buttons[i]=play;
                     play.Click+=async(s,e)=>{
-                        if(results==null)return;
+                        if(refreshRack()||results==null)return;
                         try{
                             await app.PreviewCaller(results[order[slot]]);
                             report("Private preview · "+Monitor,Mint);
@@ -157,9 +168,13 @@ namespace Relay
                 Add(output,actions);update();
             };
             compare.Click+=async(s,e)=>await run("Rendering on this PC…",true,async ct=>{
+                refreshRack();
+                var captured=rack;
                 app.StopPreview();results=null;redraw();hidden=false;order=new[]{0,1,2};
-                results=await app.CompareVoices(source,lab,cuda,ct,detailedPitch);
+                var rendered=await app.CompareVoices(source,lab,cuda,ct,detailedPitch);
                 ct.ThrowIfCancellationRequested();
+                if(refreshRack()||captured!=rack)return;
+                results=rendered;
                 bool same=Math.Abs(lab.Pitch*lab.Amount)<=.015;
                 report(same?"Pitch matches Clean. Change Pitch to compare three variants.":"Ready · "+(cuda?"CUDA":"CPU"),Mint);
                 redraw();
@@ -174,6 +189,7 @@ namespace Relay
                 redraw();
             };
             save.Click+=async(s,e)=>await run("Saving new pad…",false,async ct=>{
+                if(refreshRack()||results==null)return;
                 var stored=await app.SaveCaller(results[2]);
                 if(stored!=null)report("Saved "+stored.Name+" on "+stored.Board+".",Mint);
             });
@@ -197,7 +213,12 @@ namespace Relay
             Add(body,worker,5);Add(body,live);
             live.Click+=async(s,e)=>await run("Checking profile…",false,async ct=>{
                 await key();ct.ThrowIfCancellationRequested();
-                if(!Confirm("Change the active microphone voice and loss policy now?"))return;
+                if(refreshRack()||rack.Invalid)return;
+                string message="Change the active microphone voice and loss policy now?";
+                if(detailedPitch&&Math.Abs(lab.Amount*lab.Pitch)>.015)
+                    message="Live uses fast pitch and your current rack settings.\n\n"+message;
+                var captured=rack;
+                if(!Confirm(message)||refreshRack()||captured!=rack)return;
                 if(app.ApplyLab(lab))report("Live voice requested · "+VoiceName(lab.Id),Mint);
                 else report("Confirm the mic channel and enable live output first.",Gold);
             });

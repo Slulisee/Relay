@@ -234,7 +234,7 @@ namespace Relay
             double density=S.PadDensity==0?168:S.PadDensity==2?285:226;
             columns=compact?2:Math.Max(2,Math.Min(8,(int)(width/density)));
             cellWidth=width/columns;
-            cellHeight=compact?Math.Max(83,Math.Floor(viewport.ViewportHeight/2)):S.PadDensity==0?124:S.PadDensity==2?216:Math.Max(155,Math.Min(220,Math.Floor(viewport.ViewportHeight/Math.Max(2,Math.Min(Math.Ceiling(hits.Count/(double)columns),Math.Floor(viewport.ViewportHeight/155))))));
+            cellHeight=compact?Math.Max(68,Math.Floor(viewport.ViewportHeight/2)):S.PadDensity==0?124:S.PadDensity==2?216:Math.Max(155,Math.Min(220,Math.Floor(viewport.ViewportHeight/Math.Max(2,Math.Min(Math.Ceiling(hits.Count/(double)columns),Math.Floor(viewport.ViewportHeight/155))))));
             // The large pad style can exceed a short usable area. Keep the
             // label and top actions in view by reducing artwork first.
             if(!compact&&viewport.ViewportHeight>0)
@@ -285,16 +285,23 @@ namespace Relay
                     Canvas.SetLeft(c.Root,(i%columns)*cellWidth+gap);
                     Canvas.SetTop(c.Root,(i/columns)*cellHeight+gap);
                     if(c.Surface!=null){
-                        double h=compact?14:Math.Min(S.PadDensity==0?36:S.PadDensity==2?92:103,cellHeight-93);
+                        // Keep both rows of labels in view at the compact window minimum.
+                        double h=compact?Math.Min(14,cellHeight-59):Math.Min(S.PadDensity==0?36:S.PadDensity==2?92:103,cellHeight-93);
                         c.Surface.Height=h;
                         if(c.Surface.Children[0] is Print) ((Print)c.Surface.Children[0]).Width=Math.Max(0,Math.Min(c.Root.Width-36,h*1.65));
-                        if(c.Surface.Children[0] is Waveform) ((Waveform)c.Surface.Children[0]).Height=compact?14:h*.75;
+                        if(c.Surface.Children[0] is Waveform) ((Waveform)c.Surface.Children[0]).Height=compact?h:h*.75;
                     }
-                    if(c.Duration!=null) Ui.Show(c.Duration,!compact&&S.ShowTiming&&cellWidth>158);
+                    if(c.Duration!=null)ShowCardDetail(c);
                 }
                 UpdateTiles();
             }
             finally{rebuilding=false;}
+        }
+        void ShowCardDetail(Card c)
+        {
+            // An action can replace the duration even when timing is hidden.
+            // Keep selection mode devoted to choosing pads.
+            Ui.Show(c.Duration,c.HasAction||(!compact&&S.ShowTiming&&cellWidth>158));
         }
         sealed class Card
         {
@@ -307,7 +314,8 @@ namespace Relay
             public readonly PadGlyph Star=new PadGlyph(14),Voice=new PadGlyph(14),Loop=new PadGlyph(14);
             public readonly PadGlyph Menu=new PadGlyph(18),Phones=new PadGlyph(18);
             public CardSignature Signature;
-            public string Paper,TypeColor,CueIcon,CueInk;
+            public string Paper,TypeColor,CueIcon,CueInk,TimeText;
+            public bool HasAction;
             public int State=-1,Badges=-1,Shape=-1;
             public double Percent=-1;
         }
@@ -355,7 +363,7 @@ namespace Relay
                 if((badges&4)!=0)c.Loop.Bind("loop",subtle);
             }
             double actual=((p.End>p.Start?p.End:p.Duration)-p.Start)/Math.Max(.1,p.Speed);
-            c.Duration.Text=Time(actual);
+            c.TimeText=Time(actual);
             int shape=print?Math.Abs((p.Artwork<0?p.Id-1:p.Artwork)%8):-1;
             if(!print||recolor||c.Shape!=shape){
                 c.Shape=shape;
@@ -385,7 +393,7 @@ namespace Relay
             rows.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
             c.Key=T("",12,Ink,true);c.Key.FontFamily=new FontFamily("Consolas");c.Key.MaxWidth=compact?68:95;
             var tags=Row(c.Key,Space(c.Star,7),Space(c.Voice,6),Space(c.Loop,6));tags.Height=compact?20:25;
-            c.Duration=Space(T("",12,Muted,true),7);c.Duration.FontFamily=c.Key.FontFamily;
+            c.Duration=Space(Loc.Raw("",12,Muted,true),7);c.Duration.FontFamily=c.Key.FontFamily;
             c.Name=Loc.Raw("",compact?15:S.PadDensity==0?16:18,Ink,true);
             if(!compact&&S.PadDensity!=0)c.Name.FontWeight=FontWeights.Bold;
             Put(rows,tags);
@@ -395,7 +403,10 @@ namespace Relay
             b.Content=rows;
             outer.Children.Add(b);
             var cue=Btn("",()=>{selected=index;Preview(c.Pad);},null,Clear,Muted,null,5);
-            c.Cue=cue;cue.Content=c.Phones;cue.HorizontalAlignment=HorizontalAlignment.Right;cue.VerticalAlignment=VerticalAlignment.Top;
+            // Raise only the compact glyph clear of the waveform. The preview
+            // button retains its entire 40 DIP hit target.
+            c.Cue=cue;cue.Content=Space(c.Phones,0,0,0,compact?9:0);
+            cue.HorizontalAlignment=HorizontalAlignment.Right;cue.VerticalAlignment=VerticalAlignment.Top;
             outer.Children.Add(Space(cue,0,compact?0:3,compact?0:4));
             var edit=c.Edit=Btn("",()=>{selected=index;PadMenu(c,c.Edit,false);},null,Clear,Muted,null,5);
             edit.Content=c.Menu;
@@ -470,27 +481,36 @@ namespace Relay
             foreach(var pair in cells)
             {
                 var c=pair.Value;if(c.Pad==null)continue;
-                bool playing=app.IsPlaying(c.Pad), preview=app.IsPreview(c.Pad);
+                var live=app.BoardState(c.Pad.Id);
+                bool playing=live.Playing, preview=live.Preview;
                 bool picked=selecting&&marked.Contains(c.Pad.Id);
                 int pin=S.ReadyPads.Count==0||!app.WantsReady(c.Pad.Id)?0:!c.Pad.Missing&&app.ReadyBytes(c.Pad.Id)>0?2:1;
-                int state=(playing?1:0)+(preview?2:0)+(picked?4:0)+(selecting?8:0)+pin*16;
+                int state=(playing?1:0)+(preview?2:0)+(picked?4:0)+(selecting?8:0)+pin*16+(live.Paused?64:live.Mixed?128:0);
                 if(c.State!=state)
                 {
                     var p=c.Pad;
-                    if(pin!=0||c.State>=16){
+                    if(pin!=0||(c.State>=0&&(c.State&48)!=0)){
                         string key=p.Missing?Loc.Text("Missing"):!String.IsNullOrEmpty(p.Key)?p.Key:(pair.Key+1).ToString("00",Inv);
                         c.Key.Text=(pin==2?"● ":pin==1?"○ ":"")+key;
                     }
                     c.State=state;
-                    string action=Loc.ActionLabel(selecting?(picked?"Deselect {0}":"Select {0}"):"Play {0}",p.Name);
+                    string next=PadAction.Key(p.Mode,live);
+                    string label=PadAction.Label(next,Loc.Current);
+                    c.HasAction=playing&&!selecting;
+                    c.Duration.Text=c.HasAction?label:c.TimeText;
+                    ShowCardDetail(c);
+                    string action=selecting?Loc.ActionLabel(picked?"Deselect {0}":"Select {0}",p.Name):
+                        next=="play"?Loc.ActionLabel("Play {0}",p.Name):label+" · "+p.Name;
                     string mode=Loc.Text(p.Mode);
-                    string selection=selecting?Loc.Text(picked?"Selected":"Not selected"):"";
-                    string name=selecting?action+" · "+selection:action+" · "+mode;
+                    string status=selecting?Loc.Text(picked?"Selected":"Not selected"):PadAction.Status(live,Loc.Current);
+                    string name=action+" · "+(selecting?status:mode);
                     if(pin!=0)name+=" · "+Loc.Text(pin==2?"Ready":"On ready list");
                     string tip=(selecting?name:p.Name+"  ·  "+mode)+"  ·  "+p.Board+(p.Missing?"  ·  "+Loc.Text("Missing source"):"");
                     if(!selecting&&pin!=0)tip+="  ·  "+Loc.Text(pin==2?"Ready":"On ready list");
+                    if(!selecting&&next!="play")
+                        tip+="\n"+(status==""?"":status+"  ·  ")+PadAction.Hint(next,Loc.Current);
                     Loc.RawAction(c.Body,name,tip);
-                    if(selecting||AutomationProperties.GetItemStatus(c.Body)!="")AutomationProperties.SetItemStatus(c.Body,selection);
+                    if(AutomationProperties.GetItemStatus(c.Body)!=status)AutomationProperties.SetItemStatus(c.Body,status);
                     // A colored pad needs one solid rounded fill. Drawing a
                     // matching one-pixel stroke as well leaves a pale seam.
                     bool frame=picked||playing||preview||c.Paper==Sheet;
@@ -505,7 +525,7 @@ namespace Relay
                         c.Cue.Background=B(preview?LilacDim:Clear);c.Cue.Foreground=B(color);
                         c.Phones.Bind(icon,color);
                     }
-                    c.Name.Text=(picked?"✓  ":"")+(playing?"▶  ":preview?"◉  ":"")+p.Name;
+                    c.Name.Text=(picked?"✓  ":"")+(live.Paused?"Ⅱ  ":playing?"▶  ":preview?"◉  ":"")+p.Name;
                     string cueLabel=Loc.Text(preview?"Stop preview":"Private preview")+" · "+p.Name+" · "+Loc.Text(Monitor);
                     Loc.RawAction(c.Cue,cueLabel,cueLabel);
                 }

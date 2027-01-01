@@ -140,6 +140,11 @@ namespace Relay
             case "/v1/up":
                 if(query.Count!=1||!ValidKey(source)){ReleaseClient(client);return Bad;}
                 Release(key);return Ok;
+            case "/v1/set/skip":
+            case "/v1/set/finish":
+            case "/v1/set/stop":
+                if(query.Count!=1||!ValidKey(id))return Bad;
+                return app.RemoteSetCommand(path,id)?Ok:Conflict;
             case "/v1/voice":
                 if(query.Count!=1||!Number(id,out number)||number>=Controller.Voices.Length)return Bad;
                 if(!app.RemoteReady||!app.CanUseMic||number!=0&&app.Settings.Channel==0)return Conflict;
@@ -314,7 +319,7 @@ namespace Relay
 
     public partial class Controller
     {
-        internal bool RemoteReady {get{return !closing&&!connecting&&State.Attached&&State.Armed&&!State.Muted&&RouteKey()==connectedRoute;}}
+        internal bool RemoteReady {get{return !closing&&!connecting&&State.Phase!="fault"&&State.Attached&&State.Armed&&!State.Muted&&RouteKey()==connectedRoute;}}
         internal object RemoteState(int page=-1,string filter="",Dictionary<int,int> slots=null){
             const int size=24;
             IEnumerable<Pad> rows=Pads;
@@ -337,10 +342,12 @@ namespace Relay
                 }
             }
             var playing=new HashSet<int>(entries.Values.Where(v=>!v.Preview).Select(v=>v.Pad.Id));
-            return new{armed=RemoteReady,muted=State.Muted,stripMuted=State.StripMuted,padsOnly=State.PadsOnly,voice=State.Voice,
+            return new{armed=RemoteReady,output=RemoteOutput,transport=RemoteTransport(),muted=State.Muted,stripMuted=State.StripMuted,padsOnly=State.PadsOnly,voice=State.Voice,
                 voiceState=State.VoiceWaiting?"waiting":State.VoicePaused?(Settings.VoiceLock?"paused":"fallback"):"ready",
                 page,more,pins=Settings.Pins,channel=Settings.Channel,attached=State.Attached,simulated=State.Simulated,
-                pads=rows.Select(p=>new{id=p.Id.ToString(CultureInfo.InvariantCulture),name=p.Name,playing=playing.Contains(p.Id),art=Math.Abs((p.Artwork<0?p.Id-1:p.Artwork)%8),
+                pads=rows.Select(p=>new{id=p.Id.ToString(CultureInfo.InvariantCulture),name=p.Name,playing=playing.Contains(p.Id),
+                    action=playing.Contains(p.Id)?PadAction.Key(p.Mode,BoardState(p.Id)):Hold(p)?"hold":"play",
+                    art=Math.Abs((p.Artwork<0?p.Id-1:p.Artwork)%8),
                     color=p.Color,missing=p.Missing,hold=Hold(p),seconds=Math.Round(((p.End>p.Start?p.End:p.Duration)-p.Start)/Math.Max(.1,p.Speed),1)}).ToArray(),
                 voices=Voices.Select((name,id)=>new{id,name}).ToArray()};
         }
